@@ -117,5 +117,5 @@ export function appInputsChanged(id, changed) {
   }
   visit([...sources.values()].find((pkg) => pkg.file === 'apps/' + id + '/web/package.json'))
   return changed.some((path) => [...directories].some((dir) => path.startsWith(dir)) ||
-    !/^(?:apps\/|docs\/|scripts\/(?:local-release|release-dashboard\/)|release-plan\.json$|[^/]+\.md$)/.test(path))
+    !/^(?:api\/|apps\/|docs\/|scripts\/(?:local-release|release-dashboard\/)|release-plan\.json$|[^/]+\.md$)/.test(path))
 }

@@ -63,6 +63,7 @@ export class ApplicationPlatform {
     private readonly kinds: Readonly<Record<string, AppRelease['kind']>> = {},
     private readonly options: {
       approvalBeforeFirstRelease?: readonly string[]
+      importWebUpdates?: boolean
       shellMigrations?: readonly string[]
       deploymentIssues?: Record<string, string>
       marketPolicy?: ApplicationMarketPolicy
@@ -161,6 +162,15 @@ export class ApplicationPlatform {
             return
           }
           if (known && !old && release.runtime.type === 'web' && !isDevelopmentRelease(release)) {
+            if (this.options.importWebUpdates) {
+              // Existing apps receive reviewed updates from the OSS build workflow.
+              // Preserve the explicit one-time shell-to-web migration.
+              const live = this.options.shellMigrations?.includes(release.appId) &&
+                await db.getRepository(ApplicationReleaseEntity).findOneBy({ app_id: release.appId, published: 1 })
+              if (!live || json<AppRelease>(live.definition).runtime.type !== 'shell') {
+                return
+              }
+            }
             // A seed digest may change on every deployment. A version already bound
             // to a web artifact must keep its original bytes and publication state.
             const sameVersion = await db.getRepository(ApplicationReleaseEntity)

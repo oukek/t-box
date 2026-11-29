@@ -35,6 +35,7 @@ import { ProviderConcurrency } from '../billing/concurrency.js'
 import { BillingPricingService } from '../billing/pricing.js'
 import { BillingService } from '../billing/service.js'
 import { ConversationArchive } from '../chat/archive.js'
+import { applicationSettings } from '../config.js'
 import { DesktopService } from '../desktop/service.js'
 import { AvatarService } from '../identity/avatars.js'
 import { LoginHandoffService } from '../identity/login-handoff.js'
@@ -112,7 +113,7 @@ export class PlatformService {
       source,
       deployedApplications,
       builtinKinds,
-      { approvalBeforeFirstRelease: ['moments', 'notes'], shellMigrations: ['ledger', 'calendar', 'time'], deploymentIssues, marketPolicy: new ApplicationMarketPolicy(source, configuration?.cache), downloads: new HostDownloadConfiguration(source, configuration?.cache) },
+      { importWebUpdates: applicationSettings().delivery === 'oss', approvalBeforeFirstRelease: ['moments', 'notes'], shellMigrations: ['ledger', 'calendar', 'time'], deploymentIssues, marketPolicy: new ApplicationMarketPolicy(source, configuration?.cache), downloads: new HostDownloadConfiguration(source, configuration?.cache) },
     )
     this.privateFiles = new PrivateApplicationFiles(source, this.applications)
     this.babyDiary = new BabyDiaryService(

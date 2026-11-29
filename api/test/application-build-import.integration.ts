@@ -144,11 +144,25 @@ try {
     payload: { action: 'publish', revision: 1, expectedCurrentReleaseId: null },
   })
   assert.equal(denied.statusCode, 404)
-  await publishing.transition(releaseId, { action: 'publish', revision: 2, expectedCurrentReleaseId: null }, admin)
-  const repeated = await call(credential.token)
+  const revised = build('corrected candidate')
+  revised.source.runId = '125'
+  // Simulate a leftover, untouched pre-OSS bootstrap row alongside the import.
+  const legacyId = appId + '-1.0.1-' + 'd'.repeat(20)
+  await source.query(`INSERT INTO application_releases (release_id,app_id,definition,definition_hash,published,status,revision,created_at)
+    SELECT ?,app_id,JSON_SET(definition,'$.releaseId',?),definition_hash,0,'submitted',1,created_at FROM application_releases WHERE release_id=?`, [legacyId, legacyId, releaseId])
+  const replacement = await call(credential.token, revised)
+  assert.equal(replacement.statusCode, 201, replacement.body)
+  const nextId = replacement.json().data.releaseId
+  assert.notEqual(nextId, releaseId)
+  assert.equal((await call(credential.token, revised)).json().data.releaseId, nextId)
+  assert.equal((await call(credential.token)).statusCode, 409, 'late runs cannot restore a superseded candidate')
+  await assert.rejects(publishing.transition(releaseId, { action: 'publish', revision: 2, expectedCurrentReleaseId: null }, admin))
+  await publishing.transition(nextId, { action: 'publish', revision: replacement.json().data.revision, expectedCurrentReleaseId: null }, admin)
+  const repeated = await call(credential.token, revised)
   assert.equal(repeated.statusCode, 201)
   assert.equal(repeated.json().data.status, 'published')
-  assert.equal(repeated.json().data.releaseId, releaseId)
+  assert.equal(repeated.json().data.releaseId, nextId)
+  assert.equal((await call(credential.token, { ...payload, source: { ...payload.source, runId: '126' } })).statusCode, 409)
   const [counts] = await source.query('SELECT COUNT(*) AS total FROM application_releases WHERE app_id=?', [appId])
   assert.equal(Number(counts.total), 1)
   await source.query('UPDATE application_import_credentials SET expires_at=UTC_TIMESTAMP(3) WHERE id=?', [wrongScope.id])

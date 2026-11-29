@@ -134,6 +134,8 @@ try {
   const repo = source.getRepository(ApplicationReleaseEntity)
   assert.equal(await repo.countBy({ app_id: 'seeded' }), 2)
   // Simulate old rows still present after the backend upgrade.
+  await new ApplicationPlatform(source, [seed('1.0.2', 'f')], {}, { importWebUpdates: true }).initialize()
+  assert.equal(await repo.countBy({ app_id: 'seeded' }), 2, 'an OSS API deployment cannot claim the next version before its workflow')
   const existingSeed = await repo.findOneByOrFail({ app_id: 'seeded', status: 'submitted' })
   for (const version of ['1.0.0', '1.0.1']) {
     const legacy = seed(version, 'e')

@@ -207,3 +207,9 @@ test('admin deployment waits for the API and gates publication without an app ca
   assert.deepEqual(graph.find((node) => node.id === 'build-admin').deps, ['build-api'])
   assert.deepEqual(graph.find((node) => node.id === 'approve').deps, ['build-admin'])
 })
+
+test('a release importer repair preserves existing independent build receipts', async () => {
+  const { appInputsChanged } = await import('./local-release-plan.mjs')
+  assert.equal(appInputsChanged('notes', ['api/src/application-platform/publishing.ts', 'scripts/local-release.mjs']), false)
+  assert.equal(appInputsChanged('notes', ['packages/ui-kit/src/AppIcon.vue']), true)
+})

@@ -129,18 +129,13 @@ async function run() {
       if (revise && Object.values(state.runs).some((r) => r.dispatched && !r.done && r.status !== 'completed')) {
         throw new Error('原批次还有未确认结束的 Actions，请先续跑同步结果')
       }
-      const changed = revise ? [git('diff', '--name-only', state.sha), git('ls-files', '--others', '--exclude-standard')].join('\n').split('\n').filter(Boolean) : []
+      const changed = revise ? [git('diff', '--name-only', '-z', state.sha), git('ls-files', '-z', '--others', '--exclude-standard')].join('\0').split('\0').filter(Boolean) : []
       const apps = (await request('/applications')).applications
       for (const target of targets) {
         const app = apps.find((a) => a.appId === target.id)
         target.expected = app?.currentReleaseId ?? null
         const previous = revise && state.targets.find((t) => t.id === target.id && t.version === target.version)
-        if (previous && target.runtime === 'web' && state.runs[target.id]?.done) {
-          // A changed shared build input requires a new app version. Other app edits
-          // and release tooling/docs alone don't invalidate this immutable candidate.
-          if (appInputsChanged(target.id, changed)) {
-            throw new Error(target.id + ' 已登记且构建输入变化，请升级该应用版本')
-          }
+        if (previous && target.runtime === 'web' && state.runs[target.id]?.done && app?.releases.some((entry) => entry.release.releaseId === previous.receipt) && !appInputsChanged(target.id, changed)) {
           target.receipt = previous.receipt
           target.expected = previous.expected
           const live = targetEntry({ applications: apps }, target).live
@@ -154,8 +149,8 @@ async function run() {
           continue
         }
         const current = app?.releases.find((e) => e.release.releaseId === target.expected)
-        if ((current && !newer(target.version, current.release.manifest.version)) || app?.releases.some((e) => !e.readiness.development && e.release.manifest.version === target.version)) {
-          throw new Error(target.id + ' 的目标版本已使用或低于线上版本；请核对本批版本')
+        if ((current && !newer(target.version, current.release.manifest.version)) || app?.releases.some((e) => !e.readiness.development && e.release.manifest.version === target.version && e.status !== 'submitted')) {
+          throw new Error(target.id + ' 的目标版本已上线、已退役或被草稿占用，请核对版本与草稿')
         }
       }
       const toolOrIndependentWeb = (path) => /^(?:docs\/|scripts\/(?:local-release|release-dashboard\/)|release-plan\.json$|[^/]+\.md$)/.test(path) || /^apps\/(?!settings\/|market\/)[^/]+\/web\//.test(path)
@@ -163,10 +158,14 @@ async function run() {
       if (plan.deployApi && state?.runs.api?.done && sameHostInputs && targets.filter((t) => t.runtime === 'shell').every((t) => state.targets.some((old) => old.id === t.id && old.version === t.version))) {
         reused.api = state.runs.api
       }
+      const onlyToolsOrApi = revise && changed.every((path) => toolOrIndependentWeb(path) || path.startsWith('api/'))
+      if (onlyToolsOrApi && plan.deployAdmin && state.runs.admin?.done) {
+        reused.admin = state.runs.admin
+      }
       let ui
       if (plan.ui) {
         const listing = await request('/system-releases')
-        if (sameHostInputs && state.ui?.version === plan.ui && (state.ui.coreVersion ?? null) === (plan.macosCore ?? null) && state.runs.ui?.done) {
+        if (onlyToolsOrApi && state.ui?.version === plan.ui && (state.ui.coreVersion ?? null) === (plan.macosCore ?? null) && state.runs.ui?.done) {
           const row = systemTarget(listing, state.ui)
           reused.ui = state.runs.ui
           ui = { ...state.ui, verified: row.state === 'live' && state.ui.verified }

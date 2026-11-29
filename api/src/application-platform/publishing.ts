@@ -49,6 +49,12 @@ export const validVersion = (v: unknown): v is string =>
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?$/i.test(
     v,
   )
+function untouchedSeed(row: { release_id: string, status: string, revision: number, submitted_by?: string | null, submitted_at?: string | null, published_at?: string | null }, release: AppRelease) {
+  const prefix = release.appId + '-' + release.manifest.version + '-'
+  return release.runtime.type === 'web' && row.status === 'submitted' && row.revision === 1 &&
+    !row.submitted_by && !row.submitted_at && !row.published_at &&
+    row.release_id.startsWith(prefix) && /^[a-f0-9]{20}$/.test(row.release_id.slice(prefix.length))
+}
 export interface BuildImport {
   sha256: string
   objectUrl: string
@@ -216,9 +222,7 @@ export class ApplicationPublishing {
         continue
       }
       const key = release.appId + '/' + release.manifest.version
-      const prefix = release.appId + '-' + release.manifest.version + '-'
-      const seed = row.status === 'submitted' && row.revision === 1 && !row.submitted_by && !row.submitted_at &&
-        row.release_id.startsWith(prefix) && /^[a-f0-9]{20}$/.test(row.release_id.slice(prefix.length))
+      const seed = untouchedSeed(row, release)
       const previous = preferred.get(key)
       if (previous && seed) {
         redundantSeeds.add(row.release_id)
@@ -480,26 +484,8 @@ export class ApplicationPublishing {
       if (application.kind !== b.kind) {
         fail('应用类型已固定，不能通过更新版本改变系统应用的卸载规则')
       }
-      if (build) {
-        const [previous] = await db
-          .createQueryBuilder()
-          .select('i.bundle_sha256,r.release_id,r.revision,r.status')
-          .from('application_build_imports', 'i')
-          .innerJoin('application_releases', 'r', 'r.release_id=i.release_id')
-          .where('i.app_id=:p0 AND i.version=:p1')
-          .setParameters({ p0: appId, p1: b.version })
-          .getRawMany()
-        if (previous) {
-          if (previous.bundle_sha256 !== build.sha256) {
-            throw ErrorCode.APP_BUILD_CONFLICT()
-          }
-          return {
-            releaseId: previous.release_id as string,
-            revision: Number(previous.revision),
-            status: previous.status as string,
-          }
-        }
-      }
+      const imports = db.getRepository(ApplicationBuildImportEntity)
+      const previous = build && await imports.findOneBy({ app_id: appId, version: String(b.version) })
       const all = await db.getRepository(ApplicationReleaseEntity).find({
         select: {
           release_id: true,
@@ -519,6 +505,23 @@ export class ApplicationPublishing {
         where: { app_id: appId },
         order: { published: 'DESC', created_at: 'DESC' },
       })
+      const imported = previous && all.find((row) => row.release_id === previous.release_id)
+      if (previous && build) {
+        const provenance = json<BuildImport['source']>(previous.source)
+        const newerRun = provenance.repository === build.source.repository && BigInt(build.source.runId) > BigInt(provenance.runId)
+        if (imported && previous.bundle_sha256 === build.sha256) {
+          if (newerRun && imported.status === 'submitted') {
+            await imports.update({ release_id: imported.release_id }, { source: build.source, credential_id: build.credentialId })
+          }
+          return { releaseId: imported.release_id, revision: imported.revision, status: imported.status }
+        }
+        if (!imported || imported.status !== 'submitted' || imported.published || imported.published_at) {
+          throw ErrorCode.APP_BUILD_CONFLICT('该版本已发布或结束审核，请提高版本号')
+        }
+        if (!newerRun) {
+          throw ErrorCode.APP_BUILD_CONFLICT('不同构建只能由同仓库的新工作流替换待发布候选，请发起新运行')
+        }
+      }
       const old = editingId ? all.find((r) => r.release_id === editingId) : null
       if (editingId && !old) {
         throw ErrorCode.APP_RELEASE_NOT_FOUND()
@@ -529,15 +532,29 @@ export class ApplicationPublishing {
       ) {
         throw ErrorCode.APP_DRAFT_CHANGED()
       }
-      if (
-        all.some(
-          (r) =>
-            r.release_id !== editingId &&
-            !isDevelopmentRelease(json<AppRelease>(r.definition)) &&
-            json<AppRelease>(r.definition).manifest.version === b.version,
-        )
-      ) {
-        throw ErrorCode.APP_VERSION_EXISTS()
+      for (const row of all) {
+        const definition = json<AppRelease>(row.definition)
+        if (row.release_id === editingId || definition.manifest.version !== b.version || isDevelopmentRelease(definition)) {
+          continue
+        }
+        if (!build || (row !== imported && !untouchedSeed(row, definition))) {
+          throw ErrorCode.APP_VERSION_EXISTS()
+        }
+        // Retire the unpublished receipt atomically with its replacement. A stale
+        // approval holds the old ID and cannot publish the new bytes by accident.
+        const removed = await db.getRepository(ApplicationReleaseEntity).delete({
+          release_id: row.release_id,
+          status: 'submitted',
+          published: 0,
+          revision: row.revision,
+        })
+        if (removed.affected !== 1) {
+          throw ErrorCode.APP_RELEASE_CHANGED()
+        }
+        await this.audit(db, appId, row.release_id, 'supersede_candidate', actor, { version: String(b.version), source: build.source })
+      }
+      if (previous) {
+        await imports.delete({ release_id: previous.release_id })
       }
       // New capabilities come only from trusted deployed code. In particular a
       // new build must not inherit an older published version's permission list.
@@ -591,6 +608,11 @@ export class ApplicationPublishing {
         defaultInstalled: base?.defaultInstalled ?? false,
         guestAccess: base?.guestAccess ?? this.platform.deployedRelease(appId)?.guestAccess,
       }
+      const preserveMetadata = imported && imported.revision > 1
+      const initialRevision = preserveMetadata ? imported.revision : 1
+      if (preserveMetadata) {
+        release.updatePrompt = json<AppRelease>(imported.definition).updatePrompt
+      }
       validateRelease(release)
       if (build) {
         const readiness = await this.readiness(release)
@@ -616,7 +638,8 @@ export class ApplicationPublishing {
           definition_hash: hash(release),
           published: 0,
           status: 'draft',
-          release_notes: notes,
+          release_notes: preserveMetadata ? imported.release_notes : notes,
+          revision: initialRevision,
           created_at: () => 'UTC_TIMESTAMP(3)',
         })
       }
@@ -653,7 +676,7 @@ export class ApplicationPublishing {
       }
       return {
         releaseId,
-        revision: old ? Number(old.revision) + 1 : 1,
+        revision: old ? Number(old.revision) + 1 : initialRevision,
         status: build ? 'submitted' : 'draft',
       }
     })
