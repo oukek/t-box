@@ -36,6 +36,16 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
     await p.notifications.read(await principal(req), req.params.id, req.body?.read !== false)
     return reply.code(204).send()
   })
+  app.post('/api/v1/moments/shared', { bodyLimit: 512, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const body = req.body as { code?: unknown, index?: unknown } | null
+    try {
+      return { data: await p.moments.readShare(body?.code, body?.index ?? 0) }
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'MOMENTS_SHARE_UNAVAILABLE') throw error
+      return reply.code(404).send({ error: { message: '分享码无效、内容已更新或分享已结束' } })
+    }
+  })
   app.post('/api/v1/collector/products', { bodyLimit: 1600000 }, async (req) => {
     const actor = await principal(req)
     return { data: await p.shopCatalog.collect(p.applications.subject(actor.user.id, 'shop-tools'), (req.body as { products?: unknown })?.products) }

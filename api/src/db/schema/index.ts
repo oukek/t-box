@@ -2,6 +2,7 @@ import type { DatabaseSchema } from '@t-box/server-foundation/persistence/schema
 import { babyDiarySchema } from '@t-box/baby-diary-server'
 import { calendarSchema } from '@t-box/calendar-server/schema'
 import { ledgerSchema } from '@t-box/ledger-server/schema'
+import { momentsSchema } from '@t-box/moments-server'
 import { todoSchema } from '@t-box/todo-server'
 import { shopToolsSchema } from '@t-box/shop-tools-server'
 import { timeSchema } from '@t-box/time-server/schema'
@@ -23,7 +24,7 @@ export const databaseSchemas: readonly DatabaseSchema[] = [
   aiSchema,
   billingSchema,
   quotaSchema,
-  { ...applicationsSchema, extensions: [...(applicationsSchema.extensions ?? []), ...(todoSchema.extensions ?? []), ...(shopToolsSchema.extensions ?? [])] },
+  { ...applicationsSchema, extensions: [...(applicationsSchema.extensions ?? []), ...(momentsSchema.extensions ?? []), ...(todoSchema.extensions ?? []), ...(shopToolsSchema.extensions ?? [])] },
   resourcesSchema,
   configurationSchema,
   memorySchema,

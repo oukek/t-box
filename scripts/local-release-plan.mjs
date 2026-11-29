@@ -9,7 +9,7 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 export const statePath = resolve(root, command('git', ['-C', root, 'rev-parse', '--git-path', 'tbox-local-release.json']))
 export const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
 export function planKey(plan) {
-  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : [])])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : [])])).digest('hex')
 }
 
 export function releaseState() {
@@ -35,6 +35,10 @@ export async function loadPlan() {
   const apps = await discoverApplications(root)
   if (typeof plan.branch !== 'string' || !plan.branch || typeof plan.deployApi !== 'boolean' || typeof plan.notes !== 'string' || !plan.notes.trim() || plan.notes.length > 1000 || !plan.applications || Array.isArray(plan.applications) || typeof plan.applications !== 'object') {
     throw new Error('请检查 release-plan.json 的分支、应用、部署开关和更新说明')
+  }
+  const selectedAfterApi = Array.isArray(plan.appsAfterApi) && plan.appsAfterApi.every((id) => Object.hasOwn(plan.applications, id) && apps.some((app) => app.appId === id))
+  if (plan.appsAfterApi !== undefined && ((!selectedAfterApi && typeof plan.appsAfterApi !== 'boolean') || (plan.appsAfterApi && !plan.deployApi))) {
+    throw new Error('appsAfterApi 需要同时启用后端部署')
   }
   if (plan.uiAfterApi !== undefined && (typeof plan.uiAfterApi !== 'boolean' || (plan.uiAfterApi && (!plan.deployApi || !plan.ui)))) {
     throw new Error('uiAfterApi 需要同时启用 UI 和后端部署')

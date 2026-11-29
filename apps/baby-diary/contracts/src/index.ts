@@ -12,7 +12,7 @@ export const babyDiaryManifest = {
   icon: 'heart',
   iconAsset: applicationIcon,
   color: 'green',
-  version: '1.2.4',
+  version: '1.2.5',
   skillIds: ['baby-journal', 'baby-care'],
 } as const satisfies ApplicationManifest
 export type BabyRole = 'owner' | 'admin' | 'editor' | 'viewer'

@@ -9,17 +9,29 @@ export function useDialog(
   const dialog = shallowRef<HTMLDialogElement>()
   let previous: HTMLElement | null = null
   let release: (() => void) | undefined
+  function measureViewport() {
+    const viewport = window.visualViewport
+    const element = dialog.value
+    if (!element || !viewport || viewport.scale !== 1) {
+      return
+    }
+    element.style.setProperty('--dialog-top', viewport.offsetTop + 'px')
+    element.style.setProperty('--dialog-bottom', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px')
+    element.style.setProperty('--dialog-height', viewport.height + 'px')
+  }
   function restore() {
     if (!release) {
       return
     }
+    window.visualViewport?.removeEventListener('resize', measureViewport)
+    window.visualViewport?.removeEventListener('scroll', measureViewport)
     options.closed?.()
     release()
     release = undefined
     const target = previous
     previous = null
     if (target?.isConnected) {
-      target.focus()
+      target.focus({ preventScroll: true })
     }
   }
   function closed() {
@@ -39,6 +51,9 @@ export function useDialog(
       }
       previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
       release ??= lockDocumentScroll()
+      measureViewport()
+      window.visualViewport?.addEventListener('resize', measureViewport)
+      window.visualViewport?.addEventListener('scroll', measureViewport)
       element.showModal()
       element.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus({ preventScroll: true })
       options.opened?.()

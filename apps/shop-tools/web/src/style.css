@@ -477,19 +477,18 @@ pre {
     overflow-wrap: anywhere;
   }
   .shop-dialog {
-    width: 100% !important;
-    max-height: 90dvh !important;
-    margin: auto 0 0 !important;
-    border-radius: 14px 14px 0 0 !important;
+    width: calc(100% - 32px) !important;
+    max-height: calc(var(--dialog-height, 100dvh) - 24px) !important;
   }
   .shop-dialog-long {
-    height: 100dvh !important;
+    width: 100% !important;
+    height: var(--dialog-height, 100dvh) !important;
     max-height: 100dvh !important;
     border-radius: 0 !important;
     margin: 0 !important;
   }
   .shop-dialog-long .dialog-content {
-    height: 100dvh;
+    height: 100%;
     max-height: 100dvh;
   }
   .shop-dialog-long .shop-dialog-body {

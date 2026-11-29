@@ -1,0 +1,7 @@
+{
+  "appId": "moments",
+  "package": "@t-box/moments-web",
+  "releasePackage": "@t-box/moments-server",
+  "releaseModule": "server/dist/release.js",
+  "releaseExport": "applicationRelease"
+}

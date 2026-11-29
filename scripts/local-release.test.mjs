@@ -175,3 +175,24 @@ test('joint release verifies exact core version and cannot reuse a UI-only candi
     assert.equal(steps.find((s) => s.kind === 'ui').workflow, 'desktop-release.yml')
   }
 })
+
+test('first application release registers its backend before importing the OSS build', async () => {
+  const { releaseGraph } = await import('./local-release-graph.mjs')
+  const steps = [{ key: 'moments', kind: 'app' }, { key: 'api', kind: 'api' }, { key: 'ui', kind: 'ui' }]
+  const graph = releaseGraph({ plan: { appsAfterApi: true, ui: '1.3.10' }, steps, targets: [] })
+  const deps = (id) => graph.find((node) => node.id === id).deps
+  assert.deepEqual(deps('build-api'), ['prepare'])
+  assert.deepEqual(deps('build-moments'), ['build-api'])
+  assert.deepEqual(deps('build-ui'), ['prepare'])
+  assert.deepEqual(deps('approve'), ['build-moments', 'build-ui'])
+})
+
+test('mixed releases import existing app artifacts before API and new apps after API', async () => {
+  const { releaseGraph } = await import('./local-release-graph.mjs')
+  const steps = [{ key: 'todo', kind: 'app' }, { key: 'moments', kind: 'app' }, { key: 'api', kind: 'api' }]
+  const graph = releaseGraph({ plan: { appsAfterApi: ['moments'] }, steps, targets: [] })
+  const deps = (id) => graph.find((node) => node.id === id).deps
+  assert.deepEqual(deps('build-todo'), ['prepare'])
+  assert.deepEqual(deps('build-api'), ['build-todo'])
+  assert.deepEqual(deps('build-moments'), ['build-api'])
+})

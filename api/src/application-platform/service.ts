@@ -62,6 +62,7 @@ export class ApplicationPlatform {
     private readonly releases: readonly AppRelease[],
     private readonly kinds: Readonly<Record<string, AppRelease['kind']>> = {},
     private readonly options: {
+      approvalBeforeFirstRelease?: readonly string[]
       shellMigrations?: readonly string[]
       deploymentIssues?: Record<string, string>
       marketPolicy?: ApplicationMarketPolicy
@@ -155,6 +156,10 @@ export class ApplicationPlatform {
               select: { release_id: true },
               where: { app_id: release.appId },
             })
+          // Register the app and its trusted capabilities, then wait for its first reviewed OSS build.
+          if (!known && !isDevelopmentRelease(release) && this.options.approvalBeforeFirstRelease?.includes(release.appId)) {
+            return
+          }
           if (known && !old && release.runtime.type === 'web' && !isDevelopmentRelease(release)) {
             // A seed digest may change on every deployment. A version already bound
             // to a web artifact must keep its original bytes and publication state.

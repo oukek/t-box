@@ -72,7 +72,7 @@ export function newItem(kind: Kind, date = ''): Item {
     rule:
       kind === 'list'
         ? {
-            unit: 'week',
+            unit: 'day',
             interval: 1,
             weekdays: [new Date(date + 'T12:00:00Z').getUTCDay() || 0],
             lastDay: false,

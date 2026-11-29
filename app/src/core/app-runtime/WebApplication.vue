@@ -267,7 +267,7 @@ async function repairAndLoad() {
       :inert="loading"
       :sandbox="APPLICATION_FRAME_SANDBOX"
       referrerpolicy="strict-origin-when-cross-origin"
-      allow="clipboard-write"
+      :allow="appId === 'moments' ? 'clipboard-write; web-share' : 'clipboard-write'"
       @load="connected"
     />
     <p

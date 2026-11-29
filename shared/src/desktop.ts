@@ -10,6 +10,7 @@ import { marketManifest } from '@t-box/market-contracts'
 import { legacyApplicationIcon as marketLegacyIcon } from '@t-box/market-contracts/legacy-icon'
 import { profileManifest } from '@t-box/settings-contracts'
 import { legacyApplicationIcon as settingsLegacyIcon } from '@t-box/settings-contracts/legacy-icon'
+import { manifest as momentsManifest } from '@t-box/moments-contracts'
 import { manifest as todoManifest } from '@t-box/todo-contracts'
 import { manifest as shopToolsManifest } from '@t-box/shop-tools-contracts'
 import { timeManifest } from '@t-box/time-contracts/index'
@@ -48,6 +49,7 @@ export const systemApplicationManifests: readonly ApplicationManifest[] = [
   babyDiaryManifest,
   calculatorManifest,
   converterManifest,
+  momentsManifest,
   todoManifest,
   shopToolsManifest,
   calendarManifest,

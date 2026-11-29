@@ -744,6 +744,9 @@ h1 {
   font-size: 10px;
 }
 .confirm-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   width: min(400px, calc(100vw - 32px));
 }
 .delete-symbol {

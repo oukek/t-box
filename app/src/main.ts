@@ -15,7 +15,14 @@ import './workspace.css'
 // Universal Link fallback when the native app is not installed.
 capturePromotionLink()
 const openPath = /^\/open\/([a-z][a-z0-9_-]{0,63})\/?$/.exec(location.pathname)
-if (openPath || location.pathname === '/open.html') {
+if (location.hash.startsWith('#moment-share=')) {
+  const initial = location.hash.slice('#moment-share='.length)
+  history.replaceState(null, '', location.pathname + location.search + '#moment-share=')
+  void import('@t-box/moments-web/SharedReader.vue').then(({ default: SharedReader }) => {
+    const api = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '')
+    createApp(SharedReader, { initial, api }).mount('#app')
+  })
+} else if (openPath || location.pathname === '/open.html') {
   const id = openPath?.[1] ?? new URLSearchParams(location.search).get('app') ?? ''
   const appId = /^[a-z][a-z0-9_-]{0,63}$/.test(id) ? id : ''
   void import('./core/native-runtime/ApplicationLink.vue').then(({ default: ApplicationLink }) => {

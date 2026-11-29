@@ -21,6 +21,7 @@ on:
           - '日历 (calendar)'
           - '单位换算 (converter)'
           - '记账 (ledger)'
+          - '片刻 (moments)'
           - '电商助手 (shop-tools)'
           - '时间 (time)'
           - '待办事项 (todo)'

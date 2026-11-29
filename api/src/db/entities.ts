@@ -19,6 +19,7 @@ import {
 import { ResourceEntity } from '@t-box/server-foundation/persistence/resource-entity'
 import { shopToolsEntities } from '@t-box/shop-tools-server'
 import { TimerEntity } from '@t-box/time-server/entity'
+import { momentsEntities } from '@t-box/moments-server'
 import { todoEntities } from '@t-box/todo-server'
 import { EntitySchema } from 'typeorm'
 import {
@@ -270,6 +271,7 @@ export const entities = [
   UserProfileEntity,
   ...wechatIdentityEntities,
   ...babyDiaryEntities,
+  ...momentsEntities,
   ...todoEntities,
   ...shopToolsEntities,
   PrivateFileEntity,

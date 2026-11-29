@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { handleDialogCancel } from './dialogCancel'
 import { useDialog } from './useDialog'
@@ -13,35 +12,7 @@ const props = defineProps<{
   desktopModal?: boolean
 }>()
 const emit = defineEmits<{ close: [], opened: [] }>()
-const viewportHeight = ref<number>()
-const bottomInset = ref(0)
-function updateViewport() {
-  const viewport = window.visualViewport
-  if (!props.fullHeight || (viewport && viewport.scale !== 1)) {
-    return
-  }
-  viewportHeight.value = viewport?.height ?? window.innerHeight
-  bottomInset.value = viewport
-    ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-    : 0
-}
-function stopViewport() {
-  window.visualViewport?.removeEventListener('resize', updateViewport)
-  window.visualViewport?.removeEventListener('scroll', updateViewport)
-  window.removeEventListener('resize', updateViewport)
-}
-const { dialog, closed } = useDialog(() => props.open, {
-  opened: () => {
-    if (props.fullHeight) {
-      updateViewport()
-      window.visualViewport?.addEventListener('resize', updateViewport)
-      window.visualViewport?.addEventListener('scroll', updateViewport)
-      window.addEventListener('resize', updateViewport)
-    }
-    emit('opened')
-  },
-  closed: stopViewport,
-})
+const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('opened') })
 </script>
 
 <template>
@@ -51,16 +22,6 @@ const { dialog, closed } = useDialog(() => props.open, {
       ref="dialog"
       class="sheet-dialog"
       :class="{ 'sheet-full-height': fullHeight, 'sheet-compact': compact, 'sheet-desktop-modal': desktopModal }"
-      :style="
-        fullHeight
-          ? {
-            '--sheet-viewport-height': viewportHeight
-              ? `${viewportHeight}px`
-              : undefined,
-            '--sheet-bottom-inset': `${bottomInset}px`,
-          }
-          : undefined
-      "
       :aria-label="title"
       @cancel="
         (event) => handleDialogCancel(event, dialog, busy, () => emit('close'))
@@ -68,7 +29,6 @@ const { dialog, closed } = useDialog(() => props.open, {
       @close="closed"
       @click.stop="(event) => event.target === dialog && !busy && emit('close')"
     >
-      <div class="sheet-handle" aria-hidden="true" />
       <header class="sheet-heading">
         <h2 :tabindex="desktopModal ? -1 : undefined" :data-dialog-initial-focus="desktopModal ? '' : undefined">{{ title }}</h2>
         <button
@@ -94,17 +54,19 @@ const { dialog, closed } = useDialog(() => props.open, {
 <style scoped>
 .sheet-dialog {
   position: fixed;
-  inset: auto 0 0;
-  margin: 0 auto;
-  width: min(100%, 560px);
+  inset: var(--dialog-top, 0px) 0 var(--dialog-bottom, 0px);
+  margin: auto;
+  height: fit-content;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 32px));
   max-width: 100%;
-  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)));
-  padding: 0 0 env(safe-area-inset-bottom);
+  max-height: calc(var(--dialog-height, 100dvh) - max(24px, env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+  padding: 0;
   border: 0;
-  border-radius: 22px 22px 0 0;
+  border-radius: 14px;
   background: #fff;
   color: var(--ink);
-  box-shadow: 0 -12px 50px #20344712;
+  box-shadow: 0 16px 60px #20344726;
   overflow: hidden;
 }
 .sheet-dialog[open] {
@@ -114,14 +76,6 @@ const { dialog, closed } = useDialog(() => props.open, {
 }
 .sheet-dialog::backdrop {
   background: #20344742;
-}
-.sheet-handle {
-  width: 34px;
-  height: 4px;
-  border-radius: 3px;
-  background: #dae2e4;
-  margin: 10px auto 0;
-  flex-shrink: 0;
 }
 .sheet-heading {
   display: flex;
@@ -157,17 +111,17 @@ const { dialog, closed } = useDialog(() => props.open, {
 .sheet-footer :deep(.button-primary) {
   flex: 1;
 }
-.sheet-full-height {
-  bottom: var(--sheet-bottom-inset, 0px);
-  height: 95vh;
-  height: calc(var(--sheet-viewport-height, 100dvh) * 0.95);
-  max-height: calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top));
+@media (max-width: 760px) {
+  .sheet-full-height {
+    width: 100%;
+    height: var(--dialog-height, 100dvh);
+    max-height: var(--dialog-height, 100dvh);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 0;
+  }
 }
 .sheet-full-height .sheet-body {
   flex: 1;
-}
-.sheet-compact {
-  border-radius: 16px 16px 0 0;
 }
 .sheet-compact .sheet-heading {
   padding: 8px 16px;
@@ -226,7 +180,8 @@ const { dialog, closed } = useDialog(() => props.open, {
 }
 @keyframes sheet-enter {
   from {
-    transform: translateY(100%);
+    opacity: 0;
+    transform: translateY(5px);
   }
   to {
     transform: translateY(0);
@@ -238,21 +193,10 @@ const { dialog, closed } = useDialog(() => props.open, {
   }
 }
 @media (min-width: 761px) {
-  .sheet-desktop-modal {
-    inset: 0;
-    margin: auto;
+  .sheet-dialog {
     width: min(560px, calc(100% - 48px));
-    height: fit-content;
-    max-height: min(680px, calc(100dvh - 64px));
-    padding: 0;
+    max-height: min(85dvh, calc(var(--dialog-height, 100dvh) - 32px));
     border-radius: 12px;
-    box-shadow: 0 20px 90px #112a3840;
-  }
-  .sheet-desktop-modal[open] {
-    animation: none;
-  }
-  .sheet-desktop-modal .sheet-handle {
-    display: none;
   }
   .sheet-desktop-modal .sheet-heading {
     padding: 14px 20px;

@@ -70,6 +70,7 @@
     "@t-box/shop-tools-server": "workspace:*",
     "@t-box/time-server": "workspace:*",
     "@t-box/todo-contracts": "workspace:*",
+    "@t-box/moments-server": "workspace:*",
     "@t-box/todo-server": "workspace:*",
     "ali-oss": "6.23.0",
     "dotenv": "^17.2.3",

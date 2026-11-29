@@ -267,7 +267,7 @@ async function save() {
 </template>
 
 <style scoped>
-.category-dialog {
+.dialog.category-dialog {
   width: min(420px, calc(100% - 28px));
   position: fixed;
   top: var(--category-center, 50dvh);

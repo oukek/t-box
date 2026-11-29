@@ -42,11 +42,16 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
 
 <style scoped>
 .dialog {
+  position: fixed;
+  inset: var(--dialog-top, 0px) 0 var(--dialog-bottom, 0px);
+  margin: auto;
+  box-sizing: border-box;
+  height: fit-content;
   border: 0;
   padding: 0;
   border-radius: 12px;
   width: min(520px, calc(100% - 32px));
-  max-height: 85dvh;
+  max-height: min(85dvh, calc(var(--dialog-height, 100dvh) - 24px));
   color: var(--ink, #203447);
   box-shadow: 0 20px 90px #112a3840;
 }

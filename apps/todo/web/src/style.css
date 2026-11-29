@@ -339,18 +339,6 @@ input[type='checkbox'] {
   gap: 8px;
   margin-top: 22px;
 }
-dialog {
-  width: min(440px, 93vw);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 24px;
-  max-height: 90dvh;
-  overflow: auto;
-  color: var(--ink);
-}
-dialog::backdrop {
-  background: #22212b55;
-}
 .field {
   display: grid;
   gap: 6px;
@@ -435,12 +423,6 @@ dialog::backdrop {
   .section-head {
     padding-top: 20px;
   }
-  dialog {
-    margin: auto auto 0;
-    max-width: 100%;
-    width: 100%;
-    border-radius: 17px 17px 0 0;
-  }
 }
 
 .tools,
@@ -484,17 +466,25 @@ dialog::backdrop {
   padding: 0 2px;
 }
 @media (max-width: 730px) {
-  dialog.long-editor {
-    inset: 0;
-    margin: 0;
+  dialog.dialog.long-editor {
+    inset: var(--dialog-top, 0px) 0 var(--dialog-bottom, 0px);
+    margin: auto;
     width: 100%;
     max-width: none;
-    height: 100dvh;
-    max-height: none;
+    height: var(--dialog-height, 100dvh);
+    max-height: var(--dialog-height, 100dvh);
     border-radius: 0;
   }
+  .long-editor .dialog-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  }
   .long-editor .edit-body {
-    max-height: calc(100dvh - 140px);
+    flex: 1;
+    min-height: 0;
+    max-height: none;
   }
 }
 .step-row {

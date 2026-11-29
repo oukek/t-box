@@ -1,11 +1,15 @@
 // The same dependency edges determine both execution order and the dashboard drawing.
 export function releaseGraph({ plan, steps, targets }) {
   const nodes = [{ id: 'prepare', label: '提交并推送', lane: '准备', deps: [] }]
-  const apps = steps.filter((s) => s.kind === 'app').map((s) => 'build-' + s.key)
+  const followsApi = (step) => plan.appsAfterApi === true || (Array.isArray(plan.appsAfterApi) && plan.appsAfterApi.includes(step.key))
+  const beforeApi = steps.filter((s) => s.kind === 'app' && !followsApi(s)).map((s) => 'build-' + s.key)
   for (const step of steps) {
     let deps = ['prepare']
-    if (step.kind === 'api' && apps.length) {
-      deps = apps
+    if (step.kind === 'app' && followsApi(step)) {
+      deps = ['build-api']
+    }
+    if (step.kind === 'api' && beforeApi.length) {
+      deps = beforeApi
     }
     if (step.kind === 'ui' && plan.uiAfterApi) {
       deps = ['build-api']

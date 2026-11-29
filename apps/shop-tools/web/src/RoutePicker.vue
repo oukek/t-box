@@ -348,15 +348,12 @@ function move(event: KeyboardEvent, level: number) {
   }
 
   :global(.sheet-dialog.sheet-desktop-modal:has(.route-cascade)) {
-    inset: 0;
-    margin: 0;
+    inset: var(--dialog-top, 0px) 0 var(--dialog-bottom, 0px);
+    margin: auto;
     width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
+    height: var(--dialog-height, 100dvh);
+    max-height: var(--dialog-height, 100dvh);
     border-radius: 0;
-  }
-  :global(.sheet-dialog:has(.route-cascade) .sheet-handle) {
-    display: none;
   }
   :global(.sheet-dialog:has(.route-cascade) .sheet-body) {
     flex: 1;

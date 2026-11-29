@@ -1,0 +1,27 @@
+{
+  "name": "@t-box/moments-web",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    "./SharedReader.vue": "./src/SharedReader.vue"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5187 --strictPort",
+    "build": "vue-tsc --noEmit && vite build && node ../../../scripts/build-application-artifact.mjs moments",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@t-box/app-sdk": "workspace:*",
+    "@t-box/app-web-sdk": "workspace:*",
+    "@t-box/moments-contracts": "workspace:*",
+    "@t-box/ui-kit": "workspace:*",
+    "vue": "3.5.43"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.9",
+    "typescript": "~5.9.3",
+    "vite": "8.3.2",
+    "vue-tsc": "^3.2.5"
+  }
+}

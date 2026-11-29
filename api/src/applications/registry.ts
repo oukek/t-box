@@ -16,6 +16,7 @@ import { createConverterModule } from '@t-box/converter-server'
 import { createImagesModule } from '@t-box/images-server/module'
 import { ledgerAccessAdapter } from '@t-box/ledger-server/ai/access'
 import { createLedgerModule } from '@t-box/ledger-server/ai/module'
+import { createMomentsModule } from '@t-box/moments-server'
 import { createTodoModule } from '@t-box/todo-server'
 import { createShopToolsModule } from '@t-box/shop-tools-server'
 import { createTimeModule, timeAccessAdapter } from '@t-box/time-server/module'
@@ -103,6 +104,7 @@ export function createApplicationModules(options: {
     createImagesModule(options.platform?.images),
     createCalculatorModule(),
     createConverterModule(),
+    createMomentsModule(),
     createTodoModule(),
     createShopToolsModule(),
     createCalendarModule(options.platform?.calendar),
