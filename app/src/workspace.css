@@ -295,6 +295,7 @@
   min-height: 0;
   overflow: auto;
   position: relative;
+  contain: layout paint;
 }
 .app-window-content > .application-workspace:has(.web-application) {
   height: 100%;
@@ -380,8 +381,8 @@
     width: var(--win-w);
     height: var(--win-h);
     inset: auto;
-    left: clamp(0px, calc((100vw - var(--win-w)) / 2 + var(--offset-x)), calc(100vw - var(--win-w)));
-    top: clamp(0px, calc((100dvh - var(--win-h)) / 2 + var(--offset-y)), calc(100dvh - var(--win-h)));
+    left: clamp(calc(80px - var(--win-w)), calc((100vw - var(--win-w)) / 2 + var(--offset-x)), calc(100vw - 144px));
+    top: clamp(0px, calc((100dvh - var(--win-h)) / 2 + var(--offset-y)), calc(100dvh - 36px));
     border-radius: 14px;
     overflow: hidden;
     box-shadow: 0 12px 55px #07182f55;
@@ -392,9 +393,15 @@
     width: 92vw;
     height: 90dvh;
     inset: auto;
-    left: clamp(0px, calc(4vw + var(--offset-x)), 8vw);
-    top: clamp(0px, calc(5dvh + var(--offset-y)), 10dvh);
+    left: clamp(calc(80px - 92vw), calc(4vw + var(--offset-x)), calc(100vw - 144px));
+    top: clamp(0px, calc(5dvh + var(--offset-y)), calc(100dvh - 36px));
     border-radius: 12px;
     overflow: hidden;
+  }
+}
+
+@media (min-width: 1024px) {
+  .super-app .desktop-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }

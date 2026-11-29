@@ -1,12 +1,95 @@
 <script setup lang="ts">
 import { AppIcon } from '@t-box/ui-kit'
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const panel = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const nativePopover = typeof HTMLElement.prototype.showPopover === 'function'
 const opened = ref(false)
+const viewport = ref({ w: innerWidth, h: innerHeight })
+const storageKey = 'tbox.app-switcher-position'
+const position = ref<{ x: number, y: number }>()
+let drag: { id: number, x: number, y: number, left: number, top: number, moved: boolean } | undefined
+let suppressClick = false
+const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max))
+const space = computed(() => ({ x: Math.max(1, viewport.value.w - 62), y: Math.max(1, viewport.value.h - 62) }))
+const bubbleStyle = computed(() => position.value && ({
+  left: (8 + position.value.x * space.value.x) + 'px',
+  top: (8 + position.value.y * space.value.y) + 'px',
+  bottom: 'auto',
+}))
+const anchor = ref<DOMRect>()
+const panelStyle = computed(() => {
+  const rect = anchor.value
+  if (!rect) {
+    return
+  }
+  const { w, h } = viewport.value
+  const above = rect.top > h - rect.bottom
+  return {
+    left: Math.max(8, Math.min(rect.left, w - Math.min(272, w - 24) - 8)) + 'px',
+    top: above ? 'auto' : (rect.bottom + 5) + 'px',
+    bottom: above ? (h - rect.top + 5) + 'px' : 'auto',
+    maxHeight: Math.max(48, (above ? rect.top : h - rect.bottom) - 14) + 'px',
+  }
+})
+function resize() {
+  viewport.value = { w: innerWidth, h: innerHeight }
+  close()
+}
+onMounted(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      position.value = { x: clamp(saved.x, 1), y: clamp(saved.y, 1) }
+    }
+  } catch { /* Storage is optional. */ }
+  window.addEventListener('resize', resize)
+})
+function start(event: PointerEvent) {
+  if (event.button !== 0 || drag || !trigger.value) {
+    return
+  }
+  suppressClick = false
+  const rect = trigger.value.getBoundingClientRect()
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false }
+  trigger.value.setPointerCapture(event.pointerId)
+}
+function move(event: PointerEvent) {
+  if (event.pointerId !== drag?.id || !drag) {
+    return
+  }
+  const dx = event.clientX - drag.x
+  const dy = event.clientY - drag.y
+  if (!drag.moved && Math.hypot(dx, dy) < 5) {
+    return
+  }
+  if (!drag.moved) {
+    close()
+    drag.moved = true
+  }
+  position.value = { x: clamp((drag.left + dx - 8) / space.value.x, 1), y: clamp((drag.top + dy - 8) / space.value.y, 1) }
+}
+function end(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) {
+    return
+  }
+  suppressClick = drag.moved
+  if (drag.moved) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(position.value))
+    } catch { /* Keep the session position. */ }
+  }
+  drag = undefined
+}
+function activate(event: MouseEvent) {
+  if (!suppressClick || event.detail === 0) {
+    show()
+  }
+  suppressClick = false
+}
 function show() {
+  anchor.value = trigger.value?.getBoundingClientRect()
   if (nativePopover) {
     panel.value?.showPopover()
   } else {
@@ -19,7 +102,7 @@ function cancelHide() {
 }
 function hover(event: PointerEvent) {
   cancelHide()
-  if (event.pointerType === 'mouse') {
+  if (!drag && event.pointerType === 'mouse') {
     show()
   }
 }
@@ -39,8 +122,11 @@ function close() {
   }
   opened.value = false
 }
-defineExpose({ close })
-onBeforeUnmount(cancelHide)
+defineExpose({ close, bounds: () => trigger.value?.getBoundingClientRect() })
+onBeforeUnmount(() => {
+  cancelHide()
+  window.removeEventListener('resize', resize)
+})
 </script>
 
 <template>
@@ -52,9 +138,13 @@ onBeforeUnmount(cancelHide)
     aria-haspopup="dialog"
     aria-controls="app-switch-panel"
     :aria-expanded="opened"
-    :popovertarget="nativePopover ? 'app-switch-panel' : undefined"
-    popovertargetaction="show"
-    @click="!nativePopover && show()"
+    :style="bubbleStyle"
+    @pointerdown="start"
+    @pointermove="move"
+    @lostpointercapture="end"
+    @pointerup="end"
+    @pointercancel="end"
+    @click="activate"
     @pointerenter="hover"
     @pointerleave="leave"
   >
@@ -74,6 +164,7 @@ onBeforeUnmount(cancelHide)
     aria-label="已打开的应用"
     class="switch-panel"
     :class="{ fallback: !nativePopover }"
+    :style="panelStyle"
     @keydown.esc.stop="close(); trigger?.focus()"
     @toggle="opened = panel?.matches(':popover-open') ?? false"
     @pointerenter="cancelHide"
@@ -91,6 +182,8 @@ onBeforeUnmount(cancelHide)
   position: fixed;
 }
 .switch-bubble {
+  touch-action: none;
+  user-select: none;
   bottom: calc(16% + env(safe-area-inset-bottom));
   z-index: 8;
   display: grid;

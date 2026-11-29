@@ -8,10 +8,11 @@ import type {
   SharedPage,
 } from '@t-box/moments-contracts'
 import { MomentsError, validateItem } from '@t-box/moments-contracts'
-import { Modal } from '@t-box/ui-kit'
+import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { enterMobilePage } from '@t-box/ui-kit/mobileNavigation'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { displayDate } from './date'
 import { noteDraft } from './draft'
 import Editor from './Editor.vue'
@@ -117,6 +118,10 @@ function caption(r: Saved) {
   }
   return ''
 }
+function entryMeta(r: Saved) {
+  const content = body(r)
+  return [content?.kind === 'note' && content.place, caption(r)].filter(Boolean).join(' · ')
+}
 const shareMode = ref<'code' | 'image'>('code')
 const content = computed(() => body(row.value))
 const children = computed(() => {
@@ -208,6 +213,36 @@ function fail(e: unknown) {
   error.value = e instanceof Error ? e.message : '操作未完成，请重试'
 }
 let pendingSave: { signature: string, item: Item, key: string } | undefined
+const layoutPanel = ref<HTMLElement>()
+const listPanel = ref<HTMLElement>()
+const readingPanel = ref<HTMLElement>()
+const editorView = ref<InstanceType<typeof Editor>>()
+watch([hasDetail, tab], ([open, section], [, previousSection]) => {
+  if (section !== previousSection) {
+    enterMobilePage(layoutPanel.value, section === 'story', 760)
+  } else {
+    enterMobilePage(open ? readingPanel.value : listPanel.value, open, 760)
+  }
+}, { flush: 'post' })
+async function dismissEditor() {
+  const dialogElement = editorView.value?.$el
+  const session = editor.value
+  if (dialogElement instanceof HTMLDialogElement && dialogElement.animate &&
+    window.matchMedia('(max-width: 760px) and (prefers-reduced-motion: no-preference)').matches) {
+    if (dialogElement.inert) {
+      return
+    }
+    dialogElement.inert = true
+    const animation = dialogElement.animate([
+      { transform: 'none', opacity: 1 },
+      { transform: 'translateX(12%)', opacity: 0 },
+    ], { duration: 145, easing: 'ease-in', fill: 'forwards' })
+    await animation.finished.catch(() => {})
+  }
+  if (editor.value === session) {
+    close()
+  }
+}
 function close() {
   pendingSave = undefined
   restoring.value = undefined
@@ -324,7 +359,7 @@ function edit(mode: 'note' | 'story' | 'later', r?: Saved) {
 }
 function discardDraft() {
   draftStore.remove()
-  close()
+  void dismissEditor()
 }
 function remember(value: Note, locked: boolean, phrase: string) {
   if (editor.value) {
@@ -388,7 +423,7 @@ async function save(c: Content, locked: boolean, pass: string) {
     selected.value = e.id
     tab.value = c.kind
     notice.value = locked ? '已加密保存' : '已保存'
-    close()
+    await dismissEditor()
   } catch (ex) {
     fail(ex)
   } finally {
@@ -498,10 +533,14 @@ onBeforeUnmount(() => {
       </nav>
       <button class="quiet read-code" @click="showReader">查看分享码</button>
     </div>
-    <div class="layout" :class="{ 'has-detail': hasDetail, 'is-empty': !visible.length }">
-      <aside class="library">
+    <div
+      ref="layoutPanel"
+      class="layout"
+      :class="{ 'has-detail': hasDetail, 'is-empty': !visible.length }"
+    >
+      <aside ref="listPanel" class="library">
         <div class="library-tools">
-          <h2>{{ tab === 'note' ? '我的片段' : '我的故事' }}</h2>
+          <h2>{{ tab === 'note' ? '我的片段' : '我的故事' }}<small v-if="visible.length" class="collection-count">{{ visible.length }}</small></h2>
           <button
             v-if="visible.length || search"
             class="primary"
@@ -530,16 +569,26 @@ onBeforeUnmount(() => {
           :class="{ current: row?.item.id === r.item.id }"
           @click="select(r)"
         >
+          <time
+            v-if="date(r)"
+            class="date-stamp"
+            :datetime="date(r)"
+            :aria-label="displayDate(date(r))"
+          >
+            <span>{{ Number(date(r).slice(5, 7)) }}月</span><b>{{ date(r).slice(8, 10) }}</b>
+          </time>
+          <span v-else class="date-stamp stamp-symbol"><AppIcon :name="r.item.locked ? 'lock' : 'file'" :size="18" /></span>
           <img
             v-if="thumbnail(r)"
             :src="thumbnail(r)"
             alt=""
             class="list-photo"
           >
-          <small>{{ displayDate(date(r)) || (r.item.locked ? '需口令' : '故事') }}
+          <small class="row-date">{{ displayDate(date(r)) || (r.item.locked ? '需口令' : '故事') }}
             <span>{{ caption(r) }}</span>
           </small>
           <span class="excerpt">{{ name(r) }}</span>
+          <span v-if="entryMeta(r)" class="entry-meta">{{ entryMeta(r) }}</span>
         </button>
         <button
           v-if="visible.length && tab === 'note'"
@@ -547,7 +596,11 @@ onBeforeUnmount(() => {
           @click="select(visible[Math.floor(Math.random() * visible.length)]!)"
         >随意翻翻</button>
       </aside>
-      <section v-if="row" class="reading">
+      <section
+        v-if="row"
+        ref="readingPanel"
+        class="reading"
+      >
         <div class="reading-tools">
           <button class="back quiet" @click="selected = ''">‹ {{ tab === 'note' ? '片段' : '故事' }}</button>
           <span class="desktop-label">{{ tab === 'note' ? '片段详情' : '故事详情' }}</span>
@@ -609,11 +662,12 @@ onBeforeUnmount(() => {
     <p role="status">{{ notice }}</p>
     <Editor
       v-if="editor"
+      ref="editorView"
       v-bind="editor"
       :choices="choices"
       :busy="busy"
       :error="error"
-      @close="close"
+      @close="dismissEditor"
       @discard="discardDraft"
       @draft="remember"
       @save="save"

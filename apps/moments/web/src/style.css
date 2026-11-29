@@ -529,3 +529,288 @@ code {
     border-radius: 0;
   }
 }
+
+.date-stamp,
+.entry-meta,
+.collection-count {
+  display: none;
+}
+.writing-page {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.photo-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+@media (max-width: 760px) {
+  .moments {
+    min-height: 100dvh;
+    background: #f4f6f7;
+    --line: #dbe2e6;
+    --paper: #f4f6f7;
+  }
+  .topbar {
+    background: #fff;
+    min-height: 53px;
+    gap: 12px;
+  }
+  .topbar .tabs {
+    gap: 14px;
+  }
+  .topbar .read-code {
+    font-size: 12px;
+    padding-inline: 4px;
+    white-space: nowrap;
+  }
+  .library {
+    padding-top: 22px;
+  }
+  .library-tools {
+    margin-bottom: 14px;
+  }
+  .library-tools h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 17px;
+  }
+  .collection-count {
+    display: inline;
+    font-size: 12px;
+    font-weight: 450;
+    color: #626f7a;
+  }
+  .library-tools .primary,
+  .empty-state .primary {
+    border-radius: 24px;
+    padding: 8px 16px;
+  }
+  .library input.ark-control {
+    margin: 0 0 16px;
+    border-radius: 10px;
+    background: #fff;
+  }
+  .library .list-row {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    align-items: center;
+    padding: 15px 12px;
+    gap: 3px 12px;
+    background: white;
+    border: 0;
+    border-bottom: 1px solid #e5eaed;
+    border-radius: 0;
+    min-height: 81px;
+  }
+  .library .list-row:not(.list-row + .list-row) {
+    border-radius: 13px 13px 0 0;
+  }
+  .library .list-row:not(:has(+ .list-row)) {
+    border-radius: 0 0 13px 13px;
+    border-bottom: 0;
+  }
+  .list-row .row-date {
+    display: none;
+  }
+  .date-stamp {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    grid-column: 1;
+    grid-row: 1 / 3;
+    border-right: 1px solid var(--line);
+    padding-right: 9px;
+    color: #3b586d;
+  }
+  .date-stamp span {
+    font-size: 10px;
+    line-height: 1.5;
+  }
+  .date-stamp b {
+    font:
+      500 22px/1.12 Georgia,
+      serif;
+    font-variant-numeric: tabular-nums;
+  }
+  .stamp-symbol {
+    min-height: 33px;
+  }
+  .list-row .excerpt {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: left;
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .list-row:not(:has(.entry-meta)) .excerpt {
+    grid-row: 1 / 3;
+  }
+  .entry-meta {
+    display: block;
+    grid-column: 2;
+    grid-row: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .list-row .list-photo {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    width: 50px;
+    height: 54px;
+    border-radius: 7px;
+  }
+  .shuffle {
+    align-self: center;
+    font-size: 12px;
+    margin-top: 17px;
+  }
+  .reading {
+    background: #fff;
+    min-height: calc(100dvh - 56px);
+  }
+  .moments .moment-editor.dialog,
+  .moments .moment-editor .dialog-heading,
+  .moments .moment-editor .dialog-footer {
+    background: #f4f6f7;
+  }
+  .moments .moment-editor .dialog-content {
+    padding-inline: 17px;
+  }
+  .moments .moment-editor .dialog-heading {
+    padding-block: 15px;
+    border: 0;
+    margin-bottom: 4px;
+  }
+  .moment-editor .writing-page {
+    background: #fff;
+    border: 1px solid #dce4e8;
+    border-radius: 14px;
+    padding: 16px;
+    gap: 12px;
+  }
+  .writing-page .date-sheet-trigger {
+    flex-direction: row-reverse;
+    width: auto;
+    justify-content: flex-end;
+    gap: 7px;
+    padding: 3px 0;
+    color: #4a6678;
+    font-size: 12px;
+    background: transparent;
+    border: 0;
+  }
+  .moments .dialog.moment-editor .writing-page textarea.ark-control {
+    resize: none;
+    font-family: inherit;
+    min-height: clamp(138px, 25dvh, 240px);
+    padding: 10px 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: repeating-linear-gradient(to bottom, transparent 0 28px, #edf1f3 28px 29px) left 10px / 100% 29px local;
+    font-size: 15px;
+    line-height: 29px;
+  }
+  .writing-page .photo-tool {
+    background: #f0f4f6;
+    border-radius: 20px;
+    font-size: 12px;
+    padding: 7px 12px;
+  }
+  .moment-editor .edit-body > details,
+  .moment-editor .edit-body > .option,
+  .moment-editor .chosen,
+  .moment-editor .original {
+    border: 0;
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: #fff;
+  }
+  .moment-editor details summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    list-style: none;
+  }
+  .moment-editor details summary::-webkit-details-marker {
+    display: none;
+  }
+  .moment-editor details summary::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    margin-right: 3px;
+    border: solid var(--muted);
+    border-width: 0 1px 1px 0;
+    transform: rotate(-45deg);
+  }
+  .moment-editor details[open] summary::after {
+    transform: rotate(45deg);
+  }
+  .moment-editor .edit-body > label.option {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+  }
+  .moment-editor details[open] label {
+    margin-top: 10px;
+  }
+  .moment-editor .edit-body {
+    gap: 10px;
+  }
+  .moment-editor .draft-hint {
+    font-size: 11px;
+    margin: 4px 2px 18px;
+  }
+  .moments .moment-editor .dialog-footer {
+    gap: 8px;
+    margin-inline: -17px;
+    padding-inline: 17px;
+    background: white;
+  }
+  .moment-editor .dialog-footer .primary {
+    min-width: 94px;
+    border-radius: 24px;
+  }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+  .moment-editor.dialog[open] {
+    animation: open-moment-editor 190ms cubic-bezier(0.2, 0.72, 0.25, 1);
+  }
+  @keyframes open-moment-editor {
+    from {
+      transform: translateX(12%);
+      opacity: 0.4;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) {
+    .moment-editor .edit-body details {
+      interpolate-size: allow-keywords;
+    }
+    .moment-editor .edit-body details::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 160ms ease-out,
+        content-visibility 160ms allow-discrete;
+    }
+    .moment-editor .edit-body details[open]::details-content {
+      block-size: auto;
+    }
+  }
+}

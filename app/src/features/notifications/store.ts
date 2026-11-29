@@ -17,6 +17,15 @@ export const notifications = reactive({
 let epoch = 0
 let revision = 0
 const known = new Set<string>()
+let newestSeen = ''
+async function postNativeNotification(item: SystemNotification) {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('post_notification', { key: window.__TBOX_DESKTOP_KEY__, id: item.id, title: item.title, body: item.body ?? '' })
+  } catch {
+    // Older desktop cores still receive the inbox and the in-app toast.
+  }
+}
 let controller: AbortController | undefined
 export function openNotifications() {
   notifications.open = true
@@ -60,7 +69,17 @@ export async function loadNotifications(append = false, announce = false) {
     if (announce && notifications.ready && !notifications.open && document.visibilityState === 'visible' && incoming) {
       notifications.toast = incoming
     }
+    if (window.__TBOX_DESKTOP_KEY__ && notifications.ready && !append) {
+      for (const item of [...items].reverse()) {
+        if (!item.read && !known.has(item.id) && item.createdAt >= newestSeen) {
+          void postNativeNotification(item)
+        }
+      }
+    }
     for (const item of items) {
+      if (item.createdAt > newestSeen) {
+        newestSeen = item.createdAt
+      }
       known.add(item.id)
     }
     if (known.size > 1000) {
@@ -179,6 +198,7 @@ export function startNotificationSync() {
     controller?.abort()
     disconnect()
     known.clear()
+    newestSeen = ''
     Object.assign(notifications, { open: false, ready: false, toast: null, filter: 'all', unread: 0, items: [], nextCursor: null, error: '', loading: false })
     failures = 0
     if (identity.user) {
@@ -196,7 +216,7 @@ export function startNotificationSync() {
     disconnect()
   }
   const fallback = setInterval(() => {
-    if ((!socket || socket.readyState !== WebSocket.OPEN) && document.visibilityState === 'visible') {
+    if ((!socket || socket.readyState !== WebSocket.OPEN) && (window.__TBOX_DESKTOP_KEY__ || document.visibilityState === 'visible')) {
       refresh()
       connect()
     }

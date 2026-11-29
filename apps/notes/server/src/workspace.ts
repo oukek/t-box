@@ -124,11 +124,10 @@ export class NotesService {
               version: owner.version,
             }
           }
-          if (r.method !== 'save') {
+          if (r.method !== 'save' && r.method !== 'purge') {
             throw NotesError.NOTES_INVALID()
           }
-          const item = validate(args.item)
-          const key = fingerprint(['save', r.invocationId])
+          const key = fingerprint([r.method, r.invocationId])
           const hash = fingerprint(args)
           const prior = await db.findOneBy(Receipt, { subject, key })
           if (prior) {
@@ -137,6 +136,23 @@ export class NotesService {
             }
             return prior.response
           }
+          if (r.method === 'purge') {
+            if (typeof args.id !== 'string' || !Number.isSafeInteger(args.revision) || Number(args.revision) < 1) {
+              throw NotesError.NOTES_INVALID()
+            }
+            const entry = await db.findOneBy(Entry, { subject, id: args.id })
+            if (entry && (entry.revision !== args.revision || entry.item.kind !== 'note' || !entry.item.deleted)) {
+              throw NotesError.NOTES_CONFLICT('笔记状态已变化，请重新读取后再操作')
+            }
+            if (entry) {
+              await db.delete(Entry, { subject, id: entry.id })
+              await db.increment(Owner, { subject }, 'version', 1)
+            }
+            const response = { id: args.id }
+            await db.insert(Receipt, { subject, key, hash, response })
+            return response
+          }
+          const item = validate(args.item)
           const old = await db.findOneBy(Entry, { subject, id: item.id })
           if (
             (old?.revision ?? 0) !== args.revision ||

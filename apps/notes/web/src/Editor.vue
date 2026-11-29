@@ -7,8 +7,8 @@ import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import { preparePhoto } from './photo'
 
-const props = defineProps<{ note: Note, status: string, updated: string }>()
-const emit = defineEmits<{ change: [Note], back: [], move: [], remove: [] }>()
+const props = defineProps<{ note: Note, status: string, updated: string, purgeDisabled: boolean }>()
+const emit = defineEmits<{ change: [Note], back: [], move: [], remove: [], purge: [] }>()
 const body = ref<HTMLElement>()
 const current = ref('')
 const preview = ref<Block>()
@@ -232,7 +232,15 @@ function toggleMenu(value: 'more' | 'format') {
         </div>
       </div>
       <small class="save-state" role="status">{{ processing ? '处理图片…' : status }}</small>
-      <div class="more-wrap">
+      <template v-if="note.deleted">
+        <button @click="emit('remove')">恢复</button>
+        <button
+          class="danger-text"
+          :disabled="purgeDisabled"
+          @click="emit('purge')"
+        >永久删除</button>
+      </template>
+      <div v-else class="more-wrap">
         <button
           aria-label="笔记操作"
           :aria-expanded="menu === 'more'"
@@ -243,7 +251,7 @@ function toggleMenu(value: 'more' | 'format') {
             <button @click="patch({ pinned: !note.pinned }); menu = ''">{{ note.pinned ? '取消置顶' : '置顶' }}</button>
             <button @click="menu = ''; emit('move')">移到文件夹</button>
           </template>
-          <button @click="menu = ''; emit('remove')">{{ note.deleted ? '恢复笔记' : '移到最近删除' }}</button>
+          <button @click="menu = ''; emit('remove')">移到最近删除</button>
         </div>
       </div>
     </header>

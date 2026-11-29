@@ -422,7 +422,6 @@ button.note-row.selected {
   .notebook > .blank {
     display: none;
   }
-  .show-folders > .rail,
   .show-list > .library {
     display: block;
     height: 100%;
@@ -486,5 +485,59 @@ button.note-row.selected {
 
   .block.image img {
     max-height: 220px;
+  }
+}
+
+.editbar .danger-text,
+.dialog .danger-text {
+  color: #a12f31;
+}
+
+@media (max-width: 700px) {
+  .notebook .library-drawer.dialog {
+    inset-inline: 0 auto;
+    margin: 0;
+    width: min(82vw, 306px);
+    max-width: 100%;
+    height: var(--dialog-height, 100dvh);
+    max-height: var(--dialog-height, 100dvh);
+    border-radius: 0 16px 16px 0;
+    background: #faf9f3;
+  }
+  .library-drawer .dialog-content {
+    padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  }
+  .library-drawer .dialog-heading {
+    margin-bottom: 24px;
+  }
+  .library-drawer nav > .group-label:first-child {
+    display: none;
+  }
+  .library-drawer .directory {
+    min-height: 44px;
+  }
+  .exit-library {
+    margin-top: 24px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .library-drawer.dialog {
+    transform: translateX(-100%);
+    transition:
+      transform 180ms ease-out,
+      overlay 180ms allow-discrete,
+      display 180ms allow-discrete;
+  }
+  .library-drawer.dialog[open] {
+    transform: none;
+  }
+  @starting-style {
+    .library-drawer.dialog[open] {
+      transform: translateX(-100%);
+    }
   }
 }

@@ -64,6 +64,37 @@ fn desktop_version(
     Ok(app.package_info().version.to_string())
 }
 
+#[tauri::command]
+fn post_notification(
+    key: String,
+    id: String,
+    title: String,
+    body: String,
+    state: State<'_, Arc<Desktop>>,
+) -> Result<(), String> {
+    authorize(&state, &key)?;
+    if id.is_empty()
+        || id.len() > 128
+        || title.is_empty()
+        || title.chars().count() > 100
+        || body.chars().count() > 1000
+    {
+        return Err("无效的通知内容".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, CString};
+        extern "C" {
+            fn ark_post_notification(id: *const c_char, title: *const c_char, body: *const c_char);
+        }
+        let text = |s: String| CString::new(s.replace('\0', " ")).expect("NUL removed");
+        let (identifier, title, body) = (text(id), text(title), text(body));
+        // The native presenter copies the strings before dispatching to the main queue.
+        unsafe { ark_post_notification(identifier.as_ptr(), title.as_ptr(), body.as_ptr()) };
+    }
+    Ok(())
+}
+
 #[derive(Clone, Serialize)]
 struct Progress {
     completed: usize,
@@ -199,6 +230,7 @@ fn main() {
             system_ready,
             desktop_login_identity,
             desktop_version,
+            post_notification,
             bundled_applications,
             prepare_package,
             open_package,

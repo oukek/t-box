@@ -8,7 +8,7 @@ export const manifest = {
   icon: 'task',
   iconAsset: applicationIcon,
   color: 'violet',
-  version: '1.0.1',
+  version: '1.0.2',
   skillIds: [],
 } as const satisfies ApplicationManifest
 export * from './model.js'

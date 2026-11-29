@@ -92,8 +92,9 @@ onBeforeUnmount(() => {
 const narrow = computed(() => viewportWidth.value <= 620)
 const capacity = computed(() => {
   const size = desktopIconSizes[preferences.iconSize].pixels
-  const rows = Math.max(1, Math.min(narrow.value ? 4 : 2, Math.floor((shelfHeight.value + 12) / (size + 42))))
-  return (narrow.value ? 4 : 5) * rows
+  const wide = viewportWidth.value >= 1024
+  const rows = Math.max(1, Math.min(narrow.value ? 4 : wide ? 3 : 2, Math.floor((shelfHeight.value + 12) / (size + 42))))
+  return (narrow.value ? 4 : wide ? 6 : 5) * rows
 })
 const page = ref(0)
 const pages = computed(() => Math.max(1, Math.ceil(apps.value.length / capacity.value)))

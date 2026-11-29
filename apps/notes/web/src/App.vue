@@ -4,8 +4,10 @@ import type { Folder, Note, Saved } from '@t-box/notes-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { enterMobilePage } from '@t-box/ui-kit/mobileNavigation'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Editor from './Editor.vue'
+import LibraryNav from './LibraryNav.vue'
 import { notebook } from './store'
 
 const props = defineProps<{ client: AppClient, subject: string }>()
@@ -14,12 +16,32 @@ const { records, dirty, errors, loading, loadError } = store
 const folder = ref('all')
 const selected = ref('')
 const query = ref('')
-const mobilePage = ref<'folders' | 'list' | 'edit'>('list')
+const mobilePage = ref<'list' | 'edit'>('list')
 const railHidden = ref(false)
+const drawerOpen = ref(false)
+const phone = window.matchMedia('(max-width: 700px)')
+function toggleLibrary() {
+  if (phone.matches) {
+    drawerOpen.value = true
+  } else {
+    railHidden.value = !railHidden.value
+  }
+}
+function closeDrawer() {
+  drawerOpen.value = false
+}
+
 const searchBox = ref<HTMLElement>()
 const root = ref<HTMLElement>()
 const editor = ref<InstanceType<typeof Editor>>()
+const listPanel = ref<HTMLElement>()
+watch(mobilePage, (page) => {
+  const forward = page === 'edit'
+  enterMobilePage(forward ? editor.value?.$el : listPanel.value, forward, 700)
+}, { flush: 'post' })
 const dialog = ref<'' | 'folder' | 'move'>('')
+const purgeTarget = ref<{ id: string, revision: number, title: string, key: string }>()
+const purgeError = ref('')
 const folderName = ref('')
 const folderError = ref('')
 const folders = computed(() => [...records.values()].map((r) => r.item).filter((i): i is Folder => i.kind === 'folder').sort((a, b) => a.title.localeCompare(b.title)))
@@ -40,6 +62,7 @@ const groups = computed(() => [
 const active = computed(() => notes.value.find((r) => r.item.id === selected.value) ?? groups.value.find((g) => g.rows.length)?.rows[0])
 function chooseFolder(id: string) {
   store.flushAll()
+  closeDrawer()
   folder.value = id
   mobilePage.value = 'list'
   selected.value = ''
@@ -103,6 +126,27 @@ function move(to: string) {
   chooseFolder(to || 'all')
   open(n.id, false)
 }
+function confirmPurge() {
+  const note = active.value
+  if (note?.item.deleted) {
+    purgeError.value = ''
+    purgeTarget.value = { id: note.item.id, revision: note.revision, title: note.item.title || '无标题备忘录', key: crypto.randomUUID() }
+  }
+}
+async function purge() {
+  const target = purgeTarget.value
+  if (!target) {
+    return
+  }
+  try {
+    if (await store.purge(target.id, target.revision, target.key)) {
+      back()
+      purgeTarget.value = undefined
+    }
+  } catch (error) {
+    purgeError.value = error instanceof Error ? error.message : '删除失败，请重试'
+  }
+}
 function trash() {
   if (!active.value) {
     return
@@ -126,7 +170,7 @@ function viewport() {
   }
 }
 function hotkey(e: KeyboardEvent) {
-  if (dialog.value || !(e.metaKey || e.ctrlKey)) {
+  if (drawerOpen.value || dialog.value || !(e.metaKey || e.ctrlKey)) {
     return
   }
   if (e.key === 's') {
@@ -146,6 +190,7 @@ function guard(e: BeforeUnloadEvent) {
   }
 }
 onMounted(() => {
+  phone.addEventListener('change', closeDrawer)
   void store.load()
   viewport()
   window.visualViewport?.addEventListener('resize', viewport)
@@ -154,6 +199,7 @@ onMounted(() => {
   window.addEventListener('pagehide', store.flushAll)
 })
 onBeforeUnmount(() => {
+  phone.removeEventListener('change', closeDrawer)
   store.flushAll()
   window.visualViewport?.removeEventListener('resize', viewport)
   window.removeEventListener('keydown', hotkey)
@@ -175,33 +221,37 @@ onBeforeUnmount(() => {
         back-label="OS"
         @back="client.navigation.back()"
       />
-      <div class="group-label">资料库</div>
-      <button
-        v-for="(label, id) in { all: '全部备忘录', trash: '最近删除' }"
-        :key="id"
-        class="directory"
-        :class="{ selected: folder === id }"
-        @click="chooseFolder(id)"
-      ><AppIcon :name="id === 'all' ? 'file' : 'trash'" :size="16" />{{ label }}<small>{{ count(id) }}</small></button>
-      <div class="group-label between">我的文件夹<button
-        aria-label="新建文件夹"
-        :disabled="loading || !!loadError"
-        @click="newFolder"
-      ><AppIcon name="plus" :size="15" /></button></div>
-      <button
-        v-for="f in folders"
-        :key="f.id"
-        class="directory"
-        :class="{ selected: folder === f.id }"
-        @click="chooseFolder(f.id)"
-      ><AppIcon name="folder" :size="16" />{{ f.title }}<small>{{ count(f.id) }}</small></button>
+      <LibraryNav
+        :folders="folders"
+        :folder="folder"
+        :count="count"
+        :unavailable="loading || !!loadError"
+        @select="chooseFolder"
+        @create="newFolder"
+      />
     </aside>
-    <section class="library">
+    <Modal
+      :open="drawerOpen"
+      title="资料库"
+      class="library-drawer"
+      @close="closeDrawer"
+    >
+      <LibraryNav
+        :folders="folders"
+        :folder="folder"
+        :count="count"
+        :unavailable="loading || !!loadError"
+        @select="chooseFolder"
+        @create="newFolder"
+      />
+      <button class="exit-library" @click="client.navigation.back()"><AppIcon name="left" :size="15" />返回桌面</button>
+    </Modal>
+    <section ref="listPanel" class="library">
       <header class="listhead">
         <button
           class="folders-toggle"
-          aria-label="文件夹"
-          @click="railHidden = !railHidden; mobilePage = 'folders'"
+          aria-label="展开或收起资料库"
+          @click="toggleLibrary"
         ><AppIcon name="sidebar" :size="16" /></button>
         <h2>{{ folderTitle }}</h2>
         <button
@@ -253,10 +303,12 @@ onBeforeUnmount(() => {
       :note="active.item"
       :updated="active.updated"
       :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : '已保存'"
+      :purge-disabled="dirty.has(active.item.id) || loading || store.saving.has(active.item.id)"
       @change="n => { selected = n.id; store.edit(n) }"
       @back="back"
       @move="dialog = 'move'"
       @remove="trash"
+      @purge="confirmPurge"
     />
     <section v-else class="blank"><AppIcon name="file" :size="30" /><p>{{ loading ? '备忘录' : '选择或新建一条备忘录' }}</p></section>
     <div
@@ -268,6 +320,24 @@ onBeforeUnmount(() => {
         <button @click="store.flush(id)">重试</button><button v-if="records.get(id)?.item.kind === 'note'" @click="store.keepCopy(id)">保存为副本</button>
       </div>
     </div>
+    <Modal
+      :open="!!purgeTarget"
+      title="永久删除这条备忘录？"
+      :busy="store.purging.value"
+      @close="purgeTarget = undefined"
+    >
+      <p>「{{ purgeTarget?.title }}」的正文、清单和图片都会删除，删除后无法恢复。</p>
+      <p v-if="purgeError" role="alert">{{ purgeError }}</p>
+      <template #footer>
+        <button :disabled="store.purging.value" @click="purgeTarget = undefined">取消</button>
+        <button v-if="purgeError" @click="purgeTarget = undefined; store.load()">重新读取</button>
+        <button
+          class="danger-text"
+          :disabled="store.purging.value"
+          @click="purge"
+        >{{ store.purging.value ? '正在删除…' : '永久删除' }}</button>
+      </template>
+    </Modal>
     <Modal
       :open="!!dialog"
       :title="dialog === 'move' ? '移到文件夹' : '新建文件夹'"

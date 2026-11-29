@@ -14,6 +14,7 @@ export function notebook(client: AppClient, subject: string) {
   const errors = reactive(new Map<string, string>())
   const drafts = new Map<string, Draft>()
   const saving = reactive(new Set<string>())
+  const purging = ref(false)
   const loading = ref(false)
   const loadError = ref('')
   const dirty = reactive(new Set<string>())
@@ -77,12 +78,13 @@ export function notebook(client: AppClient, subject: string) {
     timers.set(id, setTimeout(() => void flush(id), 450))
   }
   async function load() {
-    if (loading.value) {
+    if (loading.value || purging.value) {
       return
     }
     loading.value = true
     loadError.value = ''
     try {
+      const snapshot = new Map(records)
       const found: Saved[] = []
       let cursor: string | null = null
       let version: number | undefined
@@ -92,6 +94,12 @@ export function notebook(client: AppClient, subject: string) {
         cursor = page.next
         version = page.version
       } while (cursor)
+      const foundIds = new Set(found.map((record) => record.item.id))
+      for (const [id, original] of snapshot) {
+        if (!foundIds.has(id) && !dirty.has(id) && records.get(id) === original) {
+          records.delete(id)
+        }
+      }
       for (const record of found) {
         if (!dirty.has(record.item.id)) {
           records.set(record.item.id, record)
@@ -135,10 +143,24 @@ export function notebook(client: AppClient, subject: string) {
     persist()
     await load()
   }
+  async function purge(id: string, revision: number, key: string) {
+    if (loading.value || purging.value || dirty.has(id) || saving.has(id)) {
+      return false
+    }
+    purging.value = true
+    try {
+      await client.api.invoke('purge', { id, revision }, { idempotencyKey: key })
+      records.delete(id)
+      errors.delete(id)
+      return true
+    } finally {
+      purging.value = false
+    }
+  }
   function flushAll() {
     for (const id of drafts.keys()) {
       void flush(id)
     }
   }
-  return { records, errors, dirty, saving, loading, loadError, edit, load, flush, flushAll, keepCopy }
+  return { purge, purging, records, errors, dirty, saving, loading, loadError, edit, load, flush, flushAll, keepCopy }
 }

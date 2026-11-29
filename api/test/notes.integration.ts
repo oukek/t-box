@@ -66,6 +66,22 @@ try {
   await api.lifecycle({ ...install, operationId: randomUUID(), subject: other })
   assert.deepEqual((await invoke('list', {}, randomUUID(), other) as { rows: unknown[] }).rows, [])
   await assert.rejects(invoke('save', { item: { ...item, folder: randomUUID() }, revision: 2 }), { code: 'NOTES_INVALID' })
+  const purge = { id: item.id, revision: 2 }
+  await assert.rejects(invoke('purge', purge), { code: 'NOTES_CONFLICT' })
+  await invoke('save', { item: { ...item, deleted: true }, revision: 2 })
+  await invoke('purge', { ...purge, revision: 3 }, randomUUID(), other)
+  await assert.rejects(invoke('purge', purge), { code: 'NOTES_CONFLICT' })
+  await invoke('save', { item, revision: 3 })
+  await assert.rejects(invoke('purge', { ...purge, revision: 3 }), { code: 'NOTES_CONFLICT' })
+  await invoke('save', { item: { ...item, deleted: true }, revision: 4 })
+  const trashed = await invoke('list', {}) as { version: number }
+  const deletionKey = randomUUID()
+  const remove = () => invoke('purge', { id: item.id, revision: 5 }, deletionKey)
+  assert.deepEqual(await remove(), await remove())
+  const after = await invoke('list', {}) as { rows: unknown[], version: number }
+  assert.deepEqual(after.rows, [])
+  assert.equal(after.version, trashed.version + 1)
+  await assert.rejects(invoke('save', { item, revision: 5 }), { code: 'NOTES_CONFLICT' })
   await api.lifecycle({
     ...install,
     action: 'uninstall',

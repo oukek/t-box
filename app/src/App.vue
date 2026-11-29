@@ -105,8 +105,41 @@ function moveWindow(event: PointerEvent, item: AppWindow) {
   const rect = (event.currentTarget as HTMLElement).parentElement!.getBoundingClientRect()
   const freeX = window.innerWidth - rect.width
   const freeY = window.innerHeight - rect.height
-  item.x = Math.min(freeX, Math.max(0, event.clientX - drag.offsetX)) - freeX / 2
-  item.y = Math.min(freeY, Math.max(0, event.clientY - drag.offsetY)) - freeY / 2
+  item.x = Math.min(window.innerWidth - 144, Math.max(80 - rect.width, event.clientX - drag.offsetX)) - freeX / 2
+  item.y = Math.min(window.innerHeight - 36, Math.max(0, event.clientY - drag.offsetY)) - freeY / 2
+}
+const openedWindows = new WeakSet<Element>()
+const windowAnimations = new WeakMap<Element, Animation>()
+function animateWindow(element: Element, done: () => void, opening: boolean) {
+  const firstOpen = !openedWindows.has(element)
+  openedWindows.add(element)
+  if (!element.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches || (!opening && activeId.value)) {
+    done()
+    return
+  }
+  const bounds = element.getBoundingClientRect()
+  const anchor = switcher.value?.bounds()
+  let transform = 'scale(.975)'
+  if (anchor && !firstOpen && bounds.width && bounds.height) {
+    const x = anchor.left + anchor.width / 2 - bounds.left - bounds.width / 2
+    const y = anchor.top + anchor.height / 2 - bounds.top - bounds.height / 2
+    transform = `translate(${x}px, ${y}px) scale(${anchor.width / bounds.width}, ${anchor.height / bounds.height})`
+  }
+  const full = { transform: 'none', opacity: 1 }
+  const small = { transform, opacity: firstOpen ? 0.45 : 0.15 }
+  const animation = element.animate(opening ? [small, full] : [full, small], {
+    duration: firstOpen ? 150 : 225,
+    easing: 'cubic-bezier(.25,.72,.25,1)',
+    fill: 'both',
+  })
+  windowAnimations.set(element, animation)
+  animation.finished.then(() => {
+    done()
+    animation.cancel()
+  }, () => {})
+}
+function cancelWindowAnimation(element: Element) {
+  windowAnimations.get(element)?.cancel()
 }
 const runningApps = computed(() => windows.value.map((item) => ({
   item,
@@ -312,74 +345,84 @@ onBeforeUnmount(() => {
       <ResourcesPage v-if="identity.user && navigation.screen === 'resources'" />
       <MemoryPage v-if="identity.user && navigation.screen === 'memory'" :key="identity.user.id" />
       <AccountSettingsPage v-if="identity.user && navigation.screen === 'account'" />
-      <section
+      <Transition
         v-for="item in windows"
-        v-show="activeId === item.destination.appId"
         :key="item.destination.appId"
-        class="app-window"
-        :data-window-bar="hasWindowBar ? 'shown' : 'hidden'"
-        :class="{ 'expanded': item.expanded, 'native-desktop-window': desktopShell }"
-        :style="{ '--offset-x': item.x + 'px', '--offset-y': item.y + 'px' }"
-        :aria-label="getApplication(item.destination.appId)?.name"
+        appear
+        :css="false"
+        @enter="(el, done) => animateWindow(el, done, true)"
+        @leave="(el, done) => animateWindow(el, done, false)"
+        @enter-cancelled="cancelWindowAnimation"
+        @leave-cancelled="cancelWindowAnimation"
       >
-        <header
-          v-if="hasWindowBar"
-          class="app-window-bar"
-          @pointerdown="startDrag($event, item)"
-          @pointermove="moveWindow($event, item)"
-          @lostpointercapture="drag = undefined"
-          @dblclick="!($event.target as Element).closest('button') && (item.expanded = !item.expanded)"
+        <section
+          v-show="activeId === item.destination.appId"
+          :inert="activeId !== item.destination.appId"
+          class="app-window"
+          :data-window-bar="hasWindowBar ? 'shown' : 'hidden'"
+          :class="{ 'expanded': item.expanded, 'native-desktop-window': desktopShell }"
+          :style="{ '--offset-x': item.x + 'px', '--offset-y': item.y + 'px' }"
+          :aria-label="getApplication(item.destination.appId)?.name"
         >
-          <div class="window-controls">
-            <button
-              class="close"
-              title="关闭应用"
-              aria-label="关闭应用"
-              :disabled="returning"
-              @click="closeWindow(item.destination.appId)"
-            ><span><AppIcon name="close" :size="10" /></span></button>
-            <button
-              class="minimize"
-              title="最小化到桌面"
-              aria-label="最小化到桌面"
-              @click="navigateTab('applications')"
-            ><span><svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              aria-hidden="true"
-            ><path
-              d="M2 5h6"
-              stroke="currentColor"
-              stroke-width="1.5"
-            /></svg></span></button>
-            <button
-              class="maximize"
-              :title="item.expanded ? '还原窗口' : '软件内全屏'"
-              :aria-label="item.expanded ? '还原窗口' : '软件内全屏'"
-              :aria-pressed="item.expanded"
-              @click="item.expanded = !item.expanded"
-            ><span><svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              aria-hidden="true"
-            ><path
-              d="M2 5V2h3m3 3v3H5M2 2l6 6"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.2"
-            /></svg></span></button>
-          </div>
-          <strong>{{ getApplication(item.destination.appId)?.name }}</strong>
-          <small v-if="returnError && item === activeWindow" role="alert">{{ returnError }}</small>
-        </header>
-        <div class="app-window-content"><ApplicationSurface
-          :destination="item.destination"
-          :open-revision="item.revision"
-          :embedded="hasWindowBar"
-        /></div>
-      </section>
+          <header
+            v-if="hasWindowBar"
+            class="app-window-bar"
+            @pointerdown="startDrag($event, item)"
+            @pointermove="moveWindow($event, item)"
+            @lostpointercapture="drag = undefined"
+            @dblclick="!($event.target as Element).closest('button') && (item.expanded = !item.expanded)"
+          >
+            <div class="window-controls">
+              <button
+                class="close"
+                title="关闭应用"
+                aria-label="关闭应用"
+                :disabled="returning"
+                @click="closeWindow(item.destination.appId)"
+              ><span><AppIcon name="close" :size="10" /></span></button>
+              <button
+                class="minimize"
+                title="最小化到桌面"
+                aria-label="最小化到桌面"
+                @click="navigateTab('applications')"
+              ><span><svg
+                width="10"
+                height="10"
+                viewBox="0 0 10 10"
+                aria-hidden="true"
+              ><path
+                d="M2 5h6"
+                stroke="currentColor"
+                stroke-width="1.5"
+              /></svg></span></button>
+              <button
+                class="maximize"
+                :title="item.expanded ? '还原窗口' : '软件内全屏'"
+                :aria-label="item.expanded ? '还原窗口' : '软件内全屏'"
+                :aria-pressed="item.expanded"
+                @click="item.expanded = !item.expanded"
+              ><span><svg
+                width="10"
+                height="10"
+                viewBox="0 0 10 10"
+                aria-hidden="true"
+              ><path
+                d="M2 5V2h3m3 3v3H5M2 2l6 6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.2"
+              /></svg></span></button>
+            </div>
+            <strong>{{ getApplication(item.destination.appId)?.name }}</strong>
+            <small v-if="returnError && item === activeWindow" role="alert">{{ returnError }}</small>
+          </header>
+          <div class="app-window-content"><ApplicationSurface
+            :destination="item.destination"
+            :open-revision="item.revision"
+            :embedded="hasWindowBar"
+          /></div>
+        </section>
+      </Transition>
     </main>
     <AppSwitcher v-if="windows.length && onDesktop" ref="switcher">
       <button

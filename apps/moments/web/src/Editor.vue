@@ -7,7 +7,7 @@ import type {
   Story,
 } from '@t-box/moments-contracts'
 import { MomentsError } from '@t-box/moments-contracts'
-import { Modal } from '@t-box/ui-kit'
+import { AppIcon, Modal } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
@@ -173,35 +173,41 @@ function select(id: string, checked: boolean) {
             alt="原片段照片"
           >
         </aside>
-        <DateSheetField v-model="passage.date" label="记录日期" />
-        <FormControl
-          v-model="passage.text"
-          multiline
-          rows="5"
-          maxlength="12000"
-          :aria-label="mode === 'later' ? '后来发生了什么' : '片段正文'"
-          :placeholder="mode === 'later' ? '后来发生了什么？' : '想记住什么？'"
-        />
-        <div class="thumbnails">
-          <figure v-for="(src, i) in passage.photos" :key="i">
-            <img :src="src" alt="待保存照片">
-            <button
-              :aria-label="'移除第' + (i + 1) + '张照片'"
-              @click="passage.photos.splice(i, 1)"
-            >
-              ×
-            </button>
-          </figure>
-        </div>
-        <FileTrigger
-          ref="picker"
-          accept="image/*"
-          multiple
-          @change="photos"
-        />
-        <button :disabled="photosBusy" @click="picker?.click()">
-          {{ photosBusy ? '处理照片…' : '＋ 添加照片' }}
-        </button>
+        <section class="writing-page" aria-label="书写区">
+          <DateSheetField v-model="passage.date" label="记录日期" />
+          <FormControl
+            v-model="passage.text"
+            multiline
+            rows="5"
+            maxlength="12000"
+            :aria-label="mode === 'later' ? '后来发生了什么' : '片段正文'"
+            :placeholder="mode === 'later' ? '后来发生了什么？' : '想记住什么？'"
+          />
+          <div class="thumbnails">
+            <figure v-for="(src, i) in passage.photos" :key="i">
+              <img :src="src" alt="待保存照片">
+              <button
+                :aria-label="'移除第' + (i + 1) + '张照片'"
+                @click="passage.photos.splice(i, 1)"
+              >
+                ×
+              </button>
+            </figure>
+          </div>
+          <FileTrigger
+            ref="picker"
+            accept="image/*"
+            multiple
+            @change="photos"
+          />
+          <button
+            class="photo-tool"
+            :disabled="photosBusy"
+            @click="picker?.click()"
+          >
+            <AppIcon name="image" :size="16" />{{ photosBusy ? '处理照片…' : '添加照片' }}
+          </button>
+        </section>
         <details v-if="mode === 'note'">
           <summary>人物和地点</summary>
           <label>

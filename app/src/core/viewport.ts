@@ -1,15 +1,18 @@
 import { ref } from 'vue'
 import { downloadAudience } from './native-runtime/download-targets'
 
-export const hasWindowBar = ref(false)
+function supportsWindowBar() {
+  return !!window.__TBOX_DESKTOP_KEY__ || (downloadAudience(navigator) === 'desktop' && window.innerWidth >= 800)
+}
+// Establish the window size before the host's first render, including deep links.
+export const hasWindowBar = ref(typeof window !== 'undefined' && supportsWindowBar())
 
 /** Account for the visual viewport when the native on-screen keyboard opens. */
 export function observeViewport(): () => void {
   const viewport = window.visualViewport
   const preventPageZoom = (event: Event) => event.preventDefault()
   const update = () => {
-    hasWindowBar.value = !!window.__TBOX_DESKTOP_KEY__ ||
-      (downloadAudience(navigator) === 'desktop' && window.innerWidth >= 800)
+    hasWindowBar.value = supportsWindowBar()
     const height = viewport?.height || window.innerHeight
     document.documentElement.style.setProperty('--visible-height', `${height}px`)
     const focused = document.activeElement
