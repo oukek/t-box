@@ -12,19 +12,34 @@ import { PaymentConfiguration } from '../src/payments/configuration.js'
 test('WeChat export requires a configured independent key and exports decrypted credentials without caching', async (t) => {
   const previousKey = process.env.WECHAT_CONFIG_EXPORT_KEY
   t.after(() => {
-    if (previousKey === undefined) delete process.env.WECHAT_CONFIG_EXPORT_KEY
-    else process.env.WECHAT_CONFIG_EXPORT_KEY = previousKey
+    if (previousKey === undefined) {
+      delete process.env.WECHAT_CONFIG_EXPORT_KEY
+    } else {
+      process.env.WECHAT_CONFIG_EXPORT_KEY = previousKey
+    }
   })
   delete process.env.WECHAT_CONFIG_EXPORT_KEY
   const vault = createVault(randomBytes(32))
   const secrets = { privateKey: 'fixture-private-key', apiV3Key: 'fixture-api-v3-key', appSecret: 'fixture-app-secret' }
   const query = {
-    select() { return this },
-    from() { return this },
-    innerJoin() { return this },
-    where() { return this },
-    setParameters() { return this },
-    async getRawMany() { return [{ id: 'administrator', username: 'admin' }] },
+    select() {
+      return this
+    },
+    from() {
+      return this
+    },
+    innerJoin() {
+      return this
+    },
+    where() {
+      return this
+    },
+    setParameters() {
+      return this
+    },
+    async getRawMany() {
+      return [{ id: 'administrator', username: 'admin' }]
+    },
     async getRawOne() {
       return { id: 'config', public_json: { appId: 'wx-fixture', merchantId: '123456' }, secret_cipher: vault.encrypt(JSON.stringify(secrets)) }
     },
@@ -43,7 +58,7 @@ test('WeChat export requires a configured independent key and exports decrypted 
   registerAdmin(app, service, platform, ['https://admin.example.com'])
   const url = '/api/v1/admin/payments/wechat/export'
   const cookie = `tbox_admin=${'a'.repeat(64)}`
-  const headers = { 'x-admin-request': '1', authorization: `Bearer ${'b'.repeat(64)}` }
+  const headers = { 'x-admin-request': '1', 'authorization': `Bearer ${'b'.repeat(64)}` }
 
   const disabled = await app.inject({ method: 'POST', url, headers })
   assert.equal(disabled.statusCode, 404)
@@ -67,12 +82,16 @@ test('WeChat export requires a configured independent key and exports decrypted 
   assert.equal(response.statusCode, 200)
   assert.equal(response.headers['cache-control'], 'no-store')
   assert.match(String(response.headers['content-disposition']), /attachment/)
-  for (const [key, value] of Object.entries(secrets)) assert.equal(response.json().data[key], value)
+  for (const [key, value] of Object.entries(secrets)) {
+    assert.equal(response.json().data[key], value)
+  }
   assert.equal(response.json().data.merchantId, '123456')
 
   const view = await app.inject({ url: '/api/v1/admin/payments/wechat', headers: { cookie } })
   assert.equal(view.statusCode, 200)
-  for (const key of Object.keys(secrets)) assert.ok(!(key in view.json().data))
+  for (const key of Object.keys(secrets)) {
+    assert.ok(!(key in view.json().data))
+  }
   delete process.env.WECHAT_CONFIG_EXPORT_KEY
   const revoked = await app.inject({ method: 'POST', url, headers })
   assert.equal(revoked.statusCode, 404)

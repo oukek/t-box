@@ -1219,6 +1219,9 @@ const apiErrors = defineApiErrors({
   },
 })
 const internalErrors = defineInternalErrors('API', {
+  INTERNAL_CREATIVE_OUTPUT_FAILED: '模型未返回有效结果',
+  INTERNAL_DESKTOP_ARTIFACT_INVALID: '桌面制品校验失败',
+  INTERNAL_PASSWORD_ACCOUNT_USAGE: '账号创建参数无效',
   INTERNAL_INVALID_ENVIRONMENT_VALUE: '运行环境配置值无效',
   INTERNAL_DATABASE_SCHEMA_INCOMPLETE: '数据库初始化结构不完整',
   INTERNAL_INVALID_INITIALIZATION_ARGUMENTS:

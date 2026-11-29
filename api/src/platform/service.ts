@@ -14,9 +14,10 @@ import { LedgerAccess } from '@t-box/ledger-server/ledgers/access'
 import { createLedgerRows } from '@t-box/ledger-server/ledgers/create'
 import { LedgerService } from '@t-box/ledger-server/ledgers/service'
 import { StatisticsService } from '@t-box/ledger-server/statistics/service'
+import { MomentsService } from '@t-box/moments-server'
+import { NotesService } from '@t-box/notes-server'
 import { ShopCatalog, ShopToolsService } from '@t-box/shop-tools-server'
 import { TimeService } from '@t-box/time-server/service'
-import { MomentsService } from '@t-box/moments-server'
 import { TodoService } from '@t-box/todo-server'
 import { ResourceAccessRegistry } from '../agent/access.js'
 import { ApplicationCatalogMonitor } from '../application-platform/catalog-monitor.js'
@@ -111,7 +112,7 @@ export class PlatformService {
       source,
       deployedApplications,
       builtinKinds,
-      { approvalBeforeFirstRelease: ['moments'], shellMigrations: ['ledger', 'calendar', 'time'], deploymentIssues, marketPolicy: new ApplicationMarketPolicy(source, configuration?.cache), downloads: new HostDownloadConfiguration(source, configuration?.cache) },
+      { approvalBeforeFirstRelease: ['moments', 'notes'], shellMigrations: ['ledger', 'calendar', 'time'], deploymentIssues, marketPolicy: new ApplicationMarketPolicy(source, configuration?.cache), downloads: new HostDownloadConfiguration(source, configuration?.cache) },
     )
     this.privateFiles = new PrivateApplicationFiles(source, this.applications)
     this.babyDiary = new BabyDiaryService(
@@ -124,6 +125,7 @@ export class PlatformService {
     this.applications.bind('converter', converterBackend)
     this.moments = new MomentsService(source)
     this.applications.bind('moments', this.moments.backend())
+    this.applications.bind('notes', new NotesService(source).backend())
     this.applications.bind('todo', new TodoService(source).backend())
     this.shopCatalog = new ShopCatalog(source)
     this.applications.bind('shop-tools', new ShopToolsService(source, (r) => shopCreativeModel(this, configuration, r)).backend())

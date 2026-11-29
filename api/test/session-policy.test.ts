@@ -86,7 +86,7 @@ test('activity renews only valid sessions, throttles writes and retries failed w
   await identity.current('a'.repeat(64), 'mac')
   assert.match(patch.device!(), /Mac 版/)
   assert.match(patch.expiresAt!(), /INTERVAL 30 DAY/)
-  assert.ok(conditions.some(sql => sql.includes("device NOT LIKE 'T方舟采集插件%'")))
+  assert.ok(conditions.some((sql) => sql.includes('device NOT LIKE \'T方舟采集插件%\'')))
   const beforeExpired = writes
   valid = false
   await assert.rejects(identity.current('b'.repeat(64), 'mac'))

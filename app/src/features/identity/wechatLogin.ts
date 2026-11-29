@@ -4,6 +4,7 @@ import { reactive, readonly } from 'vue'
 import { request } from '../../core/network'
 import { watchQrState } from '../../core/qrSocket'
 import { setSession } from '../../core/session'
+import { ErrorCode } from '../../error-codes.js'
 import { captureCheckoutLink, checkoutTicket, markCheckoutAuthenticated } from '../billing/checkoutLink'
 import { isWechatPayBrowser } from '../billing/paymentEnvironment'
 import { clearPromotionVisit, promotionToken } from '../promotions/attribution'
@@ -73,7 +74,7 @@ async function call<T>(path: string, body: unknown) {
 }
 function proof() {
   if (!current) {
-    throw new Error('本次授权已失效，请重新登录。')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('本次授权已失效，请重新登录。')
   }
   return { id: current.id, secret: current.secret }
 }
@@ -105,7 +106,7 @@ function accept(result: WechatLoginResult) {
     state.phase = 'done'
     forget()
   } else if (['cancelled', 'failed', 'expired'].includes(result.status)) {
-    throw new Error(result.status === 'cancelled' ? '已取消登录。请在原设备刷新二维码后重试。' : '本次登录已失效，请重新授权或刷新二维码。')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED(result.status === 'cancelled' ? '已取消登录。请在原设备刷新二维码后重试。' : '本次登录已失效，请重新授权或刷新二维码。')
   }
 }
 function watchLogin(active: number) {
@@ -140,7 +141,7 @@ export function stopWechatUpdates() {
 
 function redirectAuthorization(flow: WechatLoginFlow) {
   if (!current || !flow.authorizationUrl || !flow.state) {
-    throw new Error('微信授权状态已失效，请重新发起登录。')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('微信授权状态已失效，请重新发起登录。')
   }
   current = { ...current, ...flow }
   sessionStorage.setItem(storageKey, JSON.stringify(current))
@@ -353,7 +354,7 @@ export function initializeWechatLogin() {
       if (code || oauthState) {
         state.active = true
         if (!current || current.state !== oauthState || !code) {
-          throw new Error('微信授权状态已失效，请重新发起登录。')
+          throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('微信授权状态已失效，请重新发起登录。')
         }
         scanId = current.parentId
         state.phase = 'loading'
@@ -376,7 +377,7 @@ export function initializeWechatLogin() {
         }
         accept(result)
         if (state.phase === 'idle') {
-          throw new Error('授权尚未完成，请重新授权。')
+          throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('授权尚未完成，请重新授权。')
         }
       } else if (inWechat && checkoutReturnHash && isWechatPayBrowser(navigator.userAgent, matchMedia('(pointer:coarse)').matches, navigator.maxTouchPoints)) {
         state.active = true

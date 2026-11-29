@@ -1,0 +1,7 @@
+{
+  "appId": "notes",
+  "package": "@t-box/notes-web",
+  "releasePackage": "@t-box/notes-server",
+  "releaseModule": "server/dist/release.js",
+  "releaseExport": "applicationRelease"
+}

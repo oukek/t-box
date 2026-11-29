@@ -5,6 +5,11 @@ export interface DatabaseSchema {
   id: string
   tables: readonly string[]
   /** Additive, versioned extensions do not change the published baseline. */
-  extensions?: readonly { id: string, tables: readonly string[] }[]
+  extensions?: readonly {
+    id: string
+    tables: readonly string[]
+    /** Transactional data changes recorded together with this extension's receipt. */
+    statements?: readonly { sql: string, parameters?: (string | number)[] }[]
+  }[]
   seed?: (db: QueryRunner) => Promise<void>
 }

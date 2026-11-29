@@ -11,13 +11,13 @@
 | 运行 macOS 整包构建 | 同一批次登记网页和 Mac 候选 |
 | 在「主界面」确认发布 | 切换主站资源并开放 Mac 更新 |
 
-### 1. 记录现网，选定要发布的代码
+## 1. 记录现网，选定要发布的代码
 
 - 在生产主站登录，打开一个已有子应用，记录当前用户、能读取的一条既有数据及主站版本；保留这个浏览器标签页，用来验证旧用户升级。记录生产主站、后台、API 域名和当前部署记录。备份现有数据库、服务器配置，并确认能取回当前运行的主站构建及其资源。
 - 从用户实际网络访问主站的 `/web-version.json`。有 JSON 就记录 `build` 和可用的 `version`；旧站若返回 404 或首页 HTML，记作「旧站无版本标记」。旧版设置若一直显示 `0.1.0`，另外查历史发布记录确定最高已用版本。
 - 在 GitHub 仓库 **Code → 分支选择器**确认目标分支已包含本次 API、后台、PWA、桌面及正式签名校验代码，记录 commit。执行下列 Actions 时都选这个分支，并在运行详情核对 commit 一致。待部署期间暂停其他主站发布，避免新旧流程同时改主站桶。若 GitHub 缺少手动运行按钮，检查工作流文件已在默认分支、仓库 Actions 已启用、操作者有写权限。[GitHub 手动运行说明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
-### 2. Apple 后台及 Mac 操作（首次一次）
+## 2. Apple 后台及 Mac 操作（首次一次）
 
 下列顺序用于从 OSS 分发签名的 `T方舟.app`。准备好有双重认证的 Apple 开发者账号，并由已加入 Apple Developer Program 的团队 **Account Holder** 签发本地管理的 Developer ID 证书。若团队已有有效证书和配套私钥，从第 4 步复用。[Apple 角色与证书说明](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)
 
@@ -29,7 +29,7 @@
 
 遇到证书类型找不到、没有私钥或无法导出时，按[签名手册的逐屏操作及排错表](macos-developer-id-signing.md)处理。
 
-### 3. GitHub 设置与服务器配置
+## 3. GitHub 设置与服务器配置
 
 **仓库级配置。** 进入仓库 **Settings → Secrets and variables → Actions**。在 **Variables** 和 **Secrets** 标签分别检查下表。已在旧部署中工作且指向本生产环境的值沿用。PM2 和后台 OSS 作业读取仓库可见的值；只把这些值填在桌面 Environment 里，这两个作业读不到。
 
@@ -61,7 +61,7 @@ pnpm --filter @t-box/desktop exec tauri signer generate -w "$HOME/.tbox-release-
 
 **服务器。** 编辑现有的 `/www/wwwroot/tbox/shared/api.env`，补入同一对 `TBOX_UI_PUBLIC_KEY`、`TBOX_CORE_PUBLIC_KEY`，生产 API 为 `https://api.tboxos.cn/api/v1` 时可省略 `TBOX_DESKTOP_API_BASE`；其他域名请配置为实际 HTTPS API 地址，包含 `/api/v1`，末尾不加斜杠。保留现有数据库、业务 OSS 凭证和其他配置。服务端 OSS 身份需要能读取私有候选，并将已批准的网页资源写入主站桶。保留原配置文件，避免用示例模板整份覆盖。[现有 PM2 配置说明](api-pm2-deployment.md)
 
-### 4. GitHub Actions 第一次操作：升级现网 API
+## 4. GitHub Actions 第一次操作：升级现网 API
 
 进入 **Actions → 后端部署（PM2）→ Run workflow → 选定发布分支**。勾选 `start_services`，点 **Run workflow**。点开本次运行，核对 commit，等数据库初始化与 PM2 服务启动完成。检查 API 健康，然后回到保留的旧网页，刷新数据或重新打开已有子应用，确认原账号及原数据仍可读取。
 
@@ -72,13 +72,13 @@ curl -fsS 'https://api.tboxos.cn/api/v1/health' | jq '.data'
 
 **放行条件**：HTTP 200、MySQL 为 `up`，旧网页的登录和数据读取正常。旧站功能异常就在这里处理，暂缓发布新界面。
 
-### 5. GitHub Actions 第二次操作：只升级管理后台
+## 5. GitHub Actions 第二次操作：只升级管理后台
 
 进入 **Actions → 管理后台部署 → Run workflow**，选择发布分支直接运行。刷新后台，确认「系统发布」可切换两个渠道。
 
 **放行条件**：两个页签都能读取列表，旧主站仍正常。新系统首次可能显示「暂无发布记录」，它只表示新发布表尚无记录。再次检查主站入口或原版本标记，应与第 1 步一致。
 
-### 6. 构建主界面
+## 6. 构建主界面
 
 提交根目录 `release-versions.json` 和本次代码。进入 **Actions → macOS 整包发布（内置本次界面）→ Run workflow**，选含该提交的分支。整包读取 `ui` 和 `macos.core`。
 
@@ -86,13 +86,13 @@ curl -fsS 'https://api.tboxos.cn/api/v1/health' | jq '.data'
 
 **放行条件**：后台两个页签中的构建编号、UI 版本一致，主站仍是旧版本。可从桌面端页签下载体验。
 
-### 7. 先确认桌面版，保留一台首发 Mac
+## 7. 先确认桌面版，保留一台首发 Mac
 
 1. **系统发布 → 主界面 → 审核发布**，核对目标版本，填写更新说明并确认。
 2. 在 Apple 芯片和 Intel Mac 上分别下载对应的安装镜像，打开 DMG，将 `T方舟.app` 放入「应用程序」后正常打开。在 **设置 → 系统版本** 核对两个版本；再点「检查更新」，应显示已是最新版本。使用生产账号核对一个已有子应用，保存截图。
 3. 记录本次基线，保留 Mac 和安装包供下次升级验证。
 
-### 8. 验证生产主站与 PWA
+## 8. 验证生产主站与 PWA
 
 后台会依次写入资源、首页、Service Worker 和版本标记。发布中断时从「主界面」恢复同一批次。
 
@@ -116,7 +116,7 @@ done
 
 若后台显示生效而主站仍返回旧标记，分别检查 OSS 源站和用户网络访问的自定义域名，核对 CDN 对首页、SW 及版本标记的缓存。只有用户的原网址已返回本批资源，主站切换才算通过。
 
-### 9. 这次签收什么，下次签收什么
+## 9. 这次签收什么，下次签收什么
 
 - **本次 A**：记录三个 Actions 运行链接、commit、共享构建 UUID 与版本、Apple 公证结果、原站切换前后标记、桌面首次安装截图、手机 PWA 主屏启动截图、原账号数据检查结果。按[生产验收记录表](production-system-release-acceptance.md#本次生产记录)填写。
 - **下一次正式发布 B**：保留一份 A 版 PWA，验证检测到更新、下载进度、刷新后运行 B。用保留的 A 版 Mac 验证在线升级；只有 B 包含核心时，才能签收「下载后自动退出、安装并重新打开一次」。有了生产设备的 A → B 证据，再把[总进度表](desktop-system-updates.md)第 10 项标记通过。

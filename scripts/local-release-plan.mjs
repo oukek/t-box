@@ -9,7 +9,7 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 export const statePath = resolve(root, command('git', ['-C', root, 'rev-parse', '--git-path', 'tbox-local-release.json']))
 export const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
 export function planKey(plan) {
-  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : [])])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.deployAdmin ? ['deployAdmin'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : [])])).digest('hex')
 }
 
 export function releaseState() {
@@ -33,7 +33,7 @@ export function completedPlan(state, key) {
 export async function loadPlan() {
   const plan = JSON.parse(readFileSync(resolve(root, 'release-plan.json'), 'utf8'))
   const apps = await discoverApplications(root)
-  if (typeof plan.branch !== 'string' || !plan.branch || typeof plan.deployApi !== 'boolean' || typeof plan.notes !== 'string' || !plan.notes.trim() || plan.notes.length > 1000 || !plan.applications || Array.isArray(plan.applications) || typeof plan.applications !== 'object') {
+  if (typeof plan.branch !== 'string' || !plan.branch || typeof plan.deployApi !== 'boolean' || (plan.deployAdmin !== undefined && typeof plan.deployAdmin !== 'boolean') || typeof plan.notes !== 'string' || !plan.notes.trim() || plan.notes.length > 1000 || !plan.applications || Array.isArray(plan.applications) || typeof plan.applications !== 'object') {
     throw new Error('请检查 release-plan.json 的分支、应用、部署开关和更新说明')
   }
   const selectedAfterApi = Array.isArray(plan.appsAfterApi) && plan.appsAfterApi.every((id) => Object.hasOwn(plan.applications, id) && apps.some((app) => app.appId === id))
@@ -80,6 +80,9 @@ export async function loadPlan() {
   }
   if (plan.deployApi) {
     steps.push({ key: 'api', kind: 'api', label: '部署生产 API（PM2）', workflow: 'api-pm2.yml', inputs: { start_services: 'true' } })
+  }
+  if (plan.deployAdmin) {
+    steps.push({ key: 'admin', kind: 'admin', label: '部署管理后台', workflow: 'admin-oss.yml', inputs: {} })
   }
   if (plan.ui !== null) {
     if (plan.ui !== JSON.parse(readFileSync(resolve(root, 'release-versions.json'), 'utf8')).ui) {

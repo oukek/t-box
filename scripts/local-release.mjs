@@ -214,7 +214,7 @@ async function run() {
         }
         if (step.kind === 'ui') {
           systemTarget(await request('/system-releases'), target)
-        } else {
+        } else if (step.kind !== 'admin') {
           const apps = await request('/applications')
           const verify = step.kind === 'api' ? state.targets.filter((t) => t.runtime === 'shell') : [target]
           verify.forEach((t) => targetEntry(apps, t))

@@ -44,8 +44,8 @@ export async function createLedgerRows(
   await db
     .getRepository(LedgerMemberEntity)
     .insert({ ledgerId: id, userId, role: 'owner' })
-  for (const category of categories) {
-    await db.getRepository(CategoryEntity).insert({
+  if (categories.length) {
+    await db.getRepository(CategoryEntity).insert(categories.map((category) => ({
       id: randomUUID(),
       ledgerId: id,
       type: category.type,
@@ -55,7 +55,7 @@ export async function createLedgerRows(
       sortOrder: category.sort_order,
       active: Boolean(Number(category.active)),
       presetId: category.id,
-    })
+    })))
   }
   return id
 }

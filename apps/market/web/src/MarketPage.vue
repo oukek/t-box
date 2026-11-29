@@ -5,6 +5,7 @@ import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ErrorCode } from './error-codes.js'
 import MarketAppCard from './MarketAppCard.vue'
 import { displayApp, hasUpdate, installAction, isInstalled, isProcessing, matchesFilter, permissionItems, stateLabel } from './presentation'
 import './market.css'
@@ -73,7 +74,7 @@ async function updateAll() {
       try {
         const operation = await changeInstallation(entry, 'update', item.key)
         if (operation && typeof operation === 'object' && 'status' in operation && operation.status === 'failed') {
-          throw new Error('error' in operation && typeof operation.error === 'string' ? operation.error : '更新失败，请重试')
+          throw ErrorCode.INTERNAL_UPDATE_FAILED('error' in operation && typeof operation.error === 'string' ? operation.error : '更新失败，请重试')
         }
         submitted++
       } catch (cause) {

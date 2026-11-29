@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
 import type { CatalogSku, PricingSnapshot, Product, Quote, Route, Sheet, SitePayload, WorkspaceHeader } from '@t-box/shop-tools-contracts'
-import { modes, projectSites } from '@t-box/shop-tools-contracts'
+import { modes, projectSites, ShopError } from '@t-box/shop-tools-contracts'
 import { calculate, clone, defaultConfig, newRow, routesFrom } from '@t-box/shop-tools-core'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
@@ -44,10 +44,10 @@ async function useSheet(id: string) {
     }
     const picked = routesFrom(payload.sites, payload.shipping.site_info, quote.rates, config).find((r) => r.key === sheet.settings.routeKey)
     if (!picked) {
-      throw new Error('此 Sheet 尚未配置有效物流方案，请先在项目计价表中配置')
+      throw ShopError.invalid('此 Sheet 尚未配置有效物流方案，请先在项目计价表中配置')
     }
     if (picked.currency !== projectSites.find((s) => s.value === props.site)?.currency) {
-      throw new Error('此 Sheet 币种不符合项目站点，请选择同币种方案')
+      throw ShopError.invalid('此 Sheet 币种不符合项目站点，请选择同币种方案')
     }
     route.value = clone(picked)
     settings.value = clone(sheet.settings)

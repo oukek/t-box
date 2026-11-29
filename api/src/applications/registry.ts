@@ -17,9 +17,10 @@ import { createImagesModule } from '@t-box/images-server/module'
 import { ledgerAccessAdapter } from '@t-box/ledger-server/ai/access'
 import { createLedgerModule } from '@t-box/ledger-server/ai/module'
 import { createMomentsModule } from '@t-box/moments-server'
-import { createTodoModule } from '@t-box/todo-server'
+import { createNotesModule } from '@t-box/notes-server'
 import { createShopToolsModule } from '@t-box/shop-tools-server'
 import { createTimeModule, timeAccessAdapter } from '@t-box/time-server/module'
+import { createTodoModule } from '@t-box/todo-server'
 import { ErrorCode } from '../error-codes.js'
 
 export function createApplicationResourceAdapters(
@@ -105,6 +106,7 @@ export function createApplicationModules(options: {
     createCalculatorModule(),
     createConverterModule(),
     createMomentsModule(),
+    createNotesModule(),
     createTodoModule(),
     createShopToolsModule(),
     createCalendarModule(options.platform?.calendar),

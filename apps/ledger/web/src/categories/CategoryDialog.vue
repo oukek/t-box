@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { BillCategory } from '@t-box/ledger-contracts'
+import { ledgerCategoryIcons as defaultCategoryIcons } from '@t-box/ledger-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { featureApi, useFeatureAction } from '../features/api'
 import { createRequestId } from '../runtime'
 import CategoryIcon from './CategoryIcon.vue'
-import { defaultCategoryIcons } from './defaultIcons'
 import { categoryThumbnail } from './image'
 
 const props = defineProps<{
@@ -192,6 +192,7 @@ async function save() {
           ><CategoryIcon
             v-else
             :ledger-id="ledgerId"
+            :type="type"
             :icon="form.icon"
             :icon-id="form.iconId"
             :size="28"
@@ -213,7 +214,12 @@ async function save() {
             }"
             @click="choose(item.value)"
           >
-            <AppIcon :name="item.value" :size="20" /><span>{{
+            <CategoryIcon
+              :ledger-id="ledgerId"
+              :type="type"
+              :icon="item.value"
+              :size="20"
+            /><span>{{
               item.label
             }}</span>
           </button>

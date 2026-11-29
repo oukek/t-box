@@ -1,7 +1,13 @@
 name: 管理后台部署
 
+run-name: ${{ inputs.release_key || '管理后台部署' }}
 on:
   workflow_dispatch:
+    inputs:
+      release_key:
+        description: 本地发版脚本跟踪编号（手动运行请留空）
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -12,6 +18,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ !inputs.release_key || startsWith(inputs.release_key, format('{0}-', github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

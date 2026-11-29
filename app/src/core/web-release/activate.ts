@@ -1,3 +1,5 @@
+import { ErrorCode } from '../../error-codes.js'
+
 function waitFor(worker: ServiceWorker, states: ServiceWorkerState[]) {
   return new Promise<void>((resolve, reject) => {
     const timer = window.setTimeout(finish, 90_000, false)
@@ -7,7 +9,7 @@ function waitFor(worker: ServiceWorker, states: ServiceWorkerState[]) {
       if (ok) {
         resolve()
       } else {
-        reject(new Error('新版资源尚未准备好，请稍后重试。'))
+        reject(ErrorCode.INTERNAL_WEB_UPDATE_UNAVAILABLE('新版资源尚未准备好，请稍后重试。'))
       }
     }
     function changed() {
@@ -65,7 +67,7 @@ export async function activateRelease(build: string, report: (progress: ReleaseP
   await registration.update()
   const worker = registration.installing || registration.waiting || registration.active
   if (!worker) {
-    throw new Error('新版尚未就绪，请重试。')
+    throw ErrorCode.INTERNAL_WEB_UPDATE_UNAVAILABLE('新版尚未就绪，请重试。')
   }
   await waitForResources(worker, build, report)
   switching()
@@ -78,7 +80,7 @@ export async function activateRelease(build: string, report: (progress: ReleaseP
       if (ok) {
         resolve()
       } else {
-        reject(new Error('新版正在发布，请稍后重试。'))
+        reject(ErrorCode.INTERNAL_WEB_UPDATE_UNAVAILABLE('新版正在发布，请稍后重试。'))
       }
     }
     channel.port1.onmessage = (event) => finish(event.data === true)

@@ -1,0 +1,284 @@
+<script setup lang="ts">
+import type { AppClient } from '@t-box/app-sdk'
+import type { Folder, Note, Saved } from '@t-box/notes-contracts'
+import { AppIcon, Modal } from '@t-box/ui-kit'
+import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import Editor from './Editor.vue'
+import { notebook } from './store'
+
+const props = defineProps<{ client: AppClient, subject: string }>()
+const store = notebook(props.client, props.subject)
+const { records, dirty, errors, loading, loadError } = store
+const folder = ref('all')
+const selected = ref('')
+const query = ref('')
+const mobilePage = ref<'folders' | 'list' | 'edit'>('list')
+const railHidden = ref(false)
+const searchBox = ref<HTMLElement>()
+const root = ref<HTMLElement>()
+const editor = ref<InstanceType<typeof Editor>>()
+const dialog = ref<'' | 'folder' | 'move'>('')
+const folderName = ref('')
+const folderError = ref('')
+const folders = computed(() => [...records.values()].map((r) => r.item).filter((i): i is Folder => i.kind === 'folder').sort((a, b) => a.title.localeCompare(b.title)))
+const notes = computed(() => [...records.values()].filter((r): r is Saved & { item: Note } => r.item.kind === 'note'))
+const folderTitle = computed(() => folder.value === 'all' ? '全部备忘录' : folder.value === 'trash' ? '最近删除' : folders.value.find((f) => f.id === folder.value)?.title || '文件夹')
+function inFolder(n: Note, id: string) {
+  return id === 'trash' ? n.deleted : !n.deleted && (id === 'all' || n.folder === id)
+}
+function count(id: string) {
+  return notes.value.filter((r) => inFolder(r.item, id)).length
+}
+const visible = computed(() => notes.value.filter((r) => inFolder(r.item, folder.value) &&
+  (!query.value.trim() || [r.item.title, ...r.item.blocks.map((b) => b.text)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))).sort((a, b) => b.updated.localeCompare(a.updated)))
+const groups = computed(() => [
+  { title: '置顶', rows: visible.value.filter((r) => r.item.pinned && !r.item.deleted) },
+  { title: '备忘录', rows: visible.value.filter((r) => !r.item.pinned || r.item.deleted) },
+])
+const active = computed(() => notes.value.find((r) => r.item.id === selected.value) ?? groups.value.find((g) => g.rows.length)?.rows[0])
+function chooseFolder(id: string) {
+  store.flushAll()
+  folder.value = id
+  mobilePage.value = 'list'
+  selected.value = ''
+  query.value = ''
+}
+function open(id: string, focus = true) {
+  selected.value = id
+  mobilePage.value = 'edit'
+  if (focus) {
+    nextTick(() => editor.value?.start())
+  }
+}
+function create() {
+  if (loading.value || loadError.value) {
+    return
+  }
+  if (folder.value === 'trash') {
+    chooseFolder('all')
+  }
+  query.value = ''
+  const n: Note = { kind: 'note', id: crypto.randomUUID(), title: '', folder: folder.value === 'all' ? '' : folder.value, pinned: false, deleted: false, blocks: [{ id: crypto.randomUUID(), kind: 'paragraph', text: '', checked: false }] }
+  store.edit(n)
+  open(n.id)
+}
+function civilDate(value: string) {
+  const date = new Date(value)
+  const today = new Date()
+  return date.toDateString() === today.toDateString() ? date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+}
+function summary(n: Note) {
+  return n.blocks.find((b) => b.text.trim())?.text || (n.blocks.some((b) => b.kind === 'image') ? '图片' : '空白笔记')
+}
+function newFolder() {
+  folderName.value = ''
+  folderError.value = ''
+  dialog.value = 'folder'
+}
+async function addFolder() {
+  const title = folderName.value.trim()
+  if (!title || folders.value.some((f) => f.title === title)) {
+    folderError.value = '请输入一个尚未使用的文件夹名称'
+    return
+  }
+  const f: Folder = { id: crypto.randomUUID(), kind: 'folder', title }
+  store.edit(f)
+  await store.flush(f.id)
+  if (!errors.has(f.id)) {
+    dialog.value = ''
+    chooseFolder(f.id)
+  } else {
+    dialog.value = ''
+  }
+}
+function move(to: string) {
+  if (!active.value) {
+    return
+  }
+  const n = { ...active.value.item, folder: to }
+  store.edit(n)
+  dialog.value = ''
+  chooseFolder(to || 'all')
+  open(n.id, false)
+}
+function trash() {
+  if (!active.value) {
+    return
+  }
+  const item = active.value.item
+  store.edit({ ...item, deleted: !item.deleted })
+  void store.flush(item.id)
+  selected.value = ''
+  mobilePage.value = 'list'
+}
+function back() {
+  store.flushAll()
+  mobilePage.value = 'list'
+  selected.value = ''
+}
+function viewport() {
+  const height = (window.visualViewport?.height ?? innerHeight) + 'px'
+  root.value?.style.setProperty('--visible-height', height)
+  if (root.value) {
+    root.value.style.height = height
+  }
+}
+function hotkey(e: KeyboardEvent) {
+  if (dialog.value || !(e.metaKey || e.ctrlKey)) {
+    return
+  }
+  if (e.key === 's') {
+    e.preventDefault()
+    store.flushAll()
+  }
+  if (e.key === 'k') {
+    e.preventDefault()
+    mobilePage.value = 'list'
+    nextTick(() => searchBox.value?.querySelector('input')?.focus())
+  }
+}
+function guard(e: BeforeUnloadEvent) {
+  if (dirty.size) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+onMounted(() => {
+  void store.load()
+  viewport()
+  window.visualViewport?.addEventListener('resize', viewport)
+  window.addEventListener('keydown', hotkey)
+  window.addEventListener('beforeunload', guard)
+  window.addEventListener('pagehide', store.flushAll)
+})
+onBeforeUnmount(() => {
+  store.flushAll()
+  window.visualViewport?.removeEventListener('resize', viewport)
+  window.removeEventListener('keydown', hotkey)
+  window.removeEventListener('beforeunload', guard)
+  window.removeEventListener('pagehide', store.flushAll)
+})
+</script>
+
+<template>
+  <main
+    ref="root"
+    class="notebook"
+    :class="['show-' + mobilePage, { collapsed: railHidden }]"
+  >
+    <aside class="rail">
+      <ApplicationHeader
+        application-root
+        title="备忘录"
+        back-label="OS"
+        @back="client.navigation.back()"
+      />
+      <div class="group-label">资料库</div>
+      <button
+        v-for="(label, id) in { all: '全部备忘录', trash: '最近删除' }"
+        :key="id"
+        class="directory"
+        :class="{ selected: folder === id }"
+        @click="chooseFolder(id)"
+      ><AppIcon :name="id === 'all' ? 'file' : 'trash'" :size="16" />{{ label }}<small>{{ count(id) }}</small></button>
+      <div class="group-label between">我的文件夹<button
+        aria-label="新建文件夹"
+        :disabled="loading || !!loadError"
+        @click="newFolder"
+      ><AppIcon name="plus" :size="15" /></button></div>
+      <button
+        v-for="f in folders"
+        :key="f.id"
+        class="directory"
+        :class="{ selected: folder === f.id }"
+        @click="chooseFolder(f.id)"
+      ><AppIcon name="folder" :size="16" />{{ f.title }}<small>{{ count(f.id) }}</small></button>
+    </aside>
+    <section class="library">
+      <header class="listhead">
+        <button
+          class="folders-toggle"
+          aria-label="文件夹"
+          @click="railHidden = !railHidden; mobilePage = 'folders'"
+        ><AppIcon name="sidebar" :size="16" /></button>
+        <h2>{{ folderTitle }}</h2>
+        <button
+          class="compose"
+          aria-label="新建备忘录"
+          :disabled="loading || !!loadError"
+          @click="create"
+        ><AppIcon name="edit" :size="19" /></button>
+      </header>
+      <label ref="searchBox" class="search"><AppIcon name="search" :size="15" /><FormControl
+        v-model="query"
+        flat
+        type="search"
+        aria-label="搜索备忘录"
+        placeholder="搜索备忘录"
+        @update:model-value="selected = ''"
+      /></label>
+      <p
+        v-if="loading"
+        class="hint"
+        role="status"
+      >正在读取笔记…</p>
+      <div
+        v-else-if="loadError"
+        class="hint"
+        role="alert"
+      >{{ loadError }} <button @click="store.load">重新读取</button></div>
+      <div v-else-if="!visible.length" class="hint"><p>{{ query ? '没有匹配的笔记' : folder === 'trash' ? '最近删除为空' : '这里还没有笔记' }}</p><button v-if="query" @click="query = ''">清除搜索</button><button v-else-if="folder !== 'trash'" @click="create">写第一条</button></div>
+      <template v-for="g in groups" :key="g.title">
+        <template v-if="g.rows.length">
+          <h3 class="group-label">{{ g.title }}</h3>
+          <button
+            v-for="r in g.rows"
+            :key="r.item.id"
+            class="note-row"
+            :class="{ selected: active?.item.id === r.item.id }"
+            @click="open(r.item.id)"
+          >
+            <span><b>{{ r.item.title || '新备忘录' }}</b><small>{{ civilDate(r.updated) }}</small></span>
+            <span class="excerpt">{{ summary(r.item) }}</span>
+          </button>
+        </template>
+      </template>
+    </section>
+    <Editor
+      v-if="active"
+      :key="active.item.id"
+      ref="editor"
+      :note="active.item"
+      :updated="active.updated"
+      :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : '已保存'"
+      @change="n => { selected = n.id; store.edit(n) }"
+      @back="back"
+      @move="dialog = 'move'"
+      @remove="trash"
+    />
+    <section v-else class="blank"><AppIcon name="file" :size="30" /><p>{{ loading ? '备忘录' : '选择或新建一条备忘录' }}</p></section>
+    <div
+      v-if="errors.size"
+      class="errors"
+      role="alert"
+    >
+      <div v-for="[id, msg] in errors" :key="id">{{ records.get(id)?.item.title || '新备忘录' }} · {{ msg }}
+        <button @click="store.flush(id)">重试</button><button v-if="records.get(id)?.item.kind === 'note'" @click="store.keepCopy(id)">保存为副本</button>
+      </div>
+    </div>
+    <Modal
+      :open="!!dialog"
+      :title="dialog === 'move' ? '移到文件夹' : '新建文件夹'"
+      @close="dialog = ''"
+    >
+      <form v-if="dialog === 'folder'" @submit.prevent="addFolder"><label>文件夹名称<FormControl v-model="folderName" maxlength="60" /></label><p v-if="folderError">{{ folderError }}</p><button class="confirm">创建</button></form>
+      <div v-else class="move-list"><button @click="move('')">全部备忘录（不归档）</button><button
+        v-for="f in folders"
+        :key="f.id"
+        @click="move(f.id)"
+      >{{ f.title }}</button></div>
+    </Modal>
+  </main>
+</template>

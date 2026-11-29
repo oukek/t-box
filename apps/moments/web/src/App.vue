@@ -12,8 +12,10 @@ import { Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { displayDate } from './date'
 import { noteDraft } from './draft'
 import Editor from './Editor.vue'
+import EmptyState from './EmptyState.vue'
 import { poster } from './images'
 import NoteView from './NoteView.vue'
 import { openBox, seal } from './privacy'
@@ -34,7 +36,6 @@ const tab = ref<'note' | 'story'>('note')
 const selected = ref('')
 const search = ref('')
 const unlocked = ref<Record<string, { content: Content, password: string }>>({})
-const row = computed(() => rows.value.find((x) => x.item.id === selected.value))
 function body(r?: Saved) {
   if (r) {
     return r.item.locked ? unlocked.value[r.item.id]?.content : r.item.content
@@ -50,9 +51,20 @@ function name(r: Saved) {
         ? '已加密片段'
         : '已加密故事'
 }
+const rowsById = computed(() => new Map(rows.value.map((r) => [r.item.id, r])))
 function thumbnail(r: Saved) {
   const c = body(r)
-  return c?.kind === 'note' ? c.first.photos[0] : undefined
+  if (c?.kind === 'note') {
+    return c.first.photos[0]
+  }
+  if (c?.kind === 'story') {
+    for (const id of c.entries) {
+      const child = rowsById.value.get(id)?.item
+      if (child && !child.locked && child.content.kind === 'note' && child.content.first.photos[0]) {
+        return child.content.first.photos[0]
+      }
+    }
+  }
 }
 function date(r: Saved) {
   const c = body(r)
@@ -93,6 +105,19 @@ const visible = computed(() =>
       .includes(q)
   }),
 )
+const row = computed(() => visible.value.find((r) => r.item.id === selected.value) ?? visible.value[0])
+const hasDetail = computed(() => !!selected.value && selected.value === row.value?.item.id)
+function caption(r: Saved) {
+  const c = body(r)
+  if (c?.kind === 'story') {
+    return `${c.entries.length} 个片段`
+  }
+  if (c?.kind === 'note' && c.later.length) {
+    return `有 ${c.later.length} 条后来`
+  }
+  return ''
+}
+const shareMode = ref<'code' | 'image'>('code')
 const content = computed(() => body(row.value))
 const children = computed(() => {
   const c = content.value
@@ -359,6 +384,7 @@ async function save(c: Content, locked: boolean, pass: string) {
     if (epoch !== privacyGeneration) {
       return
     }
+    search.value = ''
     selected.value = e.id
     tab.value = c.kind
     notice.value = locked ? '已加密保存' : '已保存'
@@ -378,6 +404,8 @@ function readCode(code: string, index: number) {
 }
 function showShare() {
   close()
+  shareMode.value = 'code'
+  notice.value = ''
   dialog.value = 'share'
 }
 async function share(action: 'image' | 'code' | 'revoke') {
@@ -456,56 +484,50 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="moments" :class="{ 'detail-open': row }">
-    <ApplicationHeader
-      application-root
-      title="片刻"
-      back-label="OS"
-      @back="client.navigation.back()"
-    >
-      <template #actions>
-        <button class="primary" @click="edit('note')">＋ 记一笔</button>
-      </template>
-    </ApplicationHeader>
-    <nav class="tabs">
-      <button
-        :aria-current="tab === 'note' ? 'page' : undefined"
-        @click="switchTab('note')"
-      >
-        生活片段
-      </button>
-      <button
-        :aria-current="tab === 'story' ? 'page' : undefined"
-        @click="switchTab('story')"
-      >
-        我的故事
-      </button>
-      <button @click="showReader">查看分享码</button>
-      <button v-if="tab === 'story'" @click="edit('story')">＋ 新故事</button>
-    </nav>
-    <div class="layout" :class="{ 'has-detail': row }">
+  <main class="moments" :class="{ 'detail-open': hasDetail }">
+    <div class="topbar">
+      <ApplicationHeader
+        application-root
+        title="片刻"
+        back-label="OS"
+        @back="client.navigation.back()"
+      />
+      <nav class="tabs" aria-label="片刻导航">
+        <button :aria-current="tab === 'note' ? 'page' : undefined" @click="switchTab('note')">片段</button>
+        <button :aria-current="tab === 'story' ? 'page' : undefined" @click="switchTab('story')">故事</button>
+      </nav>
+      <button class="quiet read-code" @click="showReader">查看分享码</button>
+    </div>
+    <div class="layout" :class="{ 'has-detail': hasDetail, 'is-empty': !visible.length }">
       <aside class="library">
+        <div class="library-tools">
+          <h2>{{ tab === 'note' ? '我的片段' : '我的故事' }}</h2>
+          <button
+            v-if="visible.length || search"
+            class="primary"
+            @click="edit(tab)"
+          >
+            {{ tab === 'note' ? '＋ 记一笔' : '＋ 新故事' }}
+          </button>
+        </div>
         <FormControl
+          v-if="rows.length || search"
           v-model="search"
           type="search"
           aria-label="搜索"
           placeholder="搜索文字、人物或地点"
+          @update:model-value="selected = ''"
         />
-        <p v-if="loading">正在读取…</p>
-        <p v-else-if="!visible.length">
-          {{
-            search
-              ? '没有找到匹配的记录'
-              : tab === 'note'
-                ? '还没有片段，记下今天想留住的一件事。'
-                : '可以把几天的片段收进同一个故事。'
-          }}
+        <p v-if="loading" role="status">正在读取…</p>
+        <p v-if="error && !editor && !dialog" role="alert">
+          {{ error }}
+          <button @click="load">重新读取</button>
         </p>
         <button
           v-for="r in visible"
           :key="r.item.id"
           class="list-row"
-          :class="{ current: selected === r.item.id }"
+          :class="{ current: row?.item.id === r.item.id }"
           @click="select(r)"
         >
           <img
@@ -514,78 +536,76 @@ onBeforeUnmount(() => {
             alt=""
             class="list-photo"
           >
-          <span>{{ name(r) }}</span>
-          <small>{{ date(r) || (r.item.locked ? '需口令' : '故事') }}</small>
+          <small>{{ displayDate(date(r)) || (r.item.locked ? '需口令' : '故事') }}
+            <span>{{ caption(r) }}</span>
+          </small>
+          <span class="excerpt">{{ name(r) }}</span>
         </button>
         <button
-          v-if="notes.length && tab === 'note'"
-          @click="select(notes[Math.floor(Math.random() * notes.length)]!)"
-        >
-          随意翻翻
-        </button>
+          v-if="visible.length && tab === 'note'"
+          class="shuffle quiet"
+          @click="select(visible[Math.floor(Math.random() * visible.length)]!)"
+        >随意翻翻</button>
       </aside>
       <section v-if="row" class="reading">
-        <button class="back" @click="selected = ''">‹ 返回列表</button>
-        <template v-if="content">
-          <h2>{{ content.kind === 'story' ? content.title : '生活片段' }}</h2>
-          <NoteView v-if="content.kind === 'note'" :note="content" />
-          <small v-if="content.kind === 'note'">
-            {{ [content.person, content.place].filter(Boolean).join(' · ') }}
-          </small>
-          <template v-else>
-            <p v-if="!children.length">这个故事还没有片段。</p>
-            <div
-              v-for="child in children"
-              :key="child.item.id"
-              class="story-entry"
-            >
-              <NoteView
-                v-if="body(child)?.kind === 'note'"
-                :note="body(child) as Note"
-              />
-              <button v-else @click="askUnlock(child)">
-                已加密片段 · 解锁
-              </button>
-              <button v-if="child.item.locked && body(child)" @click="lockAll">重新锁定片段</button>
-            </div>
-          </template>
-          <div class="actions">
+        <div class="reading-tools">
+          <button class="back quiet" @click="selected = ''">‹ {{ tab === 'note' ? '片段' : '故事' }}</button>
+          <span class="desktop-label">{{ tab === 'note' ? '片段详情' : '故事详情' }}</span>
+          <div v-if="content" class="actions">
+            <button class="quiet" @click="edit(content.kind, row)">{{ content.kind === 'story' ? '整理故事' : '编辑' }}</button>
             <button
-              v-if="content.kind === 'note'"
-              class="primary"
-              @click="edit('later', row)"
-            >
-              补个后来
-            </button>
-            <button @click="edit(content.kind, row)">
-              {{ content.kind === 'story' ? '整理故事 / 加入片段' : '编辑' }}
-            </button>
-            <button v-if="!row.item.locked" @click="showShare">分享</button>
-            <button v-else @click="lockAll">重新锁定</button>
+              v-if="!row.item.locked"
+              class="quiet"
+              @click="showShare"
+            >分享</button>
+            <button
+              v-else
+              class="quiet"
+              @click="lockAll"
+            >重新锁定</button>
+          </div>
+        </div>
+        <template v-if="content?.kind === 'note'">
+          <NoteView :note="content" />
+          <p v-if="content.person || content.place" class="meta">{{ [content.person, content.place].filter(Boolean).join(' · ') }}</p>
+          <button class="outline" @click="edit('later', row)">＋ 补个后来</button>
+        </template>
+        <template v-else-if="content?.kind === 'story'">
+          <h2 class="story-title">{{ content.title }}</h2>
+          <EmptyState
+            v-if="!children.length"
+            scene="story"
+            title="这个故事还没有片段"
+            description="选几条相关的片段，把它们放进这个故事。"
+            action="加入片段"
+            @activate="edit('story', row)"
+          />
+          <div
+            v-for="child in children"
+            :key="child.item.id"
+            class="story-entry"
+          >
+            <NoteView v-if="body(child)?.kind === 'note'" :note="body(child) as Note" />
+            <button v-else @click="askUnlock(child)">已加密片段 · 解锁</button>
+            <button v-if="child.item.locked && body(child)" @click="lockAll">重新锁定片段</button>
           </div>
         </template>
-        <button v-else @click="askUnlock(row)">{{ name(row) }} · 解锁</button>
+        <button
+          v-else
+          class="outline"
+          @click="askUnlock(row)"
+        >{{ name(row) }} · 解锁</button>
       </section>
-      <section v-else class="empty">
-        <h2>{{ tab === 'note' ? '生活片段' : '我的故事' }}</h2>
-        <p>
-          {{
-            visible.length
-              ? '从左侧选择一条阅读。'
-              : tab === 'note'
-                ? '一句话，一张照片，都可以成为第一笔。'
-                : '把有关联的片段放在一起，往后还可以接着写。'
-          }}
-        </p>
-        <button @click="edit(tab)">
-          {{ tab === 'note' ? '记一笔' : '创建故事' }}
-        </button>
-      </section>
+      <EmptyState
+        v-else-if="!loading && !error"
+        :scene="search.trim() ? 'search' : tab"
+        :title="search.trim() ? '没找到「' + search.trim() + '」' : tab === 'note' ? '还没有片段' : '还没有故事'"
+        :description="search.trim() ? '试试其他文字、人物或地点。' : tab === 'note' ? '今天有什么想留下的？一句话就可以。' : '把不同日子里的片段，收进同一个故事。'"
+        :action="search.trim() ? '清除搜索' : tab === 'note' ? '记一笔' : '创建故事'"
+        @activate="search.trim() ? search = '' : edit(tab)"
+      />
     </div>
-    <p v-if="error && !editor && !dialog" role="alert">
-      {{ error }}
-      <button @click="load">重新读取</button>
-    </p>
+
     <p role="status">{{ notice }}</p>
     <Editor
       v-if="editor"
@@ -651,22 +671,40 @@ onBeforeUnmount(() => {
         个普通片段，包含正文、照片和后来。加密片段会跳过。
       </p>
       <p>持码人均可查看，有效期 7 天。重新生成会替换旧码。</p>
+      <nav class="share-tabs" aria-label="分享方式">
+        <button :aria-pressed="shareMode === 'code'" @click="shareMode = 'code'">分享码</button>
+        <button :aria-pressed="shareMode === 'image'" @click="shareMode = 'image'">长图</button>
+      </nav>
       <div class="actions">
-        <button :disabled="busy || !shareNotes.length" @click="share('image')">
+        <button
+          v-if="shareMode === 'image'"
+          class="primary"
+          :disabled="busy || !shareNotes.length"
+          @click="share('image')"
+        >
           生成长图
         </button>
-        <button :disabled="busy || !shareNotes.length" @click="share('code')">
+        <button
+          v-if="shareMode === 'code'"
+          class="primary"
+          :disabled="busy || !shareNotes.length"
+          @click="share('code')"
+        >
           生成分享码
         </button>
-        <button :disabled="busy" @click="share('revoke')">撤销分享码</button>
+        <button
+          v-if="shareMode === 'code'"
+          :disabled="busy"
+          @click="share('revoke')"
+        >撤销分享码</button>
       </div>
-      <template v-if="code">
+      <template v-if="code && shareMode === 'code'">
         <p>分享码 · 至 {{ expires }}</p>
         <code>{{ code }}</code>
         <p class="link">{{ shareLink }}</p>
         <button @click="copy(true)">复制分享码</button> <button @click="copy()">复制查看链接</button>
       </template>
-      <template v-if="url">
+      <template v-if="url && shareMode === 'image'">
         <img
           class="poster"
           :src="url"

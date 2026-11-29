@@ -1334,9 +1334,15 @@ summary {
   margin-right: auto;
 }
 
-.shop-projects { --page-gutter: clamp(12px, 2vw, 28px); }
-.shop-projects > .application-page-header { padding-inline: var(--page-gutter); border-bottom: 0; }
-.catalog-navigation, .project-tabs {
+.shop-projects {
+  --page-gutter: clamp(12px, 2vw, 28px);
+}
+.shop-projects > .application-page-header {
+  padding-inline: var(--page-gutter);
+  border-bottom: 0;
+}
+.catalog-navigation,
+.project-tabs {
   display: flex;
   align-items: stretch;
   gap: clamp(14px, 2vw, 28px);
@@ -1344,7 +1350,8 @@ summary {
   background: white;
   border-bottom: 1px solid var(--line);
 }
-.catalog-navigation button, .project-tabs button {
+.catalog-navigation button,
+.project-tabs button {
   position: relative;
   background: transparent;
   border: 0;
@@ -1353,28 +1360,85 @@ summary {
   padding: 4px 2px;
   color: #59697a;
 }
-.catalog-navigation button.selected, .project-tabs button.selected { color: #ad452b; font-weight: 650; }
-.catalog-navigation button.selected::after, .project-tabs button.selected::after {
-  content: ''; position: absolute; inset: auto 0 0; height: 2px; border-radius: 2px; background: var(--accent);
+.catalog-navigation button.selected,
+.project-tabs button.selected {
+  color: #ad452b;
+  font-weight: 650;
 }
-.project-context, .collection-heading, .project-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.project-context { padding: 12px var(--page-gutter); background: #fff; }
-.project-context > button:last-child, .collection-heading button { margin-left: auto; }
-.project-context > span { color: var(--muted); }
-.project-list, .catalog-list { padding: clamp(14px, 1.7vw, 24px); min-width: 0; }
-.shop-projects > .catalog-list { margin: 16px var(--page-gutter); }
-.shop-projects > .shop-content { padding-inline: var(--page-gutter); }
-.project-actions { margin-bottom: 12px; }
-.project-actions > button:last-child { margin-left: auto; }
-.collection-heading { margin-bottom: 10px; }
-.catalog-list .toolbar { margin: 12px 0 0; justify-content: flex-start; }
-.shop-projects .project-list .site-row { gap: 12px; padding-block: 12px; }
+.catalog-navigation button.selected::after,
+.project-tabs button.selected::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.project-context,
+.collection-heading,
+.project-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.project-context {
+  padding: 12px var(--page-gutter);
+  background: #fff;
+}
+.project-context > button:last-child,
+.collection-heading button {
+  margin-left: auto;
+}
+.project-context > span {
+  color: var(--muted);
+}
+.project-list,
+.catalog-list {
+  padding: clamp(14px, 1.7vw, 24px);
+  min-width: 0;
+}
+.shop-projects > .catalog-list {
+  margin: 16px var(--page-gutter);
+}
+.shop-projects > .shop-content {
+  padding-inline: var(--page-gutter);
+}
+.project-actions {
+  margin-bottom: 12px;
+}
+.project-actions > button:last-child {
+  margin-left: auto;
+}
+.collection-heading {
+  margin-bottom: 10px;
+}
+.catalog-list .toolbar {
+  margin: 12px 0 0;
+  justify-content: flex-start;
+}
+.shop-projects .project-list .site-row {
+  gap: 12px;
+  padding-block: 12px;
+}
 @media (max-width: 600px) {
-  .project-list .site-row { flex-wrap: wrap; }
-  .project-list .site-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .project-list .site-row {
+    flex-wrap: wrap;
+  }
+  .project-list .site-row > div:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
 
 .shop-app .sheet-select-trigger:hover:not(:disabled),
-.shop-dialog .sheet-select-trigger:hover:not(:disabled) { border-color: var(--control-hover); color: var(--ink); }
+.shop-dialog .sheet-select-trigger:hover:not(:disabled) {
+  border-color: var(--control-hover);
+  color: var(--ink);
+}
 .shop-app .sheet-select-trigger:focus-visible,
-.shop-dialog .sheet-select-trigger:focus-visible { border-color: var(--control-focus); outline: 1px solid var(--control-focus); outline-offset: -1px; }
+.shop-dialog .sheet-select-trigger:focus-visible {
+  border-color: var(--control-focus);
+  outline: 1px solid var(--control-focus);
+  outline-offset: -1px;
+}

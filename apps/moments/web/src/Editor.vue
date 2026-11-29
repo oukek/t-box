@@ -119,7 +119,7 @@ function select(id: string, checked: boolean) {
   <Modal
     open
     :title="
-      mode === 'later' ? '补个后来' : mode === 'story' ? '整理故事' : '记一笔'
+      mode === 'later' ? '补个后来' : mode === 'story' ? (revision ? '整理故事' : '创建故事') : (revision ? '编辑片段' : '记一笔')
     "
     :busy="busy || photosBusy"
     class="moment-editor"
@@ -135,22 +135,33 @@ function select(id: string, checked: boolean) {
             placeholder="例如，和外婆学做菜"
           />
         </label>
-        <fieldset>
-          <legend>收入故事的片段</legend>
-          <p v-if="!choices.length">先记下一个生活片段，再把它收入故事。</p>
-          <label
-            v-for="choice in choices"
-            :key="choice.row.item.id"
-            class="option"
-          >
-            <FormControl
-              type="checkbox"
-              :model-value="story.entries.includes(choice.row.item.id)"
-              @update:model-value="select(choice.row.item.id, $event)"
-            />
-            {{ choice.label }}
-          </label>
-        </fieldset>
+        <div class="story-picker">
+          <fieldset>
+            <legend>选择片段</legend>
+            <p v-if="!choices.length">先记下一个生活片段，再把它收入故事。</p>
+            <label
+              v-for="choice in choices"
+              :key="choice.row.item.id"
+              class="option"
+            >
+              <FormControl
+                type="checkbox"
+                :model-value="story.entries.includes(choice.row.item.id)"
+                @update:model-value="select(choice.row.item.id, $event)"
+              />
+              {{ choice.label }}
+            </label>
+          </fieldset>
+          <aside class="chosen">
+            <small>已选片段 · {{ story.entries.length }}</small>
+            <p v-if="!story.entries.length">选中的片段会在这里按日期排列。</p>
+            <ul v-else>
+              <li v-for="choice in choices.filter((item) => story.entries.includes(item.row.item.id)).slice().reverse()" :key="choice.row.item.id">
+                {{ choice.label }}
+              </li>
+            </ul>
+          </aside>
+        </div>
       </template>
       <template v-else>
         <aside v-if="mode === 'later'" class="original">

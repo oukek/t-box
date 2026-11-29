@@ -8,6 +8,7 @@ import { navigateTab } from '../../core/navigation'
 import { request, RequestError } from '../../core/network'
 import { watchQrState } from '../../core/qrSocket'
 import { identity } from '../../core/session'
+import { ErrorCode } from '../../error-codes.js'
 import { inWechat, startWechatCheckoutLogin } from '../identity/wechatLogin'
 import CheckoutDialog from './CheckoutDialog.vue'
 import { takeCheckoutAuthentication, takeCheckoutTicket } from './checkoutLink'
@@ -49,7 +50,7 @@ async function refreshStatus() {
       return
     }
     if (order.status === 'closed' || Date.parse(order.expiresAt) <= Date.now()) {
-      throw new Error('订单已关闭或过期，请返回原设备核对订单。')
+      throw ErrorCode.INTERNAL_PAYMENT_HANDOFF_FAILED('订单已关闭或过期，请返回原设备核对订单。')
     }
     error.value = ''
   } catch (cause) {
@@ -123,7 +124,7 @@ async function pay(confirmedForOther = false) {
       return
     }
     if (intent.type !== 'jsapi') {
-      throw new Error('此链接暂不能发起微信网页支付，请返回原设备重新扫码。')
+      throw ErrorCode.INTERNAL_PAYMENT_HANDOFF_FAILED('此链接暂不能发起微信网页支付，请返回原设备重新扫码。')
     }
     const result = await chooseWechatPay(preview.value.order.id, intent.parameters, {
       active: () => !disposed && phase.value === 'paying',
@@ -164,10 +165,10 @@ async function inspect() {
       return
     }
     if (preview.value.order.status !== 'pending' || Date.parse(preview.value.order.expiresAt) <= Date.now()) {
-      throw new Error('订单已关闭或过期，请返回原设备核对订单。')
+      throw ErrorCode.INTERNAL_PAYMENT_HANDOFF_FAILED('订单已关闭或过期，请返回原设备核对订单。')
     }
     if (preview.value.payerUnavailable) {
-      throw new Error('此订单已由另一微信账号发起支付，请返回原设备核对订单。')
+      throw ErrorCode.INTERNAL_PAYMENT_HANDOFF_FAILED('此订单已由另一微信账号发起支付，请返回原设备核对订单。')
     }
     watchPayment()
     if (!preview.value.sameAccount) {

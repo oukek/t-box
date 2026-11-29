@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ShopError } from '@t-box/shop-tools-contracts'
 import { Modal } from '@t-box/ui-kit'
 import { onMounted, ref } from 'vue'
 
@@ -9,11 +10,11 @@ onMounted(async () => {
   try {
     const response = await fetch(new URL('downloads/collector.json', document.baseURI), { credentials: 'omit' })
     if (!response.ok) {
-      throw new Error('此构建尚未提供插件安装包，请使用已发布的电商助手版本')
+      throw ShopError.invalid('此构建尚未提供插件安装包，请使用已发布的电商助手版本')
     }
     const data = await response.json()
     if (!/^\d+\.\d+\.\d+$/.test(data.version) || data.file !== `tark-collector-${data.version}.zip`) {
-      throw new Error('插件下载信息无效，请更新电商助手后重试')
+      throw ShopError.invalid('插件下载信息无效，请更新电商助手后重试')
     }
     download.value = { version: data.version, file: data.file, url: new URL(`downloads/${data.file}`, document.baseURI).href }
   } catch (cause) {

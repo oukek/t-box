@@ -1,7 +1,7 @@
 {
   "name": "@t-box/desktop",
-  "private": true,
   "type": "module",
+  "private": true,
   "scripts": {
     "bundle": "PATH=/usr/bin:$PATH tauri build --bundles app",
     "bundle:debug": "PATH=/usr/bin:$PATH tauri build --debug --bundles app"

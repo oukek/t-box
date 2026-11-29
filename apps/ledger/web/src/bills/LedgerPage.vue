@@ -397,6 +397,7 @@ onMounted(async () => {
                   class="category-icon"
                   :class="bill.type"
                 ><CategoryIcon
+                  :type="bill.type"
                   :ledger-id="ledgerId"
                   :icon="categoryInfo(bill.category)?.icon"
                   :icon-id="categoryInfo(bill.category)?.iconId"

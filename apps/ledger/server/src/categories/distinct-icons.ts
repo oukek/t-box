@@ -1,0 +1,65 @@
+// Frozen mapping for the one-time upgrade of built-in ledger icons.
+const changes = [
+  ['expense', '其他支出', 'other', 'expenseOut'],
+  ['income', '其他收入', 'other', 'incomeIn'],
+  ['expense', '买菜', 'food', 'grocery'],
+  ['expense', '咖啡茶饮', 'food', 'coffee'],
+  ['expense', '房租', 'housing', 'rentKey'],
+  ['expense', '物业管理', 'housing', 'property'],
+  ['expense', '家政维修', 'housing', 'repair'],
+  ['expense', '通讯网络', 'housing', 'connection'],
+  ['expense', '停车', 'transport', 'parking'],
+  ['expense', '车辆保养', 'transport', 'carCare'],
+  ['expense', '运动健身', 'health', 'dumbbell'],
+  ['expense', '商业保险', 'health', 'shield'],
+  ['expense', '衣鞋配饰', 'shopping', 'shirt'],
+  ['expense', '美容理发', 'shopping', 'scissors'],
+  ['expense', '宠物用品', 'shopping', 'paw'],
+  ['expense', '母婴用品', 'shopping', 'bottle'],
+  ['expense', '教育培训', 'file', 'board'],
+  ['expense', '书报杂志', 'file', 'book'],
+  ['expense', '旅行住宿', 'entertainment', 'suitcase'],
+  ['expense', '人情礼金', 'bonus', 'giftEnvelope'],
+  ['income', '兼职劳务', 'salary', 'apron'],
+  ['income', '加班费', 'salary', 'overtime'],
+  ['income', '提成佣金', 'salary', 'percent'],
+  ['income', '经营收入', 'salary', 'shop'],
+  ['income', '稿费', 'salary', 'nib'],
+  ['income', '授课收入', 'salary', 'lecture'],
+  ['income', '存款利息', 'wallet', 'bank'],
+  ['income', '投资分红', 'wallet', 'pie'],
+  ['income', '租金收入', 'wallet', 'rentIncome'],
+  ['income', '闲置转卖', 'wallet', 'tag'],
+  ['income', '版权许可', 'wallet', 'copyright'],
+  ['income', '红包礼金', 'bonus', 'redPacket'],
+  ['income', '奖学金', 'bonus', 'cap'],
+  ['income', '竞赛奖金', 'bonus', 'trophy'],
+  ['income', '家庭资助', 'bonus', 'family'],
+  ['income', '住房补贴', 'housing', 'homePlus'],
+  ['income', '交通补贴', 'transport', 'ticket'],
+  ['income', '餐费补贴', 'food', 'bowl'],
+  ['income', '保险赔付', 'health', 'umbrella'],
+  ['income', '养老金', 'clock', 'pension'],
+] as const
+
+export const distinctCategoryIcons = {
+  id: 'ledger-distinct-category-icons-v1',
+  tables: [],
+  statements: [
+    { sql: 'UPDATE ledger_category_catalog SET revision=revision+1 WHERE id=1' },
+    ...changes.flatMap(([type, label, previous, icon]) => [
+      {
+        sql: `UPDATE bill_categories c JOIN ledger_category_presets p ON p.id=c.preset_id
+          SET c.icon=? WHERE p.type=? AND p.label=? AND p.icon=? AND c.is_default=1
+          AND c.icon=? AND c.icon_id IS NULL`,
+        parameters: [icon, type, label, previous, previous],
+      },
+      {
+        sql: `UPDATE ledger_category_presets SET icon=?, revision=revision+1,
+          updated_at=UTC_TIMESTAMP(3) WHERE type=? AND label=? AND icon=?`,
+        parameters: [icon, type, label, previous],
+      },
+    ]),
+    { sql: 'UPDATE ledgers SET revision=revision+1' },
+  ],
+}

@@ -54,13 +54,13 @@ function verifySignature(bytes: Buffer, item: DesktopArtifact, pubkey: string) {
   const [, packet = '', comment = '', global = ''] = Buffer.from(item.signature, 'base64').toString().trim().split('\n')
   const sig = Buffer.from(packet, 'base64')
   if (sig.length !== 74 || key.length !== 42 || sig.toString('ascii', 0, 2) !== 'ED' || !key.subarray(2, 10).equals(sig.subarray(2, 10)) || !comment.startsWith('trusted comment: ')) {
-    throw new Error('签名格式无效')
+    throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('签名格式无效')
   }
   const der = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), key.subarray(10)])
   const pk = createPublicKey({ key: der, type: 'spki', format: 'der' })
   const trusted = comment.slice(17)
   if (!verify(null, createHash('blake2b512').update(bytes).digest(), pk, sig.subarray(10)) || !verify(null, Buffer.concat([sig.subarray(10), Buffer.from(trusted)]), pk, Buffer.from(global, 'base64'))) {
-    throw new Error('签名无效')
+    throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('签名无效')
   }
   return trusted
 }
@@ -77,7 +77,7 @@ function checkCore(bytes: Buffer, item: DesktopArtifact, ui: DesktopArtifact, ar
     const name = block.toString('utf8', 0, 100).split('\0')[0]!
     const size = Number.parseInt(block.toString('ascii', 124, 136).replace(/\0/g, '').trim(), 8)
     if (!Number.isSafeInteger(size) || size < 0 || offset + 512 + size > tar.length) {
-      throw new Error('核心归档格式无效')
+      throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('核心归档格式无效')
     }
     if (name.startsWith(root) && [0, 48].includes(block[156]!)) {
       files.set(name.slice(root.length), tar.subarray(offset + 512, offset + 512 + size))
@@ -89,7 +89,7 @@ function checkCore(bytes: Buffer, item: DesktopArtifact, ui: DesktopArtifact, ar
   const contract = JSON.parse(files.get('Resources/desktop-release.json')?.toString() ?? '{}')
   if (binary?.readUInt32LE(0) !== 0xFEEDFACF || binary.readUInt32LE(4) !== (arch === 'aarch64' ? 0x0100000C : 0x01000007) || !/<key>CFBundleIdentifier<\/key>\s*<string>cn\.tboxos\.desktop<\/string>/.test(plist) || /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)/.exec(plist)?.[1] !== item.version ||
     contract.protocol !== 1 || contract.uiDigest !== ui.digest || contract.uiVersion !== ui.version) {
-    throw new Error('核心架构、版本或内置界面不兼容')
+    throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('核心架构、版本或内置界面不兼容')
   }
 }
 export async function checkArtifact(store: ReturnType<typeof desktopStorage>, kind: Component, item: DesktopArtifact, ui: DesktopArtifact, arch: MacArch = 'aarch64') {
@@ -100,14 +100,14 @@ export async function checkArtifact(store: ReturnType<typeof desktopStorage>, ki
   const bytes = await store.read(kind, item)
   try {
     if (createHash('sha256').update(bytes).digest('hex') !== item.digest) {
-      throw new Error('摘要不匹配')
+      throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('摘要不匹配')
     }
     const comment = verifySignature(bytes, item, key)
     if (kind !== 'ui') {
       // The release runner mounts and checks the final image before signing its architecture tag.
       const tag = kind === 'core' ? item.version : item.version + (arch === 'aarch64' ? '-dmg.arm64' : '-dmg.intel')
       if (!comment.split('\t').includes('version:' + tag)) {
-        throw new Error('签名目标版本不匹配')
+        throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('签名目标版本不匹配')
       }
       if (kind === 'core') {
         checkCore(bytes, item, ui, arch)
@@ -116,7 +116,7 @@ export async function checkArtifact(store: ReturnType<typeof desktopStorage>, ki
       const bundle = JSON.parse(bytes.toString())
       if (bundle.version !== item.version || bundle.protocol !== 1 || !bundle.files?.['index.html'] || Object.keys(bundle.files).length > 4096 ||
         Object.entries(bundle.files).some(([path, value]) => path.length > 240 || !path.split('/').every((p) => /^[\w@-][\w.@-]*$/.test(p)) || typeof value !== 'string' || Buffer.from(value, 'base64').toString('base64') !== value)) {
-        throw new Error('界面协议、文件或版本无效')
+        throw ErrorCode.INTERNAL_DESKTOP_ARTIFACT_INVALID('界面协议、文件或版本无效')
       }
     }
     return bytes.length

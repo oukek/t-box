@@ -38,12 +38,12 @@ export function shopCreativeModel(platform: PlatformService, configuration: Conf
           output += v
         }, localDate: new Date().toISOString().slice(0, 10), execution: { operationId: randomUUID(), userId: actor.user.id, agentId: 'shop-tools', purpose: 'response' } })
       } catch (e) {
-        throw new Error(publicRunError(e).message)
+        throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED(publicRunError(e).message)
       }
       try {
         return JSON.parse(output.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))
       } catch {
-        throw new Error('模型未返回有效的结构化结果，请重试')
+        throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED('模型未返回有效的结构化结果，请重试')
       }
     },
     async catalogImage(input, asset, signal, authorizeFile) {
@@ -59,7 +59,7 @@ export function shopCreativeModel(platform: PlatformService, configuration: Conf
         await files.grantCreatedResource(actor, 'shop-tools', r.generation, id)
         return id
       } catch (e) {
-        throw new Error(publicRunError(e).message)
+        throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED(publicRunError(e).message)
       }
     },
     async catalogPreview(id, authorizeFile) {
@@ -88,20 +88,20 @@ export function shopCreativeModel(platform: PlatformService, configuration: Conf
           execution: { operationId: randomUUID(), userId: actor.user.id, agentId: 'shop-tools', purpose: 'response' },
         })
       } catch (e) {
-        throw new Error(publicRunError(e).message)
+        throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED(publicRunError(e).message)
       }
       try {
         const parsed = JSON.parse(result.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, ''))
         const output: Partial<Record<'title' | 'description', string>> = {}
         for (const field of fields) {
           if (typeof parsed[field] !== 'string' || !parsed[field].trim() || parsed[field].length > 20000) {
-            throw new Error('模型输出字段无效')
+            throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED('模型输出字段无效')
           }
           output[field] = parsed[field].trim()
         }
         return output
       } catch {
-        throw new Error('模型未返回完整的标题或描述，请调整要求后重试')
+        throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED('模型未返回完整的标题或描述，请调整要求后重试')
       }
     },
     async image(input, signal) {
@@ -118,7 +118,7 @@ export function shopCreativeModel(platform: PlatformService, configuration: Conf
         await files.grantCreatedResource(actor, 'shop-tools', r.generation, id)
         return id
       } catch (e) {
-        throw new Error(publicRunError(e).message)
+        throw ErrorCode.INTERNAL_CREATIVE_OUTPUT_FAILED(publicRunError(e).message)
       }
     },
   }

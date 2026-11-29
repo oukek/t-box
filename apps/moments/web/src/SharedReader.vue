@@ -58,8 +58,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="reader">
-    <h1>片刻</h1>
+  <section class="reader" :class="{ embedded: read }">
+    <h1 v-if="!read">片刻</h1>
     <form @submit.prevent="load(0)">
       <FormControl
         v-model="code"
@@ -83,7 +83,7 @@ onMounted(() => {
         </button>
       </nav>
     </template>
-  </main>
+  </section>
 </template>
 
 <style scoped>
@@ -92,12 +92,18 @@ onMounted(() => {
   width: min(100%, 760px);
   padding: 24px max(16px, env(safe-area-inset-right));
   margin: auto;
-  color: #263045;
-  background: white;
+  color: #283c49;
+  background: #fafaf6;
   min-height: 100dvh;
 }
-.reader h1 {
-  font-size: 21px;
+.reader.embedded {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+.reader h1,
+.reader h2 {
+  font-size: 16px;
 }
 .reader form {
   display: flex;
@@ -105,13 +111,14 @@ onMounted(() => {
 }
 .reader input {
   flex: 1;
+  min-width: 0;
 }
 .reader button {
   border: 0;
   border-radius: 7px;
   padding: 9px;
-  color: #334f95;
-  background: #edf1fc;
+  color: #284960;
+  background: #e3ebed;
 }
 .reader nav {
   display: flex;

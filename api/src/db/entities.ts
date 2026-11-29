@@ -11,6 +11,8 @@ import {
 import { ledgerDomainEntities } from '@t-box/ledger-server'
 import { BillEntity, CategoryEntity } from '@t-box/ledger-server/entities'
 import { ledgerRecordEntities } from '@t-box/ledger-server/persistence/index'
+import { momentsEntities } from '@t-box/moments-server'
+import { notesEntities } from '@t-box/notes-server'
 import { ApplicationOperationEntity } from '@t-box/server-foundation/persistence/entities'
 import {
   PrivateFileEntity,
@@ -19,7 +21,6 @@ import {
 import { ResourceEntity } from '@t-box/server-foundation/persistence/resource-entity'
 import { shopToolsEntities } from '@t-box/shop-tools-server'
 import { TimerEntity } from '@t-box/time-server/entity'
-import { momentsEntities } from '@t-box/moments-server'
 import { todoEntities } from '@t-box/todo-server'
 import { EntitySchema } from 'typeorm'
 import {
@@ -272,6 +273,7 @@ export const entities = [
   ...wechatIdentityEntities,
   ...babyDiaryEntities,
   ...momentsEntities,
+  ...notesEntities,
   ...todoEntities,
   ...shopToolsEntities,
   PrivateFileEntity,

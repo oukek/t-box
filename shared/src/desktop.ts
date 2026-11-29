@@ -8,13 +8,14 @@ import { legacyApplicationIcon as ledgerLegacyIcon } from '@t-box/ledger-contrac
 import { ledgerManifest } from '@t-box/ledger-contracts/manifest'
 import { marketManifest } from '@t-box/market-contracts'
 import { legacyApplicationIcon as marketLegacyIcon } from '@t-box/market-contracts/legacy-icon'
+import { manifest as momentsManifest } from '@t-box/moments-contracts'
+import { manifest as notesManifest } from '@t-box/notes-contracts'
 import { profileManifest } from '@t-box/settings-contracts'
 import { legacyApplicationIcon as settingsLegacyIcon } from '@t-box/settings-contracts/legacy-icon'
-import { manifest as momentsManifest } from '@t-box/moments-contracts'
-import { manifest as todoManifest } from '@t-box/todo-contracts'
 import { manifest as shopToolsManifest } from '@t-box/shop-tools-contracts'
 import { timeManifest } from '@t-box/time-contracts/index'
 import { legacyApplicationIcon as timeLegacyIcon } from '@t-box/time-contracts/legacy-icon'
+import { manifest as todoManifest } from '@t-box/todo-contracts'
 import { calculatorManifest } from './applications/calculator/index.js'
 
 export type DesktopDevice = 'mobile' | 'pc'
@@ -50,6 +51,7 @@ export const systemApplicationManifests: readonly ApplicationManifest[] = [
   calculatorManifest,
   converterManifest,
   momentsManifest,
+  notesManifest,
   todoManifest,
   shopToolsManifest,
   calendarManifest,

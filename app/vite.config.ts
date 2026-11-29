@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import navigationConfig from '../capacitor/navigation.config.json' with { type: 'json' }
 import { parseSystemVersion } from '../packages/app-contracts/src/system-version.ts'
 import releaseVersions from '../release-versions.json' with { type: 'json' }
 import { developmentApplicationStatus } from '../scripts/vite-development-apps.mjs'
@@ -24,7 +25,7 @@ export default defineConfig(({ mode }) => ({
       this.emitFile({ type: 'asset', fileName: 'desktop-ui-version.json', source: JSON.stringify({ version, build: shellRelease }) })
     },
   }, workspaceSources(), vue(), mode !== 'desktop' && verifiedOffline({ shellRelease, uiVersion: version }), developmentApplicationStatus(fileURLToPath(new URL('..', import.meta.url))), localApplicationDeclarations(fileURLToPath(new URL('..', import.meta.url)))],
-  define: { __WEB_BUILD_ID__: JSON.stringify(shellRelease), __APP_VERSION__: JSON.stringify(version) },
+  define: { __TBOX_UNIVERSAL_LINK_ORIGIN__: JSON.stringify(navigationConfig.universalLinkOrigin), __WEB_BUILD_ID__: JSON.stringify(shellRelease), __APP_VERSION__: JSON.stringify(version) },
   server: {
     fs: {
       deny: [

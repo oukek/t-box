@@ -25,11 +25,12 @@
     "@t-box/converter-contracts": "workspace:*",
     "@t-box/ledger-contracts": "workspace:*",
     "@t-box/market-contracts": "workspace:*",
-    "@t-box/settings-contracts": "workspace:*",
-    "@t-box/time-contracts": "workspace:*",
     "@t-box/moments-contracts": "workspace:*",
-    "@t-box/todo-contracts": "workspace:*",
-    "@t-box/shop-tools-contracts": "workspace:*"
+    "@t-box/notes-contracts": "workspace:*",
+    "@t-box/settings-contracts": "workspace:*",
+    "@t-box/shop-tools-contracts": "workspace:*",
+    "@t-box/time-contracts": "workspace:*",
+    "@t-box/todo-contracts": "workspace:*"
   },
   "devDependencies": {
     "typescript": "~5.9.3"

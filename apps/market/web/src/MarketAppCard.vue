@@ -3,11 +3,15 @@ import type { MarketApp } from './presentation'
 import { AppIcon } from '@t-box/ui-kit'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed } from 'vue'
-import navigationConfig from '../../../../capacitor/navigation.config.json'
 import { actionLabel, displayApp, hasUpdate, isInstalled, isProcessing, stateLabel } from './presentation'
 
+declare const __TBOX_UNIVERSAL_LINK_ORIGIN__: string
 const props = defineProps<{ entry: MarketApp, busy: boolean }>()
+
 defineEmits<{ inspect: [entry: MarketApp], activate: [entry: MarketApp] }>()
+
+const universalLinkOrigin = __TBOX_UNIVERSAL_LINK_ORIGIN__
+
 const app = computed(() => displayApp(props.entry))
 </script>
 
@@ -18,7 +22,7 @@ const app = computed(() => displayApp(props.entry))
     :aria-label="app.name"
   >
     <a
-      :href="navigationConfig.universalLinkOrigin + '/open.html?app=' + encodeURIComponent(entry.release.appId)"
+      :href="universalLinkOrigin + '/open.html?app=' + encodeURIComponent(entry.release.appId)"
       class="market-card-identity"
       :aria-label="`查看${app.name}详情`"
       @click.exact.prevent="$emit('inspect', entry)"

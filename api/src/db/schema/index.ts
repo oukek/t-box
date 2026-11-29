@@ -3,9 +3,10 @@ import { babyDiarySchema } from '@t-box/baby-diary-server'
 import { calendarSchema } from '@t-box/calendar-server/schema'
 import { ledgerSchema } from '@t-box/ledger-server/schema'
 import { momentsSchema } from '@t-box/moments-server'
-import { todoSchema } from '@t-box/todo-server'
+import { notesSchema } from '@t-box/notes-server'
 import { shopToolsSchema } from '@t-box/shop-tools-server'
 import { timeSchema } from '@t-box/time-server/schema'
+import { todoSchema } from '@t-box/todo-server'
 import { aiSchema } from './ai.js'
 import { applicationsSchema } from './applications.js'
 import { billingSchema } from './billing.js'
@@ -24,7 +25,7 @@ export const databaseSchemas: readonly DatabaseSchema[] = [
   aiSchema,
   billingSchema,
   quotaSchema,
-  { ...applicationsSchema, extensions: [...(applicationsSchema.extensions ?? []), ...(momentsSchema.extensions ?? []), ...(todoSchema.extensions ?? []), ...(shopToolsSchema.extensions ?? [])] },
+  { ...applicationsSchema, extensions: [...(applicationsSchema.extensions ?? []), ...(momentsSchema.extensions ?? []), ...(notesSchema.extensions ?? []), ...(todoSchema.extensions ?? []), ...(shopToolsSchema.extensions ?? [])] },
   resourcesSchema,
   configurationSchema,
   memorySchema,

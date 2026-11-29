@@ -436,6 +436,9 @@ h1 {
   background: #f2f4f5;
   color: #7d8994;
 }
+.category-icon.expense {
+  background: #fbf1ec;
+}
 .category-icon.income {
   background: #edf5f2;
   color: #6e998a;

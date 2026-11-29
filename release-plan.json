@@ -1,22 +1,15 @@
 {
   "branch": "main",
-  "ui": "1.3.10",
+  "ui": "1.3.11",
   "deployApi": true,
-  "appsAfterApi": [
-    "moments"
-  ],
-  "notes": "新增生活手记「片刻」，支持照片、后来、故事和按条加密。普通片段与故事支持长图和分享码查看。\n优化手机及电脑弹窗位置，待办新建循环清单默认每天重复。",
+  "deployAdmin": true,
+  "appsAfterApi": true,
+  "notes": "新增备忘录，支持自动保存、清单和图片混排。\n更新片刻页面与弹窗、纯文字片段和空状态插画。\n扩充记账收支类目，区分水、电、燃气、加油和充电，更新类目图标。\n修复应用市场详情链接的构建依赖。\n统一电商助手输入校验与错误提示。",
   "applications": {
-    "moments": "1.0.0",
-    "baby-diary": "1.2.5",
-    "calculator": "1.2.3",
-    "calendar": "1.2.3",
-    "converter": "1.1.3",
-    "ledger": "1.1.7",
-    "shop-tools": "1.5.1",
-    "time": "1.1.6",
-    "todo": "1.1.7",
-    "market": "1.1.3",
-    "profile": "1.2.2"
+    "notes": "1.0.0",
+    "moments": "1.0.1",
+    "ledger": "1.2.0",
+    "market": "1.1.4",
+    "shop-tools": "1.5.2"
   }
 }

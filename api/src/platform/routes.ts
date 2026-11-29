@@ -42,7 +42,9 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
     try {
       return { data: await p.moments.readShare(body?.code, body?.index ?? 0) }
     } catch (error) {
-      if ((error as { code?: string }).code !== 'MOMENTS_SHARE_UNAVAILABLE') throw error
+      if ((error as { code?: string }).code !== 'MOMENTS_SHARE_UNAVAILABLE') {
+        throw error
+      }
       return reply.code(404).send({ error: { message: '分享码无效、内容已更新或分享已结束' } })
     }
   })

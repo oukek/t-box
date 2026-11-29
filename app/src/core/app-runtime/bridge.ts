@@ -350,14 +350,14 @@ export function connectFrame(
 export async function prepareApplicationForClose(appId: string) {
   const client = await connections.get(appId)?.promise
   if (client?.prepareSystemUpdate && await client.prepareSystemUpdate() !== true) {
-    throw new Error('请先保存当前应用的修改')
+    throw ErrorCode.INTERNAL_UNSAVED_APPLICATION_CHANGES('请先保存当前应用的修改')
   }
 }
 export async function prepareApplicationsForSystemUpdate() {
   await Promise.all(Array.from(connections.values(), async ({ promise }) => {
     const client = await promise
     if (client.prepareSystemUpdate && await client.prepareSystemUpdate() !== true) {
-      throw new Error('应用中的修改尚未保存，请返回应用处理后重试。')
+      throw ErrorCode.INTERNAL_UNSAVED_APPLICATION_CHANGES('应用中的修改尚未保存，请返回应用处理后重试。')
     }
   }))
 }

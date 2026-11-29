@@ -156,7 +156,12 @@ test('workbook rejects duplicate ids and invalid mode', () => {
 
 test('coupon pricing rechecks higher thresholds and uses one largest eligible voucher', () => {
   const r = {
-    ...route, exchange: 1, fees: [], commission: 0, trade: 0, precision: 2,
+    ...route,
+    exchange: 1,
+    fees: [],
+    commission: 0,
+    trade: 0,
+    precision: 2,
     coupons: [{ threshold: 115, reduction: 25 }, { threshold: 100, reduction: 15 }],
   }
   const input = { ...row(), cost: 80, target: 20, domestic: 0, loss: 0, activity: 0, withdraw: 0, discount: 0 }

@@ -48,7 +48,11 @@ function choose(id: CategoryId) {
 </script>
 
 <template>
-  <div class="ledger-category-grid" aria-label="账单分类">
+  <div
+    class="ledger-category-grid"
+    :data-type="type"
+    aria-label="账单分类"
+  >
     <label
       v-for="category in preview"
       :key="category.id"
@@ -64,6 +68,7 @@ function choose(id: CategoryId) {
         :disabled="disabled"
       >
       <CategoryIcon
+        :type="category.type"
         :ledger-id="ledgerId"
         :icon="category.icon"
         :icon-id="category.iconId"
@@ -109,7 +114,11 @@ function choose(id: CategoryId) {
       </label>
       <span class="ledger-category-count">{{ results.length }} 个分类</span>
     </div>
-    <div class="ledger-category-grid" aria-label="全部账单分类">
+    <div
+      class="ledger-category-grid"
+      :data-type="type"
+      aria-label="全部账单分类"
+    >
       <button
         v-for="category in results"
         :key="category.id"
@@ -122,6 +131,7 @@ function choose(id: CategoryId) {
         @click="choose(category.id)"
       >
         <CategoryIcon
+          :type="category.type"
           :ledger-id="ledgerId"
           :icon="category.icon"
           :icon-id="category.iconId"
@@ -188,6 +198,11 @@ function choose(id: CategoryId) {
   background: #edf6f3;
   border-color: #bbd8d1;
   color: var(--accent);
+}
+.ledger-category-grid[data-type='expense'] .ledger-category-tile.selected {
+  background: #fbf1ec;
+  border-color: #debca9;
+  color: var(--expense);
 }
 .ledger-category-tile:focus-visible,
 .ledger-category-tile:has(input:focus-visible) {

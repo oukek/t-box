@@ -7,6 +7,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../../core/network'
 import { watchQrState } from '../../core/qrSocket'
 import { identity } from '../../core/session'
+import { ErrorCode } from '../../error-codes.js'
 import { approveDesktopAccount } from './desktopLogin'
 import DesktopQuickLogin from './DesktopQuickLogin.vue'
 
@@ -29,11 +30,11 @@ let expiry: ReturnType<typeof setTimeout> | undefined
 let completing = false
 async function extension<T>(action: string, extra: Record<string, unknown> = {}): Promise<T> {
   if (!match || !runtime || window.top !== window) {
-    throw new Error('请从 T方舟采集插件打开登录窗口')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('请从 T方舟采集插件打开登录窗口')
   }
   const response = await runtime.sendMessage(match[1], { ...extra, action, nonce: match[2] })
   if (!response.ok) {
-    throw new Error(response.error || '插件连接失败')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED(response.error || '插件连接失败')
   }
   return response.data as T
 }
@@ -117,11 +118,11 @@ async function desktopLogin(account: DesktopAccount, signal: AbortSignal) {
   try {
     const proof = await extension<DesktopProof>('collector-desktop-start', { userId: account.user.id })
     if (signal.aborted) {
-      throw new Error('已取消快捷登录')
+      throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('已取消快捷登录')
     }
     await approveDesktopAccount(account, proof, signal)
     if (signal.aborted) {
-      throw new Error('已取消快捷登录')
+      throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('已取消快捷登录')
     }
     await extension('collector-desktop-complete')
     clearTimeout(expiry)

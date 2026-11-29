@@ -542,9 +542,17 @@ button {
   background: var(--wash);
 }
 
-.shell .brand { margin-bottom: 26px; }
-.shell .host, .back { display: inline-flex; align-items: center; justify-content: center; }
-.shell .host, .back {
+.shell .brand {
+  margin-bottom: 26px;
+}
+.shell .host,
+.back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.shell .host,
+.back {
   flex: none;
   gap: 3px;
   min-height: 36px;
@@ -557,18 +565,57 @@ button {
   font: 600 13px/1 system-ui;
   cursor: pointer;
 }
-.detail-title { display: flex; align-items: center; gap: 10px; }
-.detail-title .back { width: 40px; height: 40px; padding: 0; border-radius: 50%; }
-.detail-title h1 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.shell .host:hover, .back:hover { background: var(--wash); }
-.shell .host:focus-visible, .back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.detail-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.detail-title .back {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+.detail-title h1 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shell .host:hover,
+.back:hover {
+  background: var(--wash);
+}
+.shell .host:focus-visible,
+.back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
-.day-plans { margin-top: 24px; }
-.day-plan { border-bottom: 1px solid var(--line); padding: 8px 0; }
-.day-plan summary { display: flex; gap: 8px; align-items: center; min-height: 40px; list-style: none; }
-.day-plan summary::-webkit-details-marker { display: none; }
-.day-plan summary span { margin-left: auto; color: var(--muted); font-size: 12px; }
-.day-plan[open] summary svg { transform: rotate(180deg); }
+.day-plans {
+  margin-top: 24px;
+}
+.day-plan {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.day-plan summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  list-style: none;
+}
+.day-plan summary::-webkit-details-marker {
+  display: none;
+}
+.day-plan summary span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.day-plan[open] summary svg {
+  transform: rotate(180deg);
+}
 .day-step {
   display: flex;
   align-items: center;
@@ -578,9 +625,21 @@ button {
   border-bottom: 1px solid var(--line);
   cursor: pointer;
 }
-.day-step > input { flex: none; margin: 0; }
-.day-step-copy { display: grid; flex: 1; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
-.day-step time { color: var(--muted); font-size: 12px; }
+.day-step > input {
+  flex: none;
+  margin: 0;
+}
+.day-step-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.day-step time {
+  color: var(--muted);
+  font-size: 12px;
+}
 .milestone-tag {
   flex: none;
   padding: 3px 9px;
@@ -590,16 +649,39 @@ button {
   font-size: 12px;
   font-weight: 600;
 }
-.milestone-tag > span { font-size: 9px; }
-.day-step:active { background: #f7f6f9; }
-.day-plan > .plain { margin-top: 8px; }
+.milestone-tag > span {
+  font-size: 9px;
+}
+.day-step:active {
+  background: #f7f6f9;
+}
+.day-plan > .plain {
+  margin-top: 8px;
+}
 @media (max-width: 730px) {
-  .day-step { min-height: 62px; padding: 10px 6px; }
+  .day-step {
+    min-height: 62px;
+    padding: 10px 6px;
+  }
 }
 @media (max-width: 360px) {
-  .shell nav button svg { display: none; }
+  .shell nav button svg {
+    display: none;
+  }
 }
-@media (max-width: 730px) { .shell .brand { margin: 0; } }
+@media (max-width: 730px) {
+  .shell .brand {
+    margin: 0;
+  }
+}
 
-[data-window-bar="shown"] .shell .brand { display: none; }
-[data-window-bar="hidden"] .shell .host { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
+[data-window-bar='shown'] .shell .brand {
+  display: none;
+}
+[data-window-bar='hidden'] .shell .host {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}

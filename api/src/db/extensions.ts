@@ -18,7 +18,7 @@ export async function extendDatabase(runner: QueryRunner, schemas: readonly Data
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
   }
   const applied: { id: string, fingerprint: string }[] = names.has('schema_extensions') || !checkOnly
-    ? await runner.query('SELECT id,fingerprint FROM schema_extensions')
+    ? await runner.manager.createQueryBuilder().select(['id', 'fingerprint']).from('schema_extensions', 'extension').getRawMany()
     : []
   let count = 0
   for (const extension of extensions) {
@@ -34,9 +34,21 @@ export async function extendDatabase(runner: QueryRunner, schemas: readonly Data
       }
     } else if (!checkOnly) {
       for (const sql of extension.tables) {
-        await runner.query(sql.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS '))
+        // Older extension definitions omit the collation. Keep their stored fingerprint stable.
+        const create = sql.replace(/DEFAULT CHARSET=utf8mb4$/, 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci')
+        await runner.query(create.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS '))
       }
-      await runner.query('INSERT INTO schema_extensions(id,fingerprint) VALUES(?,?)', [extension.id, fingerprint])
+      await runner.startTransaction()
+      try {
+        for (const statement of extension.statements ?? []) {
+          await runner.query(statement.sql, statement.parameters)
+        }
+        await runner.manager.createQueryBuilder().insert().into('schema_extensions').values({ id: extension.id, fingerprint }).execute()
+        await runner.commitTransaction()
+      } catch (error) {
+        await runner.rollbackTransaction()
+        throw error
+      }
       count++
     }
   }

@@ -3,6 +3,10 @@ import {
 } from '@t-box/errors'
 
 const internalErrors = defineInternalErrors('APP', {
+  INTERNAL_UNSAVED_APPLICATION_CHANGES: '请先保存当前应用的修改',
+  INTERNAL_WEB_UPDATE_UNAVAILABLE: '新版尚未就绪，请重试。',
+  INTERNAL_PAYMENT_HANDOFF_FAILED: '支付链接暂不可用',
+  INTERNAL_LOGIN_HANDOFF_FAILED: '暂时无法完成登录',
   INTERNAL_INVALID_NATIVE_BUNDLES: '内置应用资源清单无效，请重新打包宿主应用',
   INTERNAL_INVALID_LOCAL_APPLICATIONS: '本地工具目录无效，请联网刷新后重试',
   INTERNAL_DEVELOPMENT_APP_UNAVAILABLE: '应用开发服务未启动，请运行 pnpm dev 或启动对应应用的 dev 服务',

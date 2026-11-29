@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { Note } from '@t-box/moments-contracts'
 
+import { displayDate } from './date'
+
 defineProps<{ note: Note }>()
 </script>
 
@@ -12,7 +14,7 @@ defineProps<{ note: Note }>()
       class="passage"
       :class="{ later: i }"
     >
-      <small>{{ i ? '后来 · ' : '' }}{{ p.date }}</small>
+      <small>{{ i ? '后来 · ' : '' }}<time :datetime="p.date" :title="p.date">{{ p.date.slice(0, 4) }}年{{ displayDate(p.date) }}</time></small>
       <p v-if="p.text">{{ p.text }}</p>
       <div v-if="p.photos.length" class="pictures">
         <img
@@ -33,18 +35,20 @@ defineProps<{ note: Note }>()
   overflow-wrap: anywhere;
 }
 .passage small {
-  color: #566996;
-  font: 600 12px system-ui;
+  color: #596d78;
+  font: 400 12px system-ui;
 }
 .passage p {
   white-space: pre-wrap;
-  line-height: 1.7;
+  font-size: 15px;
+  line-height: 1.85;
   margin: 6px 0;
-  color: #202b3c;
+  color: #283c49;
 }
 .later {
-  margin-left: 10px;
-  border-left: 2px solid #b8c5f1;
+  margin: 8px 0 22px;
+  padding-block: 0;
+  border-left: 2px solid #acbec6;
   padding-left: 18px;
 }
 .pictures {

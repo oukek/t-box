@@ -113,6 +113,7 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
         class="feature-row"
       >
         <CategoryIcon
+          :type="row.type"
           :ledger-id="ledgerId"
           :icon="row.icon"
           :icon-id="row.iconId"

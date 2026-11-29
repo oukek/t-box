@@ -15,7 +15,8 @@ async function reconnect() {
     const response = await fetch(`${server}/api/v1/health`, { signal: AbortSignal.timeout(4000), cache: 'no-store' })
     const body = response.ok ? await response.json() : null
     if (body?.data?.dependencies?.mysql !== 'up') {
-      throw new Error('Not ready')
+      failed.value = true
+      return
     }
     location.replace(server)
   } catch {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
 import type { Creation, CreativeInput, CreativeRules, CreativeTemplate, ProjectSummary } from '@t-box/shop-tools-contracts'
+import { ShopError } from '@t-box/shop-tools-contracts'
 
 import { parseCreativeInput, parseTemplates } from '@t-box/shop-tools-core'
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
@@ -176,7 +177,7 @@ async function upload(event: Event) {
   error.value = ''
   try {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      throw new Error('请选择 JPG、PNG 或 WebP 图片')
+      throw ShopError.invalid('请选择 JPG、PNG 或 WebP 图片')
     }
     const saved = await props.client.files.upload(file)
     if (!live) {

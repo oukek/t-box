@@ -6,6 +6,7 @@ import { featureApi } from '../features/api'
 const props = withDefaults(
   defineProps<{
     ledgerId: string
+    type: 'income' | 'expense'
     icon?: string
     iconId?: string | null
     size?: number
@@ -48,12 +49,19 @@ watch(
     @error="source = ''"
   ><AppIcon
     v-else
+    :class="'glyph-' + type"
     :name="icon"
     :size="size"
   />
 </template>
 
 <style scoped>
+.glyph-income {
+  color: var(--accent, #137b72);
+}
+.glyph-expense {
+  color: var(--expense, #a9573d);
+}
 .category-image {
   object-fit: contain;
   flex: none;

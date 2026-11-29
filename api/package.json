@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "private": true,
   "files": [
-    "dist",
-    "assets"
+    "assets",
+    "dist"
   ],
   "scripts": {
     "dev": "node ../scripts/dev-api.mjs",
@@ -27,6 +27,7 @@
     "test:admin": "tsx test/admin.integration.ts",
     "test:categories": "tsx test/categories.integration.ts",
     "user:init": "tsx src/identity/bootstrap.ts",
+    "test:notes": "tsx test/notes.integration.ts",
     "test:ledgers": "tsx test/ledgers.integration.ts",
     "test:chat": "tsx test/chat.integration.ts",
     "test:consent": "tsx test/consent.integration.ts",
@@ -63,6 +64,9 @@
     "@t-box/errors": "workspace:*",
     "@t-box/images-server": "workspace:*",
     "@t-box/ledger-server": "workspace:*",
+    "@t-box/moments-server": "workspace:*",
+    "@t-box/notes-contracts": "workspace:*",
+    "@t-box/notes-server": "workspace:*",
     "@t-box/server-foundation": "workspace:*",
     "@t-box/shared": "workspace:*",
     "@t-box/shop-tools-contracts": "workspace:*",
@@ -70,7 +74,6 @@
     "@t-box/shop-tools-server": "workspace:*",
     "@t-box/time-server": "workspace:*",
     "@t-box/todo-contracts": "workspace:*",
-    "@t-box/moments-server": "workspace:*",
     "@t-box/todo-server": "workspace:*",
     "ali-oss": "6.23.0",
     "dotenv": "^17.2.3",

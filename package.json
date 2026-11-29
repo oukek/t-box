@@ -53,7 +53,7 @@
     "test:desktop": "pnpm build:contracts && pnpm --filter @t-box/api test:desktop",
     "test:desktop-appearance": "pnpm build:contracts && pnpm --filter @t-box/api test:desktop-appearance",
     "build:contracts": "pnpm -r --filter \"./packages/**\" --filter \"./apps/*/contracts\" --filter \"./apps/*/core\" --filter \"./apps/*/server\" --filter @t-box/shared --if-present build",
-    "dev:apps": "pnpm --parallel --filter @t-box/calculator-web --filter @t-box/calendar-web --filter @t-box/time-web --filter @t-box/ledger-web --filter @t-box/converter-web --filter @t-box/baby-diary-web --filter @t-box/shop-tools-web --filter @t-box/todo-web --filter @t-box/moments-web dev",
+    "dev:apps": "pnpm --parallel --filter @t-box/calculator-web --filter @t-box/calendar-web --filter @t-box/time-web --filter @t-box/ledger-web --filter @t-box/converter-web --filter @t-box/baby-diary-web --filter @t-box/shop-tools-web --filter @t-box/todo-web --filter @t-box/moments-web --filter @t-box/notes-web dev",
     "test:app-platform": "pnpm build:contracts && pnpm --filter @t-box/api exec tsx test/app-platform.integration.ts",
     "dev:packages": "pnpm -r --parallel --filter \"./packages/**\" --filter \"./apps/*/contracts\" --filter \"./apps/*/core\" --filter \"./apps/*/server\" --filter @t-box/shared --if-present dev",
     "serve:apps": "node scripts/serve-application-artifacts.mjs",

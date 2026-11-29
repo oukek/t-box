@@ -60,12 +60,12 @@ export async function poster(title: string, notes: Note[]) {
     }
     flush()
   }
-  line('片刻', 20, '#516cca')
-  line(title, 32, '#1d2534')
+  line('片刻', 20, '#496879')
+  line(title, 28, '#283c49')
   for (const note of notes) {
     for (const [i, p] of [note.first, ...note.later].entries()) {
       y += 20
-      line((i ? '后来 · ' : '') + p.date, 20, '#516cca')
+      line((i ? '后来 · ' : '') + p.date, 20, '#496879')
       if (p.text) {
         line(p.text, 24, '#262b36')
       }

@@ -7,6 +7,7 @@ import {
   restoreLocalIdentity,
   setSession,
 } from '../../core/session'
+import { ErrorCode } from '../../error-codes.js'
 import { suppressAutomaticWechatLogin } from './wechatLogin'
 
 let restoring: { token: string, promise: Promise<void> } | undefined
@@ -85,7 +86,7 @@ export async function updateNickname(nickname: string) {
 }
 export async function updateAvatar(file: File | null) {
   if (file && (!file.size || file.size > 2 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
-    throw new Error('请选择不超过 2 MB 的 JPG、PNG 或 WebP 图片')
+    throw ErrorCode.INTERNAL_INVALID_IMAGE_FILE('请选择不超过 2 MB 的 JPG、PNG 或 WebP 图片')
   }
   const { data } = await request<{ data: AppUser }>('/auth/avatar', file ? { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' }, timeoutMs: 60_000 } : { method: 'DELETE' })
   restoreIdentity(data)

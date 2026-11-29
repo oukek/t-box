@@ -383,5 +383,7 @@
   .account-settings-page > .settings-session-actions {
     grid-column: 1 / -1;
   }
-  .account-settings-page > .settings-group { margin-top: 0; }
+  .account-settings-page > .settings-group {
+    margin-top: 0;
+  }
 }

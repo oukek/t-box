@@ -4,11 +4,12 @@ import { calculatorRelease } from '@t-box/calculator-server'
 import { calendarRelease } from '@t-box/calendar-server'
 import { converterRelease } from '@t-box/converter-server'
 import { ledgerRelease } from '@t-box/ledger-server'
-import { systemApplicationManifests } from '@t-box/shared'
 import { applicationRelease as momentsRelease } from '@t-box/moments-server'
-import { applicationRelease as todoRelease } from '@t-box/todo-server'
+import { applicationRelease as notesRelease } from '@t-box/notes-server'
+import { systemApplicationManifests } from '@t-box/shared'
 import { applicationRelease as shopToolsRelease } from '@t-box/shop-tools-server'
 import { timeRelease } from '@t-box/time-server'
+import { applicationRelease as todoRelease } from '@t-box/todo-server'
 import { resolveWebDeployment } from './deployment.js'
 
 export const deploymentIssues: Record<string, string> = {}
@@ -23,6 +24,7 @@ const webRelease = (release: AppRelease) => {
 /** App-level policy is independent of immutable historical release definitions. */
 export const builtinKinds: Readonly<Record<string, AppRelease['kind']>> = {
   'moments': 'user',
+  'notes': 'user',
   'todo': 'user',
   'shop-tools': 'user',
   'ledger': 'user',
@@ -34,7 +36,7 @@ export const builtinKinds: Readonly<Record<string, AppRelease['kind']>> = {
   'profile': 'system',
   'market': 'system',
 }
-const webReleases: Record<string, AppRelease> = { 'moments': momentsRelease, 'todo': todoRelease, 'shop-tools': shopToolsRelease, 'baby-diary': babyDiaryRelease, 'converter': converterRelease, 'calculator': calculatorRelease, 'ledger': ledgerRelease, 'calendar': calendarRelease, 'time': timeRelease }
+const webReleases: Record<string, AppRelease> = { 'moments': momentsRelease, 'notes': notesRelease, 'todo': todoRelease, 'shop-tools': shopToolsRelease, 'baby-diary': babyDiaryRelease, 'converter': converterRelease, 'calculator': calculatorRelease, 'ledger': ledgerRelease, 'calendar': calendarRelease, 'time': timeRelease }
 /** Build-time composition of trusted deployments. Legacy apps remain shell modules until migrated. */
 export const deployedApplications: readonly AppRelease[] =
   systemApplicationManifests.map((manifest) =>

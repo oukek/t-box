@@ -8,6 +8,6 @@ export const marketManifest: ApplicationManifest = {
   icon: 'apps',
   iconAsset: applicationIcon,
   color: 'blue',
-  version: '1.1.3',
+  version: '1.1.4',
   skillIds: [],
 }

@@ -196,3 +196,14 @@ test('mixed releases import existing app artifacts before API and new apps after
   assert.deepEqual(deps('build-api'), ['build-todo'])
   assert.deepEqual(deps('build-moments'), ['build-api'])
 })
+
+test('admin deployment waits for the API and gates publication without an app candidate', async () => {
+  const { releaseGraph } = await import('./local-release-graph.mjs')
+  const { planKey } = await import('./local-release-plan.mjs')
+  const plan = { branch: 'main', deployApi: true, applications: {} }
+  const steps = ['api', 'admin'].map((kind) => ({ key: kind, kind }))
+  const graph = releaseGraph({ plan: { ...plan, deployAdmin: true }, steps, targets: [] })
+  assert.notEqual(planKey(plan), planKey({ ...plan, deployAdmin: true }))
+  assert.deepEqual(graph.find((node) => node.id === 'build-admin').deps, ['build-api'])
+  assert.deepEqual(graph.find((node) => node.id === 'approve').deps, ['build-admin'])
+})

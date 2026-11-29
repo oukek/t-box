@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
-
 import type { CreativeTemplate, ProjectInvite, ProjectMember, ProjectRole, ProjectSummary } from '@t-box/shop-tools-contracts'
-import { projectSites } from '@t-box/shop-tools-contracts'
+
+import { projectSites, ShopError } from '@t-box/shop-tools-contracts'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
@@ -106,7 +106,7 @@ async function list() {
 }
 async function select(id: string) {
   if (workspace.value && !await workspace.value.flushProject()) {
-    throw new Error('当前修改尚未保存')
+    throw ShopError.invalid('当前修改尚未保存')
   }
   current.value = projects.value.find((p) => p.id === id)
   projectTab.value = 'products'
@@ -156,7 +156,7 @@ async function submit() {
 async function saveTemplates(value: CreativeTemplate[]) {
   await run(async () => {
     if (!templatesLoaded.value) {
-      throw new Error('模板尚未读取，请重新打开小助手后再保存。')
+      throw ShopError.invalid('模板尚未读取，请重新打开小助手后再保存。')
     }
     await props.client.api.invoke('catalog', { action: 'save-templates', templates: value })
     templates.value = value

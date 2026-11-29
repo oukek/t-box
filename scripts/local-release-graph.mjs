@@ -11,10 +11,10 @@ export function releaseGraph({ plan, steps, targets }) {
     if (step.kind === 'api' && beforeApi.length) {
       deps = beforeApi
     }
-    if (step.kind === 'ui' && plan.uiAfterApi) {
+    if ((step.kind === 'ui' && plan.uiAfterApi) || (step.kind === 'admin' && plan.deployApi)) {
       deps = ['build-api']
     }
-    nodes.push({ id: 'build-' + step.key, label: step.label, lane: step.kind === 'api' ? '部署' : '构建', deps, step, pool: step.kind === 'app' ? 'app' : undefined })
+    nodes.push({ id: 'build-' + step.key, label: step.label, lane: ['api', 'admin'].includes(step.kind) ? '部署' : '构建', deps, step, pool: step.kind === 'app' ? 'app' : undefined })
   }
   const ends = nodes.filter((n) => n.step && !nodes.some((next) => next.deps.includes(n.id)))
   nodes.push({ id: 'approve', label: '核验候选 · 确认上线', lane: '确认', deps: ends.map((n) => n.id) })

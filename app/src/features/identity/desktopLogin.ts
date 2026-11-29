@@ -1,5 +1,6 @@
 import type { AppUser, UserSession } from '@t-box/shared'
 import { request } from '../../core/network'
+import { ErrorCode } from '../../error-codes.js'
 
 const BRIDGE = 'http://127.0.0.1:17436/v1'
 export interface DesktopAccount { user: Pick<AppUser, 'id' | 'nickname' | 'avatarUrl'>, challenge: string }
@@ -19,13 +20,13 @@ async function local<T>(path: string, body?: unknown, signal?: AbortSignal): Pro
     }
     response = await fetch(`${BRIDGE}/${path}`, options)
   } catch {
-    throw new Error('未连接到 Mac 版。请打开并登录新版 Mac 应用，并允许浏览器访问本机应用后重试。')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('未连接到 Mac 版。请打开并登录新版 Mac 应用，并允许浏览器访问本机应用后重试。')
   }
   const result = await response.json().catch(() => {
-    throw new Error('本机登录服务响应异常，请更新并重启 Mac 版后重试')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('本机登录服务响应异常，请更新并重启 Mac 版后重试')
   })
   if (!response.ok) {
-    throw new Error(result.error || 'Mac 版快捷登录暂不可用')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED(result.error || 'Mac 版快捷登录暂不可用')
   }
   return result as T
 }
@@ -39,7 +40,7 @@ export async function desktopPermission(): Promise<PermissionState | 'unknown'> 
 export async function detectDesktopAccount(): Promise<DesktopAccount> {
   const result = await local<DesktopAccount>('account')
   if (!result?.user?.id || typeof result.user.nickname !== 'string' || typeof result.challenge !== 'string' || !/^[a-f0-9-]{36}$/.test(result.challenge)) {
-    throw new Error('Mac 版登录服务版本不兼容，请更新后重试')
+    throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED('Mac 版登录服务版本不兼容，请更新后重试')
   }
   return result
 }

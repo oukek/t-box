@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CategoryPreset } from '@t-box/ledger-contracts'
+import { ledgerCategoryIcons as icons } from '@t-box/ledger-contracts'
 import { computed, onMounted, reactive, ref } from 'vue'
 import AdminButton from '../components/AdminButton.vue'
 import AdminCheckbox from '../components/AdminCheckbox.vue'
@@ -27,20 +28,6 @@ const types = [
   { value: 'expense', label: '支出' },
   { value: 'income', label: '收入' },
 ]
-const icons = [
-  ['food', '餐饮'],
-  ['transport', '交通'],
-  ['shopping', '购物'],
-  ['housing', '居家'],
-  ['entertainment', '娱乐'],
-  ['health', '医疗'],
-  ['salary', '工资'],
-  ['bonus', '礼金'],
-  ['wallet', '钱包'],
-  ['clock', '时间'],
-  ['file', '文件'],
-  ['other', '其他'],
-].map(([value, label]) => ({ value: value!, label: label! }))
 const visible = computed(() =>
   rows.value.filter((r) => r.type === filter.value),
 )
