@@ -8,6 +8,7 @@ export interface Attribute {
   value: string
 }
 export interface Variant {
+  name?: string
   id: string
   sku: string
   attributes: Attribute[]

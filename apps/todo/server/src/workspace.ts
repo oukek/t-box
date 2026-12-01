@@ -3,6 +3,7 @@ import type { ApplicationBackend } from '@t-box/app-server-sdk'
 import type { DataSource } from 'typeorm'
 import { fingerprint } from '@t-box/server-foundation/persistence/operations'
 import {
+  calendarTodos,
   localDay,
   occurs,
   shift,
@@ -60,6 +61,17 @@ export class TodoService {
       const response = { appId: r.appId, generation, action: r.action }
       await db.insert(Receipt, { subject, key, hash, response })
       return { status: 'completed' as const, receipt: response }
+    })
+  }
+
+  async agenda(subject: string, from: string, to: string) {
+    return this.source.transaction(async (db) => {
+      const owner = await db.findOneBy(Owner, { subject, active: true })
+      if (!owner) {
+        return []
+      }
+      const entries = await db.findBy(Entry, { subject })
+      return calendarTodos(entries.map((e) => ({ ...e, until: e.id.includes('~') ? e.id.slice(-10) : undefined })), from, to)
     })
   }
 

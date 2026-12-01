@@ -1,4 +1,5 @@
 import type { Actor } from '@t-box/app-server-sdk'
+import type { CalendarTodo } from '@t-box/calendar-contracts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { CalendarService } from './service.js'
 import { calendarObject } from '@t-box/calendar-contracts'
@@ -10,6 +11,7 @@ export function registerCalendar(
   app: FastifyInstance,
   service: CalendarService,
   authenticate: (token: string) => Promise<Actor>,
+  todos: (userId: string, from: string, to: string) => Promise<CalendarTodo[]>,
 ) {
   const user = async (req: FastifyRequest) =>
     (await authenticate(bearer(req.headers.authorization))).user.id
@@ -42,6 +44,13 @@ export function registerCalendar(
       validDate(calendarObject(req.query, ['date']).date),
     )
     return { data: await service.holidays.dateInfo(date) }
+  })
+  app.get('/api/v1/calendar/todos', async (req) => {
+    const userId = await user(req)
+    const query = calendarObject(req.query, ['from', 'to'])
+    const from = temporalDomain(() => validDate(query.from))
+    const to = temporalDomain(() => validDate(query.to))
+    return { data: await todos(userId, from, to) }
   })
   app.get('/api/v1/calendar/events', async (req) => ({
     data: await service.events(

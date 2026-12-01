@@ -3,6 +3,7 @@ import type {
   CalendarEventInput,
   CalendarException,
   CalendarOccurrence,
+  CalendarTodo,
   HolidayYearSnapshot,
 } from '@t-box/calendar-contracts'
 import { applicationMutation, request } from './sdk'
@@ -12,6 +13,8 @@ export const calendarApi = {
     request<{ data: HolidayYearSnapshot }>(`/calendar/holiday-years/${year}`, {
       signal,
     }),
+  todos: (from: string, to: string) =>
+    request<{ data: CalendarTodo[] }>(`/calendar/todos?${new URLSearchParams({ from, to })}`),
   events: (search = '') =>
     request<{ data: CalendarEvent[] }>(
       `/calendar/events?search=${encodeURIComponent(search)}`,

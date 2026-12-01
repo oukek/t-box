@@ -17,6 +17,7 @@ defineEmits<{ toggle: [] }>()
     <span class="day-step-copy">
       <span :class="{ finished: step.done }">{{ step.title }}</span>
       <small v-if="step.stage || step.date">
+        <template v-if="step.repeat">每 {{ step.repeat.interval }} {{ { day: "天", week: "周", month: "个月" }[step.repeat.unit] }} · </template>
         {{ step.stage }}<span v-if="step.stage && step.date"> · </span><time v-if="step.date" :datetime="step.date">{{ step.date }}</time>
       </small>
     </span>

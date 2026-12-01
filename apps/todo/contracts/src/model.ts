@@ -13,6 +13,8 @@ export const TodoError = defineApiErrors({
 })
 export type Kind = 'task' | 'list' | 'plan' | 'period'
 export interface Step {
+  repeat?: Pick<Rule, 'unit' | 'interval'>
+  completions?: Record<string, string>
   milestone?: boolean
   stage?: string
   created?: string
@@ -160,6 +162,17 @@ export function validate(v: unknown): Item {
     check(step.milestone === undefined || (typeof step.milestone === 'boolean' && x.kind === 'plan'), '里程碑设置无效')
     check(step.stage === undefined || (typeof step.stage === 'string' && step.stage.length <= 80), '阶段名称过长')
     check(step.created === undefined || stamp(step.created), '创建时间无效')
+    if (step.repeat !== undefined) {
+      const r = step.repeat
+      check(x.kind === 'plan' && r && ['day', 'week', 'month'].includes(r.unit) &&
+        Number.isInteger(r.interval) && r.interval >= 1 && r.interval <= 52 &&
+        !!step.date && !step.done && (!x.end || step.date <= x.end), '循环子项需要开始日期和有效的重复间隔（1–52）')
+    }
+    if (step.completions !== undefined) {
+      check(x.kind === 'plan' && step.completions && typeof step.completions === 'object' &&
+        !Array.isArray(step.completions) && Object.entries(step.completions).every(([day, time]) =>
+        day && validDate(day) && time && stamp(time)), '循环完成记录无效')
+    }
     ids.add(step.id)
   }
   if (x.kind === 'period') {
@@ -217,7 +230,7 @@ export function localDay(date = new Date(), zone?: string) {
     day: '2-digit',
   }).format(date)
 }
-export function occurs(series: Item, day: string) {
+export function occurs(series: Pick<Item, 'rule' | 'date' | 'end' | 'paused'>, day: string) {
   const r = series.rule
   if (
     !r ||
@@ -277,4 +290,74 @@ export function seriesAt(
     history.find((s) => s.item.id === current.id && s.until! >= date)?.item ??
     current
   )
+}
+
+export function stepOccurs(plan: Item, step: Step, day: string) {
+  if (!step.repeat) {
+    return step.date === day
+  }
+  if (plan.date && day < plan.date) {
+    return false
+  }
+  return occurs({
+    date: step.date,
+    end: plan.end,
+    paused: false,
+    rule: { ...step.repeat, weekdays: [new Date(step.date).getUTCDay()], lastDay: false, zone: 'UTC' },
+  }, day)
+}
+export function stepAt(step: Step, day: string): Step {
+  return step.repeat ? { ...step, date: day, done: step.completions?.[day] || '' } : step
+}
+
+/** A read-only agenda contains only fields rendered by the calendar. */
+export function calendarTodos(records: Saved[], from: string, to: string) {
+  check(validDate(from) && from && validDate(to) && to && to >= from &&
+    Date.parse(to) - Date.parse(from) <= 41 * dayMs, '日历查询范围最多 42 天')
+  const result: { id: string, date: string, title: string, time: string, done: boolean }[] = []
+  const history = records.filter((r) => r.until).sort((a, b) => a.until!.localeCompare(b.until!))
+  const items = records.filter((r) => !r.until).map((r) => r.item)
+  const stored = new Set(items.filter((x) => x.kind === 'period').map((x) => x.id))
+  function add(id: string, date: string, title: string, done: string, time = '') {
+    if (date >= from && date <= to) {
+      result.push({ id, date, title, done: !!done, time })
+    }
+  }
+  const days = Array.from({ length: 1 + (Date.parse(to) - Date.parse(from)) / dayMs }, (_, i) => shift(from, i))
+  for (const x of items) {
+    if (x.kind === 'task') {
+      add(x.id, x.date || x.due, x.title, x.done, x.time)
+    }
+    if (x.kind === 'period' && !x.skipped) {
+      add(x.id, x.date, x.title, x.done, x.time)
+    }
+    if (x.kind === 'list') {
+      for (const day of days) {
+        const series = seriesAt(x, history, day)
+        const id = x.id + '_' + day
+        if (!stored.has(id) && occurs(series, day)) {
+          add(id, day, series.title, '', series.time)
+        }
+      }
+    }
+    if (x.kind === 'plan') {
+      for (const step of x.steps) {
+        const title = x.title + ' · ' + step.title
+        const id = x.id + '/' + step.id
+        if (!step.repeat) {
+          if (step.done || (!x.done && !x.paused)) {
+            add(id, step.date, title, step.done)
+          }
+          continue
+        }
+        for (const day of days) {
+          const done = step.completions?.[day] || ''
+          if (done || (!x.done && !x.paused && stepOccurs(x, step, day))) {
+            add(id, day, title, done)
+          }
+        }
+      }
+    }
+  }
+  return result.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title, 'zh'))
 }

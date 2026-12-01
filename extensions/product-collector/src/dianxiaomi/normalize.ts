@@ -91,7 +91,7 @@ export function normalizeProduct(value: unknown): Product {
     const v = object(value)
     const price = pricing(v)
     add(v.imageUrls, 'variant', 'variant.imageUrls')
-    return { id: id(v.skuId) || id(v.productId) || id(v.id), sku: text(v.sku), attributes: attrs(parse(v.attribute, '规格选项')), price: price.amount, currency: price.currency, stock: count(v.quantity), images: urls(v.imageUrls) }
+    return { name: text(v.name), id: id(v.skuId) || id(v.productId) || id(v.id), sku: text(v.sku), attributes: attrs(parse(v.attribute, '规格选项')), price: price.amount, currency: price.currency, stock: count(v.quantity), images: urls(v.imageUrls) }
   })
   const attributes = properties(row.itemSpecifics)
   const packaging = attrs(parse(row.packageInfo, '包装'))

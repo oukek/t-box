@@ -2,10 +2,28 @@
 import type { Product, Variant } from '../../core/types'
 import Modal from '@t-box/ui-kit/Modal.vue'
 import { computed, ref, watch } from 'vue'
+import { serializeProduct } from '../../core/product-json'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ product: Product | null }>()
 defineEmits<{ close: [], export: [product: Product] }>()
+const copyStatus = ref('')
+const copying = ref(false)
+async function copyJson() {
+  if (!props.product || copying.value) {
+    return
+  }
+  copying.value = true
+  copyStatus.value = ''
+  try {
+    await navigator.clipboard.writeText(serializeProduct(props.product))
+    copyStatus.value = '已复制 JSON（不含视频）'
+  } catch {
+    copyStatus.value = '复制失败，请允许剪贴板写入后重试'
+  } finally {
+    copying.value = false
+  }
+}
 const imageUrl = ref('')
 const chosen = ref<Variant | null>(null)
 const expanded = ref(false)
@@ -45,6 +63,7 @@ function jump(target: HTMLElement | null) {
   scroller.value.scrollTop += target.getBoundingClientRect().top - scroller.value.getBoundingClientRect().top - 52
 }
 watch(() => props.product, () => {
+  copyStatus.value = ''
   chosen.value = null
   expanded.value = false
   variantSearch.value = ''
@@ -423,9 +442,14 @@ watch(() => props.product, () => {
       </details>
     </div>
     <template #footer>
-      <span class="footer-note">
-        原始资料预览 · 尚未上传到方舟
-      </span><button @click="$emit('close')">
+      <span class="footer-note" role="status">
+        {{ copyStatus || '原始资料预览 · 尚未上传到方舟' }}
+      </span><button
+        :disabled="!product || copying"
+        @click="copyJson"
+      >
+        {{ copying ? '正在复制…' : '复制 JSON' }}
+      </button><button @click="$emit('close')">
         关闭
       </button><button
         class="primary"

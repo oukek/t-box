@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createCalendarModule } from '@t-box/calendar-server/module'
 import { createTimeModule } from '@t-box/time-server/module'
+import { newItem } from '@t-box/todo-contracts'
 import { createApp } from '../src/app.js'
 import { createDataSource } from '../src/db/data-source.js'
 import { PlatformService } from '../src/platform/service.js'
@@ -54,6 +55,16 @@ try {
   }
   const [a, b] = users
   assert.ok(a && b)
+  const todoPath = '/api/v1/calendar/todos?from=2026-12-01&to=2026-12-07'
+  await call('GET', todoPath, '', undefined, 401)
+  const release = (await p.applications.catalog(a.user.id)).find((entry) => entry.release.appId === 'todo')!.release
+  await p.applications.change(a.user.id, 'todo', 'install', release.releaseId, randomUUID(), release.permissions)
+  const { installation } = await p.applications.assertActive(a.user.id, 'todo')
+  const task = { ...newItem('task', '2026-12-02'), title: '买牛奶', note: '私有备注' }
+  await p.applications.invoke(a.user.id, 'todo', release.releaseId, installation.generation, 'save', { item: task, revision: 0 }, randomUUID())
+  assert.deepEqual(await call('GET', todoPath, a.token), [{ id: task.id, date: task.date, time: '', title: task.title, done: false }])
+  assert.deepEqual(await call('GET', todoPath, b.token), [])
+  await call('POST', todoPath, a.token, {}, 404)
   const key = randomUUID()
   const input = {
     title: '每周复盘',

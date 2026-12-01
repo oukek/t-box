@@ -1,6 +1,13 @@
 import type { ApplicationClientInteraction, ApplicationManifest } from '@t-box/app-contracts'
 import { applicationIcon } from './icon.js'
 
+export interface CalendarTodo {
+  id: string
+  date: string
+  title: string
+  time: string
+  done: boolean
+}
 export type CalendarKind = 'event' | 'anniversary' | 'birthday' | 'task'
 export type CalendarFrequency =
   'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
@@ -69,7 +76,7 @@ export const calendarManifest = {
   iconAsset: applicationIcon,
   iconVariant: 'calendar',
   color: 'orange',
-  version: '1.2.3',
+  version: '1.3.0',
   skillIds: ['calendar_planning'],
 } as const satisfies ApplicationManifest
 export const calendarClientInteractions = [

@@ -10,6 +10,8 @@ import {
   period,
   seriesAt,
   shift,
+  stepAt,
+  stepOccurs,
 } from '@t-box/todo-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
@@ -30,7 +32,12 @@ const picked = ref('')
 const detail = ref('')
 const returnTab = ref(0)
 const dateView = ref('')
+const clock = ref(new Date())
 const today = ref(localDay())
+const week = computed(() =>
+  Array.from({ length: 7 }, (_, i) => shift(today.value, i)),
+)
+const currentDay = computed(() => picked.value || today.value)
 const editing = ref<Item | null>(null)
 const baseRevision = ref(0)
 const confirmPlan = ref(false)
@@ -85,6 +92,9 @@ async function submit(x: Item) {
     if (x.kind === 'list' || x.kind === 'plan') {
       openCollection(x)
     } else if (x.kind === 'task') {
+      if (tab.value === 0 && filter.value === '今天' && x.date === currentDay.value && !x.done) {
+        return
+      }
       go(0)
       filter.value = x.done ? '已完成' : !x.date ? '未安排' : x.date > today.value ? '稍后' : '今天'
     }
@@ -174,7 +184,11 @@ function ruleText(x?: Item) {
         : '')
   )
 }
-function progress(x: Item) {
+function progress(x: Item, day = currentDay.value) {
+  if (x.steps.some((s) => s.repeat)) {
+    const steps = x.steps.filter((s) => !s.repeat || stepOccurs(x, s, day))
+    return steps.filter((s) => stepAt(s, day).done).length + ' / ' + steps.length + ' 项（含本期）'
+  }
   return x.steps.length
     ? x.steps.filter((s) => s.done).length + ' / ' + x.steps.length + ' 项'
     : x.done
@@ -190,6 +204,17 @@ const lines = computed(() => {
     }
     if (x.kind === 'plan') {
       for (const s of x.steps) {
+        if (s.repeat) {
+          const dates = new Set([picked.value || today.value, ...week.value, ...Object.keys(s.completions || {})])
+          for (const day of dates) {
+            const done = s.completions?.[day] || ''
+            if (!done && (x.paused || x.done || !stepOccurs(x, s, day))) {
+              continue
+            }
+            out.push({ key: x.id + s.id + day, item: x, stepId: s.id, title: s.title, date: day, done, urgent: !!s.urgent || x.urgent, meta: x.title + ' · 循环子项' })
+          }
+          continue
+        }
         if (s.done || (!x.done && !x.paused)) {
           out.push({
             key: x.id + s.id,
@@ -204,7 +229,7 @@ const lines = computed(() => {
         }
       }
     }
-    if (x.kind === 'period' && (x.done || x.date !== x.scheduled)) {
+    if (x.kind === 'period' && (x.done || x.date !== x.scheduled || x.date === currentDay.value)) {
       periods.set(x.id, x)
     }
   }
@@ -248,7 +273,6 @@ const lines = computed(() => {
       a.title.localeCompare(b.title, 'zh'),
   )
 })
-const currentDay = computed(() => picked.value || today.value)
 const dayPlans = computed(() => filter.value === '今天'
   ? plans.value.filter((p) => !p.done && !p.paused && p.date && p.date <= currentDay.value && (!p.end || currentDay.value <= p.end))
   : [])
@@ -273,7 +297,7 @@ const visible = computed(() =>
       return l.date === currentDay.value
     }
     if (picked.value) {
-      return l.date === picked.value
+      return l.date === picked.value || (l.item.kind === 'task' && !l.date && l.item.due === picked.value)
     }
     return (
       (l.date && l.date <= currentDay.value) ||
@@ -295,9 +319,18 @@ async function change(x: Item, fn: (x: Item) => void) {
   }
   return saved
 }
-function toggleStep(x: Item, id: string) {
+function toggleStep(x: Item, id: string, day = currentDay.value) {
   return change(x, (v) => {
     const s = v.steps.find((s) => s.id === id)!
+    if (s.repeat) {
+      s.completions ||= {}
+      if (s.completions[day]) {
+        delete s.completions[day]
+      } else if (!x.paused && !x.done && stepOccurs(x, s, day)) {
+        s.completions[day] = instant()
+      }
+      return
+    }
     s.done = s.done ? '' : instant()
     if (v.kind === 'period') {
       v.done = v.steps.every((s) => s.done) ? instant() : ''
@@ -306,6 +339,55 @@ function toggleStep(x: Item, id: string) {
     }
   })
 }
+function planInstanceSteps(plan: Item, day: string) {
+  if (plan.done || plan.paused || (plan.date && day < plan.date) || (plan.end && day > plan.end)) {
+    return []
+  }
+  return plan.steps.filter((step) => stepOccurs(plan, step, day))
+}
+function planInstanceStatus(plan: Item, day: string) {
+  const steps = planInstanceSteps(plan, day)
+  if (!steps.length) {
+    return ''
+  }
+  return steps.every((step) => stepAt(step, day).done) ? '本次已完成' : '完成本次'
+}
+function finishPlanInstance(plan: Item, day: string) {
+  return change(plan, (draft) => {
+    const time = instant()
+    for (const step of planInstanceSteps(draft, day)) {
+      if (stepAt(step, day).done) {
+        continue
+      }
+      if (step.repeat) {
+        step.completions ||= {}
+        step.completions[day] = time
+      } else {
+        step.done = time
+      }
+    }
+  })
+}
+const collectionPeriods = computed(() => {
+  const result = new Map<string, Item[]>()
+  if (tab.value !== 1 || selected.value) {
+    return result
+  }
+  for (const entry of lines.value) {
+    const x = entry.item
+    if (x.kind !== 'period') {
+      continue
+    }
+    const parent = byId.value.get(x.series)?.item
+    if (!parent?.rule || parent.paused || x.date !== localDay(new Date(clock.value), parent.rule.zone)) {
+      continue
+    }
+    const group = result.get(x.series) || []
+    group.push(x)
+    result.set(x.series, group)
+  }
+  return result
+})
 function toggle(x: Item) {
   return change(x, (v) => {
     v.done = v.done ? '' : instant()
@@ -320,7 +402,7 @@ function showLine(l: Line) {
   if (l.item.kind === 'task') {
     edit(l.item)
   } else {
-    open(l.item, l.item.scheduled)
+    open(l.item, l.item.scheduled || l.date)
   }
 }
 async function carryStep(p: Item, id: string) {
@@ -369,9 +451,6 @@ async function closePlan() {
     }
   }
 }
-const week = computed(() =>
-  Array.from({ length: 7 }, (_, i) => shift(today.value, i)),
-)
 const metrics = computed(() => {
   const open = lines.value.filter(
     (l) => !l.done && !(l.item.kind === 'period' && l.date > today.value),
@@ -391,7 +470,7 @@ const stageProgress = computed(() => {
     }
     const count = map.get(s.stage) ?? { done: 0, total: 0 }
     count.total++
-    if (s.done) {
+    if (stepAt(s, dateView.value).done) {
       count.done++
     }
     map.set(s.stage, count)
@@ -414,7 +493,6 @@ const historyDays = computed(() => {
   }
   return [...dates].sort().reverse()
 })
-const clock = ref(new Date())
 const dismissed = ref<string[]>([])
 const reminders = computed(() =>
   lines.value.filter((l) => {
@@ -530,9 +608,24 @@ onBeforeUnmount(() => {
                                        :class="{ active: filter === f }"
                                        @click="selectFilter(f)"
                                      >
-                                       {{ picked && f === "今天" ? "当日" : f }}
+                                       {{ f === "今天" ? "按日" : f }}
                                      </button>
                                    </div>
+          <div v-if="filter === '今天'" class="tools day-picker">
+            <button
+              v-for="(name, i) in ['今天', '明天', '后天']"
+              :key="name"
+              class="plain"
+              :aria-pressed="currentDay === shift(today, i)"
+              @click="picked = i ? shift(today, i) : ''"
+            >{{ name }}</button>
+            <DateSheetField
+              :model-value="currentDay"
+              label="选择日期"
+              compact
+              @update:model-value="picked = $event === today ? '' : $event"
+            />
+          </div>
           <div class="section-head">
             <h2>{{ filter === "今天" ? "待处理" : filter }}</h2>
             <small>{{ visible.length }} 件</small>
@@ -546,16 +639,10 @@ onBeforeUnmount(() => {
               class="check"
               :class="{ done: l.done }"
               :disabled="busy"
-              :aria-label="l.item.kind === 'period' ? '查看本期清单' : l.done ? '撤销完成' : '完成事项'"
-              @click="
-                l.item.kind === 'period'
-                  ? showLine(l)
-                  : l.stepId
-                    ? toggleStep(l.item, l.stepId)
-                    : toggle(l.item)
-              "
+              :aria-label="l.done ? '撤销完成' : l.item.kind === 'period' ? '完成本次清单' : '完成事项'"
+              @click="l.stepId ? toggleStep(l.item, l.stepId, l.date) : toggle(l.item)"
             >
-              {{ l.done ? "✓" : l.item.kind === "period" ? "↻" : "" }}</button><button class="text" @click="showLine(l)">
+              {{ l.done ? "✓" : "" }}</button><button class="text" @click="showLine(l)">
               <strong>{{ l.title }}</strong><small>{{ l.date && l.date !== today ? l.date + " · " : ""
               }}{{ l.meta }}</small></button><span v-if="l.urgent" class="urgent">紧急</span>
           </div>
@@ -566,40 +653,60 @@ onBeforeUnmount(() => {
               :key="plan.id"
               class="day-plan"
             >
-              <summary><strong>{{ plan.title }}</strong><span>{{ progress(plan) }}</span><AppIcon name="down" :size="15" /></summary>
+              <summary><strong>{{ plan.title }}</strong><span>{{ progress(plan) }}</span><button
+                v-if="planInstanceStatus(plan, currentDay)"
+                class="instance-action"
+                :disabled="busy || planInstanceStatus(plan, currentDay) === '本次已完成'"
+                @click.stop.prevent="finishPlanInstance(plan, currentDay)"
+              >{{ planInstanceStatus(plan, currentDay) }}</button><AppIcon name="down" :size="15" /></summary>
               <PlanStepRow
-                v-for="step in plan.steps"
+                v-for="step in plan.steps.filter(s => s.repeat ? stepOccurs(plan, s, currentDay) : !s.date || s.date === currentDay || (!picked && !s.done && s.date < today))"
                 :key="step.id"
-                :step="step"
+                :step="stepAt(step, currentDay)"
                 :disabled="busy"
                 @toggle="toggleStep(plan, step.id)"
               />
-              <button class="plain" @click="open(plan)">查看计划</button>
+              <button class="plain" @click="open(plan, currentDay)">查看计划</button>
             </details>
           </section>
           <p v-if="!visible.length && !dayPlans.length" class="empty">
-            {{ filter === "今天" ? "今天没有安排" : "这里暂时没有事项" }}
+            {{ filter === "今天" ? "这一天没有安排" : "这里暂时没有事项" }}
           </p></template>
-        <template v-else-if="tab < 3"><button
-                                        v-for="x in tab === 1 ? series : plans"
-                                        :key="x.id"
-                                        class="item-link"
-                                        @click="openCollection(x)"
-                                      >
-                                        <span class="item-icon"><AppIcon :name="icons[tab]" /></span><span class="item-text"><strong>{{ x.title }}</strong><small>{{
-                                          x.paused
-                                            ? "已暂停"
-                                            : x.done
-                                              ? "已完成"
-                                              : x.kind === "list"
-                                                ? ruleText(x)
-                                                : [x.date, x.end].filter(Boolean).join(" — ")
-                                                  || "未安排日期"
-                                        }}</small></span><small>{{
-                                          x.kind === "plan" ? progress(x) : x.steps.length + " 个检查项"
-                                        }}</small>
-                                        ›
-                                      </button>
+        <template v-else-if="tab < 3">
+          <div
+            v-for="x in tab === 1 ? series : plans"
+            :key="x.id"
+            class="item-link"
+          >
+            <button class="collection-open" @click="openCollection(x)">
+              <span class="item-icon"><AppIcon :name="icons[tab]" /></span><span class="item-text"><strong>{{ x.title }}</strong><small>{{
+                x.paused
+                  ? "已暂停"
+                  : x.done
+                    ? "已完成"
+                    : x.kind === "list"
+                      ? ruleText(x)
+                      : [x.date, x.end].filter(Boolean).join(" — ")
+                        || "未安排日期"
+              }}</small></span><small>{{
+                x.kind === "plan" ? progress(x) : x.steps.length + " 个检查项"
+              }}</small>
+              <AppIcon name="right" :size="15" />
+            </button>
+            <button
+              v-if="x.kind === 'plan' && planInstanceStatus(x, today)"
+              class="instance-action"
+              :disabled="busy || planInstanceStatus(x, today) === '本次已完成'"
+              @click="finishPlanInstance(x, today)"
+            >{{ planInstanceStatus(x, today) }}</button>
+            <button
+              v-for="occurrence in collectionPeriods.get(x.id)"
+              :key="occurrence.id"
+              class="instance-action"
+              :disabled="busy"
+              @click="toggle(occurrence)"
+            >{{ occurrence.done ? '撤销完成' : '完成本次' }}{{ (collectionPeriods.get(x.id)?.length || 0) > 1 ? ' · ' + occurrence.scheduled : '' }}</button>
+          </div>
           <p v-if="!(tab === 1 ? series : plans).length" class="empty">
             还没有{{ tab === 1 ? "循环清单" : "长期计划" }}，点「新建」添加。
           </p></template>
@@ -679,7 +786,7 @@ onBeforeUnmount(() => {
                 class="back"
                 :aria-label="'返回' + tabs[returnTab]"
                 :title="'返回' + tabs[returnTab]"
-                @click="go(returnTab)"
+                @click="tab = returnTab; detail = ''"
               >
                 <AppIcon name="left" :size="20" />
               </button>
@@ -708,20 +815,25 @@ onBeforeUnmount(() => {
             {{ selected.paused ? "恢复循环" : "暂停循环" }}
           </button>
         </div>
+        <DateSheetField
+          v-if="selected.kind === 'plan' && selected.steps.some(s => s.repeat)"
+          v-model="dateView"
+          label="查看子项日期"
+        />
         <div v-if="selected.kind === 'plan' && stageProgress.length" class="stages"><small v-for="[name, count] in stageProgress" :key="name">{{ name }} · {{ count.done }} / {{ count.total }}</small></div>
         <template v-if="detailItem"><div class="section-head">
                                       <h2>{{ selected.kind === "list" ? "本期清单" : "子事项" }}</h2>
                                       <small>{{
-                                        detailItem.skipped ? "已跳过" : progress(detailItem)
+                                        detailItem.skipped ? "已跳过" : progress(detailItem, dateView)
                                       }}</small>
                                     </div>
           <div v-if="detailItem.kind === 'plan'">
             <PlanStepRow
               v-for="step in detailItem.steps"
               :key="step.id"
-              :step="step"
-              :disabled="busy"
-              @toggle="toggleStep(detailItem, step.id)"
+              :step="step.repeat && stepOccurs(detailItem, step, dateView) ? stepAt(step, dateView) : step"
+              :disabled="busy || !!(step.repeat && (detailItem.done || detailItem.paused || !stepOccurs(detailItem, step, dateView)))"
+              @toggle="toggleStep(detailItem, step.id, dateView)"
             />
           </div>
           <div v-else class="sublist">

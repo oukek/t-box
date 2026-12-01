@@ -45,6 +45,7 @@ function mount() {
         header.append(collapse)
         iframe = document.createElement('iframe')
         iframe.title = 'T方舟采集预览与详情'
+        iframe.allow = 'clipboard-write'
         iframe.src = chrome.runtime.getURL(`index.html?embedded=1&sourceTab=${result.data.tabId}`)
         panel.append(header, iframe)
       }

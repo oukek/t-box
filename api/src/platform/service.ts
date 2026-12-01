@@ -67,6 +67,7 @@ export class PlatformService {
   readonly privateFiles: PrivateApplicationFiles
   readonly moments: MomentsService
   readonly babyDiary: BabyDiaryService
+  readonly todo: TodoService
   readonly calendar: CalendarService
   readonly time: TimeService
   readonly pricing: BillingPricingService
@@ -127,7 +128,8 @@ export class PlatformService {
     this.moments = new MomentsService(source)
     this.applications.bind('moments', this.moments.backend())
     this.applications.bind('notes', new NotesService(source).backend())
-    this.applications.bind('todo', new TodoService(source).backend())
+    this.todo = new TodoService(source)
+    this.applications.bind('todo', this.todo.backend())
     this.shopCatalog = new ShopCatalog(source)
     this.applications.bind('shop-tools', new ShopToolsService(source, (r) => shopCreativeModel(this, configuration, r)).backend())
     this.desktop = new DesktopService(source, this.applications)

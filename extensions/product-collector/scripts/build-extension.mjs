@@ -26,7 +26,7 @@ const manifest = {
     default_title: 'T方舟采集插件',
   },
   background: { service_worker: 'background.js', type: 'module' },
-  permissions: ['scripting', 'storage', 'offscreen'],
+  permissions: ['scripting', 'storage', 'offscreen', 'clipboardWrite'],
   host_permissions: [...matches, 'https://tboxos.cn/*', 'https://api.tboxos.cn/*'],
   externally_connectable: { matches: ['https://tboxos.cn/*'] },
   content_scripts: [

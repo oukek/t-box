@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Item } from '@t-box/todo-contracts'
+import type { Item, Step } from '@t-box/todo-contracts'
 import {
 
   localDay,
@@ -61,6 +61,18 @@ function addStep(milestone = false) {
     date: '',
     done: '',
   })
+}
+function setRepeat(step: Step, unit: string) {
+  if (unit === 'none') {
+    delete step.repeat
+    return
+  }
+  step.date ||= draft.value.date || localDay()
+  if (step.done) {
+    step.completions = { ...step.completions, [step.date]: step.done }
+    step.done = ''
+  }
+  step.repeat = { unit: unit as 'day' | 'week' | 'month', interval: step.repeat?.interval ?? 1 }
 }
 function move(i: number, n: number) {
   const steps = draft.value.steps
@@ -207,6 +219,24 @@ function move(i: number, n: number) {
             aria-label="阶段名称"
             placeholder="阶段名称（选填）"
           />
+          <div v-if="draft.kind === 'plan'" class="field-pair">
+            <SheetSelect
+              :model-value="s.repeat?.unit || 'none'"
+              label="子项重复"
+              :options="[{ value: 'none', label: '不重复' }, ...units.map(u => ({ value: u.value, label: '按' + u.label + '重复' }))]"
+              desktop-modal
+              @update:model-value="setRepeat(s, String($event))"
+            />
+            <label v-if="s.repeat" class="field">间隔（{{ units.find(u => u.value === s.repeat?.unit)?.label }}）
+              <FormControl
+                v-model.number="s.repeat.interval"
+                type="number"
+                min="1"
+                max="52"
+                required
+              />
+            </label>
+          </div>
           <label v-if="draft.kind === 'plan'"><FormControl v-model="s.milestone" type="checkbox" />里程碑</label>
           <label v-if="draft.kind === 'plan'"><FormControl v-model="s.urgent" type="checkbox" />紧急</label>
           <div>

@@ -685,3 +685,8 @@ button {
   border: 0;
   background: transparent;
 }
+.day-picker { flex-wrap: wrap; }
+.day-picker [aria-pressed=true] { color: var(--accent, #475b91); background: #edf0f7; }
+.collection-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; text-align: left; }
+.instance-action { flex: none; padding: 6px 10px; border-radius: 7px; background: var(--wash); color: var(--accent); font-size: 12px; }
+.instance-action:disabled { color: var(--muted); }

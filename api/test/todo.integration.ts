@@ -30,7 +30,8 @@ try {
   } finally {
     await runner.release()
   }
-  const api = new TodoService(source).backend()
+  const service = new TodoService(source)
+  const api = service.backend()
   const context = {
     appId: manifest.id,
     subject: 'a'.repeat(64),
@@ -138,6 +139,14 @@ try {
   const savedPlan = stored.find((r) => r.item.id === plan.id)!.item
   assert.deepEqual(savedPlan.steps, [milestone])
   assert.equal(savedPlan.done, '')
+  const repeat = { id: randomUUID(), title: '每两天整理', date: '2026-12-01', done: '', repeat: { unit: 'day' as const, interval: 2 }, completions: { '2026-12-01': new Date().toISOString() } }
+  plan.steps.push(repeat)
+  plan.end = '2026-12-04'
+  await invoke('save', { item: plan, revision: 1 })
+  const agenda = (await service.agenda(context.subject, '2026-12-01', '2026-12-05')).filter((row) => row.id.endsWith(repeat.id))
+  assert.deepEqual(agenda.map((row) => [row.date, row.done]), [['2026-12-01', true], ['2026-12-03', false]])
+  assert.deepEqual(await service.agenda(other, '2026-12-01', '2026-12-05'), [])
+  await assert.rejects(service.agenda(context.subject, '2026-01-01', '2026-12-31'), { code: 'TODO_INVALID' })
   await assert.rejects(invoke('save', { item: { ...task, note: '长'.repeat(4001) }, revision: 1 }), { code: 'TODO_INVALID' })
   await assert.rejects(invoke('list', { version: page.version }), {
     code: 'TODO_CONFLICT',

@@ -88,6 +88,9 @@ const report = computed(() => {
         if (inside(localDay(new Date(s.created || created)))) {
           add('新增事项', x.title + ' · ' + s.title)
         }
+        for (const stamp of Object.values(s.completions || {})) {
+          completed(stamp, x.title + ' · ' + s.title, '计划子事项')
+        }
         completed(s.done, x.title + ' · ' + s.title, '计划子事项')
         if (!x.paused && !x.done && !s.done && !s.date) {
           add('未安排日期', s.title)

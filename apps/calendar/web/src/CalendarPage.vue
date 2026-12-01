@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CalendarEvent, CalendarException, CalendarOccurrence } from '@t-box/calendar-contracts'
+import type { CalendarEvent, CalendarException, CalendarOccurrence, CalendarTodo } from '@t-box/calendar-contracts'
 import {
   calendarDayInfo,
   calendarKinds,
@@ -15,7 +15,7 @@ import { dayjs, timeSnapshot } from '@t-box/time-contracts'
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import { calendarCells } from '@t-box/ui-kit/calendar'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { calendarApi } from './api'
 import CalendarBackup from './CalendarBackup.vue'
 import CalendarEventEditor from './CalendarEventEditor.vue'
@@ -37,10 +37,24 @@ const today = () => timeSnapshot(timezone).date
 const selected = ref(today())
 const view = ref('month')
 const occurrences = ref<CalendarOccurrence[]>([])
+const todos = ref<CalendarTodo[]>([])
+const todoError = ref(false)
+const search = ref('')
+const todosByDay = computed(() => {
+  const days = new Map<string, CalendarTodo[]>()
+  for (const todo of todos.value) {
+    if (!todo.title.toLowerCase().includes(search.value.trim().toLowerCase())) {
+      continue
+    }
+    const entries = days.get(todo.date) || []
+    entries.push(todo)
+    days.set(todo.date, entries)
+  }
+  return days
+})
 const events = ref<CalendarEvent[]>([])
 const loading = ref(false)
 const error = ref('')
-const search = ref('')
 const kind = ref('')
 const truncated = ref(false)
 const editorOpen = ref(false)
@@ -250,13 +264,26 @@ function edit() {
   editorOpen.value = true
 }
 async function load() {
+  const ticket = ++loadVersion
+  todos.value = []
+  todoError.value = false
   if (!identity.signedIn) {
     occurrences.value = []
     events.value = []
     loading.value = false
     return
   }
-  const ticket = ++loadVersion
+  if (view.value !== 'anniversaries' && (!kind.value || kind.value === 'task')) {
+    void calendarApi.todos(range.value.from, range.value.to).then((result) => {
+      if (ticket === loadVersion) {
+        todos.value = result.data
+      }
+    }).catch(() => {
+      if (ticket === loadVersion) {
+        todoError.value = true
+      }
+    })
+  }
   loading.value = true
   error.value = ''
   try {
@@ -314,7 +341,18 @@ watch(
   },
   { immediate: true },
 )
+function refreshVisible() {
+  if (!document.hidden && identity.signedIn) {
+    void load()
+  }
+}
+onMounted(() => {
+  window.addEventListener('focus', refreshVisible)
+  document.addEventListener('visibilitychange', refreshVisible)
+})
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', refreshVisible)
+  document.removeEventListener('visibilitychange', refreshVisible)
   holidayController?.abort()
   loadVersion++
   clearTimeout(searchTimer)
@@ -453,6 +491,11 @@ async function remove() {
     >
       节假日更新失败；已缓存的安排仍可查看。请稍后刷新。
     </p>
+    <p
+      v-if="todoError"
+      class="temporal-note"
+      role="status"
+    >待办事项读取失败，可刷新重试。</p>
     <p v-if="truncated" class="temporal-note">
       日程较多，仅展示前 5000 次；请缩小查询范围。
     </p>
@@ -538,6 +581,10 @@ async function remove() {
                   || cell.info.lunar?.label
               "
             >{{ cell.info.label }}</small><span class="calendar-dots"><i
+              v-if="todosByDay.has(cell.key)"
+              class="color-purple"
+              title="待办事项"
+            /><i
               v-for="o in countByDate.get(cell.key)?.slice(0, 3)"
               :key="`${o.event.id}:${o.occurrenceDate}`"
               :class="`color-${o.event.color}`"
@@ -607,7 +654,7 @@ async function remove() {
           <p v-else class="calendar-almanac-note">农历信息支持 1900–2100 年</p>
         </section>
         <p v-if="loading" class="temporal-empty">正在读取…</p>
-        <p v-else-if="!daily.length" class="temporal-empty">
+        <p v-else-if="!daily.length && !todosByDay.has(selected)" class="temporal-empty">
           留一点时间给自己。<button
             class="temporal-text-button"
             @click="newEvent"
@@ -631,6 +678,15 @@ async function remove() {
           </div>
           <AppIcon name="right" :size="15" />
         </button>
+        <div
+          v-for="todo in todosByDay.get(selected)"
+          :key="todo.id"
+          class="calendar-occurrence calendar-todo color-purple"
+          :class="{ completed: todo.done }"
+        >
+          <span class="calendar-occurrence-time">{{ todo.time || '待办' }}</span>
+          <div><strong>{{ todo.title }}</strong><small>待办事项 · {{ todo.done ? '已完成' : '待处理' }}</small></div>
+        </div>
       </aside>
     </div>
     <div v-else-if="view === 'agenda'" class="calendar-agenda-week">
@@ -649,7 +705,7 @@ async function remove() {
         </header>
         <p
           v-if="
-            !occurrences.some(
+            !todosByDay.has(day) && !occurrences.some(
               (o) => o.displayDate <= day && o.displayEndDate >= day,
             )
           "
@@ -674,6 +730,15 @@ async function remove() {
           </div>
           <AppIcon name="right" :size="15" />
         </button>
+        <div
+          v-for="todo in todosByDay.get(day)"
+          :key="todo.id"
+          class="calendar-occurrence calendar-todo color-purple"
+          :class="{ completed: todo.done }"
+        >
+          <span class="calendar-occurrence-time">{{ todo.time || '待办' }}</span>
+          <div><strong>{{ todo.title }}</strong><small>待办事项 · {{ todo.done ? '已完成' : '待处理' }}</small></div>
+        </div>
       </section>
     </div>
     <div v-else class="calendar-anniversaries">

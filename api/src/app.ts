@@ -369,6 +369,17 @@ export function createApp(deps: AppDependencies) {
       const actor = await deps.platform!.identity.authenticate(token)
       await deps.platform!.applications?.assertActive(actor.user.id, 'calendar')
       return actor
+    }, async (userId, from, to) => {
+      const platform = deps.platform!
+      try {
+        await platform.applications.assertActive(userId, 'todo')
+      } catch (error) {
+        if ((error as { code?: string }).code === 'APP_NOT_INSTALLED') {
+          return []
+        }
+        throw error
+      }
+      return platform.todo.agenda(platform.applications.subject(userId, 'todo'), from, to)
     })
     registerTime(app, deps.platform.time, async (token) => {
       const actor = await deps.platform!.identity.authenticate(token)
