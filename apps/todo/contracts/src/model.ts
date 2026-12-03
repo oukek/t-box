@@ -32,6 +32,7 @@ export interface Rule {
   zone: string
 }
 export interface Item {
+  category?: string
   note?: string
   reminder?: boolean
   origin?: string
@@ -113,6 +114,7 @@ export function validate(v: unknown): Item {
     typeof x.title === 'string' && x.title.trim() && x.title.length <= 200,
     '标题须为 1–200 个字符',
   )
+  check(x.category === undefined || (typeof x.category === 'string' && x.category.length <= 40), '分类最多 40 字')
   check(x.note === undefined || (typeof x.note === 'string' && x.note.length <= 4000), '备注最多 4000 字')
   check(
     [x.date, x.end, x.due, x.scheduled].every(validDate) &&

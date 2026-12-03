@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { PlatformService } from './service.js'
 import { registerLedger } from '@t-box/ledger-server'
 import { ErrorCode } from '../error-codes.js'
+import { registerPhoneLogin } from '../identity/phone-routes.js'
 import { deviceLabel } from '../identity/security.js'
 import { bearer } from '../identity/service.js'
 import { sessionDevice } from '../identity/session-policy.js'
@@ -9,6 +10,7 @@ import { registerWechatLogin } from '../identity/wechat-routes.js'
 import { registerPromotions } from '../promotions/routes.js'
 
 export function registerPlatform(app: FastifyInstance, p: PlatformService) {
+  registerPhoneLogin(app, p)
   const principal = (req: FastifyRequest) =>
     p.identity.authenticate(bearer(req.headers.authorization))
   app.get<{ Querystring: { filter?: string, cursor?: string } }>('/api/v1/notifications', async (req, reply) => {
@@ -67,6 +69,14 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
     })
     scope.post('/redeem', async (req) => ({ data: await p.loginHandoff.redeem(req.body, req.headers['x-tbox-client']) }))
   }, { prefix: '/api/v1/auth/handoff' })
+  app.get('/api/v1/auth/accounts', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return { data: await p.identity.accounts.list(await principal(req)) }
+  })
+  app.post('/api/v1/auth/accounts/switch', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return { data: await p.identity.accounts.switch(req.body, await principal(req), sessionDevice(deviceLabel(req.headers['user-agent']), req.headers['x-tbox-client'])) }
+  })
   registerWechatLogin(app, p)
   registerPromotions(app, p)
   app.get('/api/v1/auth/me', async (req) => ({

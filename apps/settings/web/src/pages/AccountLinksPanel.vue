@@ -1,0 +1,282 @@
+<script setup lang="ts">
+import type { AccountBindingPreview, AccountChoice, PhoneBindingResult } from '@t-box/shared'
+import { bindWechat, identity, request, switchAccount } from '@t-box/app-shell-sdk'
+import { AppIcon, Modal } from '@t-box/ui-kit'
+import AccountChoices from '@t-box/ui-kit/AccountChoices.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+
+const binding = ref<AccountBindingPreview | null>(null)
+const accounts = ref<AccountChoice>()
+const switchOpen = ref(false)
+const selectedUserId = ref('')
+const links = ref<{ phone: string | null, wechat: boolean, smsEnabled: boolean, review?: boolean }>()
+const open = ref(false)
+const busy = ref(false)
+const error = ref('')
+const phone = ref('')
+const code = ref('')
+const challenge = ref('')
+const remaining = ref(0)
+let timer: ReturnType<typeof setInterval> | undefined
+async function load() {
+  error.value = ''
+  try {
+    accounts.value = (await request<{ data: AccountChoice }>('/auth/accounts')).data
+    selectedUserId.value = accounts.value.selectedUserId
+    links.value = (await request<{ data: NonNullable<typeof links.value> }>('/auth/phone/status')).data
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '登录方式读取失败'
+  }
+}
+function start() {
+  binding.value = null
+  phone.value = ''
+  code.value = ''
+  challenge.value = ''
+  error.value = ''
+  open.value = true
+}
+watch(phone, () => {
+  challenge.value = ''
+  code.value = ''
+})
+watch(() => identity.user, () => {
+  if (identity.user) {
+    void load()
+  }
+})
+async function send() {
+  if (busy.value || remaining.value || !/^1[3-9]\d{9}$/.test(phone.value)) {
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    const { data } = await request<{ data: { id: string, retryAfter: number } }>('/auth/phone/bind/send', { method: 'POST', body: JSON.stringify({ phone: phone.value }) })
+    challenge.value = data.id
+    remaining.value = data.retryAfter
+    clearInterval(timer)
+    timer = setInterval(() => {
+      remaining.value = Math.max(0, remaining.value - 1)
+      if (!remaining.value) {
+        clearInterval(timer)
+      }
+    }, 1000)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '验证码发送失败'
+  } finally {
+    busy.value = false
+  }
+}
+async function bindPhone() {
+  if (busy.value || !challenge.value || !/^\d{6}$/.test(code.value)) {
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    const { data } = await request<{ data: PhoneBindingResult }>('/auth/phone/bind', { method: 'POST', body: JSON.stringify({ phone: phone.value, code: code.value, id: challenge.value }) })
+    binding.value = data.binding
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '手机号绑定失败'
+  } finally {
+    busy.value = false
+  }
+}
+async function confirmBinding() {
+  if (!binding.value || busy.value) {
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    await request('/auth/phone/bind/confirm', { method: 'POST', body: JSON.stringify({ ticket: binding.value.ticket }) })
+    open.value = false
+    binding.value = null
+    await load()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '绑定失败，请重新验证'
+  } finally {
+    busy.value = false
+  }
+}
+async function changeAccount() {
+  if (busy.value || !selectedUserId.value) {
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    await switchAccount(selectedUserId.value)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '切换失败，请重新登录'
+  } finally {
+    busy.value = false
+  }
+}
+async function connectWechat() {
+  busy.value = true
+  error.value = ''
+  try {
+    await bindWechat()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '微信绑定失败'
+  } finally {
+    busy.value = false
+  }
+}
+onMounted(load)
+onUnmounted(() => clearInterval(timer))
+</script>
+
+<template>
+  <div>
+    <button
+      v-if="links?.smsEnabled || links?.phone"
+      class="profile-action"
+      :disabled="busy || !links || !links.smsEnabled"
+      @click="start"
+    ><span class="profile-action-icon"><AppIcon name="lock" :size="19" /></span><span>手机号<small>{{ (links?.phone ? `${links.phone}${links.review ? ' · 后台维护' : ' · 可更换'}` : '') || (links?.smsEnabled ? '未绑定 · 验证后可用手机号登录' : '暂未开放') }}</small></span><AppIcon
+      v-if="links && !links.phone && links.smsEnabled"
+      name="right"
+      :size="17"
+    /></button>
+    <button
+      class="profile-action"
+      :disabled="busy || !links || links.review"
+      @click="connectWechat"
+    ><span class="profile-action-icon"><AppIcon name="chat" :size="19" /></span><span>微信<small>{{ links?.review ? '审核账号 · 登录方式由后台维护' : links?.wechat ? '已绑定 · 可更换或关联' : '绑定微信，继续使用当前账号的数据' }}</small></span><AppIcon
+      v-if="links && !links.wechat"
+      name="right"
+      :size="17"
+    /></button>
+    <button
+      v-if="accounts && accounts.accounts.length > 1"
+      class="profile-action"
+      :disabled="busy"
+      @click="switchOpen = true"
+    >
+      <span class="profile-action-icon"><AppIcon name="user" :size="19" /></span><span>切换账号<small>{{ accounts.accounts.length }} 个独立账号</small></span><AppIcon name="right" :size="17" />
+    </button>
+    <p
+      v-if="error && !open"
+      class="form-error"
+      role="alert"
+    >{{ error }} <button @click="load">重试</button></p>
+  </div>
+  <Modal
+    :open="open"
+    title="绑定手机号"
+    :busy="busy"
+    @close="open = false"
+  >
+    <div v-if="binding" class="phone-binding-fields">
+      <p v-for="change in binding.changes" :key="change">{{ change }}</p>
+      <AccountChoices
+        v-model="binding.selectedUserId"
+        :accounts="binding.accounts"
+        readonly
+      />
+      <p class="muted">仅在这些账号都属于你时确认。数据、余额、昵称和头像各自独立，不会合并。更换绑定不会改变其他账号的登录方式。</p>
+      <p
+        v-if="error"
+        class="form-error"
+        role="alert"
+      >{{ error }}</p>
+    </div>
+    <form
+      v-else
+      id="bind-phone-form"
+      class="phone-binding-fields"
+      @submit.prevent="bindPhone"
+    >
+      <p class="muted">验证手机号后查看绑定或关联方案。手机号已有账号时，可共享登录入口，双方业务数据保持独立。</p>
+      <label>手机号（+86）<FormControl
+        v-model="phone"
+        type="tel"
+        inputmode="tel"
+        autocomplete="tel-national"
+        maxlength="11"
+        :disabled="busy"
+        required
+      /></label>
+      <label>短信验证码<FormControl
+        v-model="code"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength="6"
+        :disabled="busy"
+        required
+      /></label>
+      <button
+        type="button"
+        class="button button-secondary"
+        :disabled="busy || remaining > 0 || !/^1[3-9]\d{9}$/.test(phone)"
+        @click="send"
+      >{{ remaining ? `${remaining} 秒后重发` : '获取验证码' }}</button>
+      <p
+        v-if="error"
+        class="form-error"
+        role="alert"
+      >{{ error }}</p>
+    </form>
+    <template #footer><button
+      class="button button-secondary"
+      :disabled="busy"
+      @click="open = false"
+    >取消</button><button
+      v-if="binding"
+      class="button button-primary"
+      :disabled="busy"
+      @click="confirmBinding"
+    >确认关联</button><button
+      v-else
+      class="button button-primary"
+      form="bind-phone-form"
+      :disabled="busy || !challenge || !/^\d{6}$/.test(code)"
+    >验证并继续</button></template>
+  </Modal>
+  <Modal
+    :open="switchOpen"
+    title="切换账号"
+    :busy="busy"
+    @close="switchOpen = false"
+  >
+    <p class="muted">请先保存正在编辑的内容。切换后将重新加载应用，各账号数据独立。</p>
+    <AccountChoices
+      v-if="accounts"
+      v-model="selectedUserId"
+      :accounts="accounts.accounts"
+      :disabled="busy"
+    />
+    <p
+      v-if="error"
+      class="form-error"
+      role="alert"
+    >{{ error }}</p>
+    <template #footer>
+      <button
+        class="button button-secondary"
+        :disabled="busy"
+        @click="switchOpen = false"
+      >取消</button>
+      <button
+        class="button button-primary"
+        :disabled="busy || selectedUserId === identity.user?.id"
+        @click="changeAccount"
+      >确认切换</button>
+    </template>
+  </Modal>
+</template>
+
+<style scoped>
+.phone-binding-fields,
+.phone-binding-fields label {
+  display: grid;
+  gap: 8px;
+}
+.phone-binding-fields {
+  gap: 16px;
+}
+</style>

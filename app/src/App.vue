@@ -50,9 +50,11 @@ import WalletPage from './features/billing/WalletPage.vue'
 import { startChat, stopChat } from './features/chat/chatStore'
 import MemoryConfirmationDialog from './features/chat/MemoryConfirmationDialog.vue'
 import MemoryPage from './features/chat/MemoryPage.vue'
+import { showDefaultLogin } from './features/identity/loginEntry'
 import LoginGate from './features/identity/LoginGate.vue'
 import LoginPage from './features/identity/LoginPage.vue'
-import { initializeWechatLogin, showWechatLogin } from './features/identity/wechatLogin'
+import PhoneLogin from './features/identity/PhoneLogin.vue'
+import { initializeWechatLogin } from './features/identity/wechatLogin'
 import NotificationBell from './features/notifications/NotificationBell.vue'
 import NotificationCenter from './features/notifications/NotificationCenter.vue'
 import NotificationToast from './features/notifications/NotificationToast.vue'
@@ -212,6 +214,7 @@ const desktopShell = !!window.__TBOX_DESKTOP_KEY__
 const productionWeb = import.meta.env.PROD && !window.__TBOX_DESKTOP_KEY__ && !window.Capacitor?.isNativePlatform?.()
 const isWebHost = !window.Capacitor?.isNativePlatform?.()
 const assistantPlatform = isNativeIos() ? 'ios' : isWebHost && !window.__TBOX_DESKTOP_KEY__ ? 'web' : undefined
+// iOS 原生端固定隐藏 AI 助手，不受后台开关影响。
 const assistantHidden = computed(() => {
   return assistantPlatform === 'ios' || (assistantPlatform === 'web' && appCatalog.assistantHiddenWeb)
 })
@@ -317,7 +320,7 @@ onBeforeUnmount(() => {
           <button
             class="desktop-account"
             :aria-label="identity.user ? '打开账号设置' : '登录'"
-            @click="identity.user ? openProfile() : showWechatLogin()"
+            @click="identity.user ? openProfile() : showDefaultLogin()"
           ><UserAvatar :src="identity.user?.avatarUrl" :size="28" /><span>{{ identity.user?.nickname || '登录' }}</span></button>
         </div>
       </header>
@@ -460,6 +463,7 @@ onBeforeUnmount(() => {
     <NotificationCenter v-if="identity.user" />
     <NotificationToast v-if="identity.user" />
     <LoginPage />
+    <PhoneLogin />
     <PromotionShareDialog v-if="isWebHost" />
     <template v-for="module in applicationModules" :key="module.manifest.id">
       <component

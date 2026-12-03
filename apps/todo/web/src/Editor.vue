@@ -46,6 +46,9 @@ function submit() {
   try {
     const item = JSON.parse(JSON.stringify(draft.value)) as Item
     item.title = item.title.trim()
+    if (item.category) {
+      item.category = item.category.trim()
+    }
     validate(item)
     emit('save', item)
   } catch (e) {
@@ -112,6 +115,13 @@ function move(i: number, n: number) {
         maxlength="200"
         placeholder="填写事项名称"
       /></label>
+      <label v-if="draft.kind === 'list' || draft.kind === 'plan'" class="field">分类
+        <FormControl
+          v-model="draft.category"
+          maxlength="40"
+          placeholder="例如：生活、学习（选填）"
+        />
+      </label>
       <label v-if="draft.kind === 'task'" class="field">备注
         <FormControl
           v-model="draft.note"

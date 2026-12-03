@@ -17,7 +17,7 @@ export function jobDetails(run) {
     id: j.databaseId,
     status: j.status,
     conclusion: j.conclusion,
-    steps: j.steps.map(({ name, status, conclusion, startedAt, completedAt }) => ({ name, status, conclusion, startedAt, completedAt })),
+    steps: j.steps.map(({ name, number, status, conclusion, startedAt, completedAt }) => ({ name, number, status, conclusion, startedAt, completedAt })),
   }))
 }
 
@@ -111,6 +111,9 @@ export async function waitForWorkflow({ step, record, sha, repo, branch, save, r
       if (run.conclusion === 'success') {
         return
       }
+      if (step.kind === 'ios') {
+        throw new Error(`${step.label} · ${run.conclusion}。为避免重复上传，不自动重跑 iOS；核对 App Store Connect 后递增 ios.buildNumber，使用修订计划重新打包。`)
+      }
       if (retry && retriedAttempt === undefined && ['failure', 'cancelled', 'timed_out'].includes(run.conclusion)) {
         record.status = 'queued'
         save()
@@ -136,6 +139,13 @@ export async function waitForWorkflow({ step, record, sha, repo, branch, save, r
 }
 
 export function readReceipt(log, step) {
+  if (step.kind === 'ios') {
+    const receipts = [...log.matchAll(/iOS release ready: ([\d.]+) \(([1-9]\d*)\), uploaded (true|false)\.\s*$/gm)]
+    if (!receipts.length || receipts.some((m) => m[1] !== step.version || m[2] !== String(step.buildNumber) || m[3] !== String(step.upload))) {
+      throw new Error('iOS 发布回执与计划的版本、构建号或上传状态不一致')
+    }
+    return { version: step.version, buildNumber: step.buildNumber, uploaded: step.upload }
+  }
   if (step.kind === 'api') {
     return null
   }
@@ -158,7 +168,7 @@ export function readReceipt(log, step) {
 
 export async function workflowReceipt(repo, record, step, gh = github) {
   // Reusable workflows can have an empty CLI run log. Read the producing job directly.
-  const marker = step.kind === 'ui' ? '获取线上基线并预留版本' : 'Upload to OSS and register submitted version (never publish)'
+  const marker = step.kind === 'ios' ? '输出 iOS 发布回执' : step.kind === 'ui' ? '获取线上基线并预留版本' : 'Upload to OSS and register submitted version (never publish)'
   const job = record.jobs?.find((j) => j.steps.some((s) => s.name === marker && s.conclusion === 'success'))
   if (job) {
     const log = await gh(['api', 'repos/' + repo + '/actions/jobs/' + job.id + '/logs'])

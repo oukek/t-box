@@ -19,6 +19,7 @@ import { NotesService } from '@t-box/notes-server'
 import { ShopCatalog, ShopToolsService } from '@t-box/shop-tools-server'
 import { TimeService } from '@t-box/time-server/service'
 import { TodoService } from '@t-box/todo-server'
+import { createVault, loadEncryptionKey } from '../admin/crypto.js'
 import { ResourceAccessRegistry } from '../agent/access.js'
 import { ApplicationCatalogMonitor } from '../application-platform/catalog-monitor.js'
 import {
@@ -39,6 +40,8 @@ import { applicationSettings } from '../config.js'
 import { DesktopService } from '../desktop/service.js'
 import { AvatarService } from '../identity/avatars.js'
 import { LoginHandoffService } from '../identity/login-handoff.js'
+import { PhoneConfiguration } from '../identity/phone-configuration.js'
+import { PhoneLoginService } from '../identity/phone.js'
 import { AccountSecurityService } from '../identity/security.js'
 import { IdentityService } from '../identity/service.js'
 import { WechatLoginService } from '../identity/wechat-login.js'
@@ -81,6 +84,8 @@ export class PlatformService {
   readonly notifications: NotificationService
   readonly operations: OperationsService
   readonly loginHandoff: LoginHandoffService
+  readonly phoneConfiguration: PhoneConfiguration
+  readonly phoneLogin: PhoneLoginService
   readonly identity: IdentityService
   readonly promotions: PromotionService
   readonly wechatLogin?: WechatLoginService
@@ -169,6 +174,8 @@ export class PlatformService {
     // fixtures can construct the platform without an external identity provider.
     this.identity = new IdentityService(source, (db, userId) =>
       createLedgerRows(db, userId, { name: '我的账本', template: 'daily' }), wechatAccount ? 'wechat' : 'internal')
+    this.phoneConfiguration = new PhoneConfiguration(this.identity.source, createVault(loadEncryptionKey()))
+    this.phoneLogin = new PhoneLoginService(this.identity, loadEncryptionKey(), () => this.phoneConfiguration.runtime())
     this.loginHandoff = new LoginHandoffService(source, this.identity)
     this.resources = resources ?? new ResourceService(source)
     this.promotions = new PromotionService(source, wechatAccount, new PromotionCreativeService(source, this.resources.storage))

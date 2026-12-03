@@ -13,7 +13,7 @@ import { Modal } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import { computed, ref } from 'vue'
 
-const props = defineProps<{ records: Saved[], today: string, forecast: { date: string, count: number }[] }>()
+const props = defineProps<{ records: Saved[], today: string }>()
 const scope = ref('本周')
 const customStart = ref(props.today)
 const customEnd = ref(props.today)
@@ -32,14 +32,27 @@ const valid = computed(
     from.value &&
     end.value &&
     from.value <= end.value &&
-    shift(from.value, 366) >= end.value,
+    Date.parse(end.value) - Date.parse(from.value) <= 366 * 86400000,
 )
+const dates = computed(() => valid.value
+  ? Array.from({ length: 1 + (Date.parse(end.value) - Date.parse(from.value)) / 86400000 }, (_, i) => shift(from.value, i))
+  : [])
 interface Detail {
   label: string
   values: string[]
+  dates?: string[]
 }
 const detail = ref<Detail | null>(null)
-const report = computed(() => {
+const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const timeBands = ['00–06', '06–12', '12–18', '18–24']
+const periodStates = [
+  { label: '整期完成', color: '#387f85' },
+  { label: '部分完成', color: '#8a80b6' },
+  { label: '明确跳过', color: '#b49a73' },
+  { label: '尚无勾选', color: '#a6b2c4' },
+]
+const analysis = computed(() => {
+  const activity = timeBands.map(() => weekdays.map((): string[] => []))
   const values: Record<string, string[]> = {}
   function add(label: string, title: string) {
     (values[label] ??= []).push(title)
@@ -55,6 +68,8 @@ const report = computed(() => {
     if (stamp) {
       const d = localDay(new Date(stamp))
       if (inside(d)) {
+        const moment = new Date(stamp)
+        activity[Math.floor(moment.getHours() / 6)]![(moment.getDay() + 6) % 7]!.push(title)
         add('完成事项', title)
         add(kind, title)
         add(d, title)
@@ -101,7 +116,7 @@ const report = computed(() => {
     } else {
       add(x.paused ? '暂停清单' : '使用中清单', x.title)
       if (valid.value) {
-        for (let day = from.value; day <= end.value; day = shift(day, 1)) {
+        for (const day of dates.value) {
           const s = seriesAt(x, history, day)
           const p = byId.get(x.id + '_' + day)
           if (!p && !occurs(s, day)) {
@@ -124,43 +139,62 @@ const report = computed(() => {
       }
     }
   }
-  return values
+  return { values, activity, peak: Math.max(1, ...activity.flat().map((cell) => cell.length)) }
 })
-const sections = [
-  { title: '当前安排', labels: ['未安排日期', '已逾期', '七天内截止'] },
-  {
-    title: '期间变化',
-    labels: ['新增事项', '完成事项', '独立事项', '计划子事项', '循环期次'],
-  },
-  {
-    title: '循环清单',
-    labels: [
-      '使用中清单',
-      '暂停清单',
-      '应有期次',
-      '整期完成',
-      '部分完成',
-      '明确跳过',
-      '尚无勾选',
-    ],
-  },
-  { title: '长期计划', labels: ['进行中计划', '暂停计划', '期间结束计划'] },
-]
+const report = computed(() => analysis.value.values)
+const periodCount = computed(() => report.value['应有期次']?.length || 0)
+const heatColors = ['#edf1f6', '#d5e1f2', '#a8bddf', '#708fc3', '#456599']
+const trend = computed(() => {
+  const counts = dates.value.map((day) => report.value[day]?.length || 0)
+  const peak = Math.max(1, ...counts)
+  const points = counts.map((count, i) => [counts.length === 1 ? 200 : 8 + i * 384 / (counts.length - 1), 98 - count * 86 / peak])
+  return { peak, points, line: points.map((p) => p.join(',')).join(' ') }
+})
+const parts = computed(() => {
+  const total = report.value['完成事项']?.length || 0
+  let offset = 0
+  return [
+    { label: '独立事项', color: '#4468bc' },
+    { label: '计划子事项', color: '#8273b4' },
+    { label: '循环期次', color: '#337f87' },
+  ].map((part) => {
+    const count = report.value[part.label]?.length || 0
+    const start = offset
+    offset += total ? count / total * 100 : 0
+    return { ...part, count, start, end: offset }
+  })
+})
+const ring = computed(() => parts.value.some((p) => p.count)
+  ? 'conic-gradient(' + parts.value.map((p) => p.color + ' ' + p.start + '% ' + p.end + '%').join(',') + ')'
+  : '#e8edf3')
+const workspaces = [
+  { slot: 'schedule', title: '未来七天安排', labels: ['已逾期', '七天内截止', '未安排日期'] },
+  { slot: 'plans', title: '计划进度', labels: ['进行中计划', '暂停计划'] },
+  { slot: 'lists', title: '循环清单', labels: ['使用中清单', '暂停清单'] },
+] as const
+
+function show(label: string) {
+  detail.value = { label, values: report.value[label] || [] }
+}
+
+function showDaily() {
+  detail.value = { label: '每日完成量', values: [], dates: dates.value.filter((day) => report.value[day]?.length).reverse() }
+}
 </script>
 
 <template>
   <section class="stat-report">
-    <p v-if="forecast.some(d => d.count)" class="cap">未来七天有 {{ forecast.filter(d => d.count).length }} 天安排了事项，最多的是 {{ forecast.filter(d => d.count === Math.max(...forecast.map(v => v.count))).map(d => d.date.slice(5)).join('、') }}（{{ Math.max(...forecast.map(v => v.count)) }} 件）。</p>
-    <div class="section-head"><h2>统计明细</h2></div>
-    <div class="switcher">
-      <button
-        v-for="s in ['本周', '本月', '自选日期']"
-        :key="s"
-        :class="{ active: s === scope }"
-        @click="scope = s"
-      >
-        {{ s }}
-      </button>
+    <div class="analysis-head">
+      <h2>期间分析</h2>
+      <div class="switcher">
+        <button
+          v-for="s in ['本周', '本月', '自选日期']"
+          :key="s"
+          :aria-pressed="s === scope"
+          :class="{ active: s === scope }"
+          @click="scope = s"
+        >{{ s }}</button>
+      </div>
     </div>
     <div v-if="scope === '自选日期'" class="tools">
       <DateSheetField v-model="customStart" label="开始日期" /> 至
@@ -169,28 +203,142 @@ const sections = [
     <p class="cap">
       {{ valid ? from + " 至 " + end : "请选择一年以内的日期范围" }}
     </p>
-    <details v-if="valid"><summary>每日完成量</summary><button
-      v-for="d in Object.keys(report).filter(k => /^\d{4}-/.test(k)).sort().reverse()"
-      :key="d"
-      class="side-link"
-      @click="detail = { label: d, values: report[d] || [] }"
-    >{{ d }}<small>{{ report[d]?.length }} 件</small></button><p v-if="!report['完成事项']?.length">所选期间没有完成记录。</p></details>
-    <details v-for="g in sections" :key="g.title">
-      <summary>{{ g.title }}</summary>
-      <button
-        v-for="label in g.labels"
-        :key="label"
-        class="side-link"
-        @click="detail = { label, values: report[label] || [] }"
+    <div v-if="valid" class="insights">
+      <section class="insight">
+        <header><h3>完成趋势</h3><button class="chart-link" @click="showDaily">每日明细 ›</button></header>
+        <div class="trend-totals">
+          <button @click="show('完成事项')"><strong>{{ report['完成事项']?.length || 0 }}</strong> 件完成</button>
+          <button @click="show('新增事项')">新增 {{ report['新增事项']?.length || 0 }} 件</button>
+        </div>
+        <div v-if="report['完成事项']?.length" class="plot">
+          <span>{{ trend.peak }}</span>
+          <svg
+            viewBox="0 0 400 106"
+            preserveAspectRatio="none"
+            role="img"
+            :aria-label="'每日完成趋势，最高 ' + trend.peak + ' 件'"
+          >
+            <path
+              d="M8 12H392 M8 55H392 M8 98H392"
+              stroke="#e3e9f3"
+              stroke-dasharray="4 4"
+              fill="none"
+            />
+            <polygon :points="'8,98 ' + trend.line + ' 392,98'" fill="#edf2fc" />
+            <polyline
+              :points="trend.line"
+              fill="none"
+              stroke="#4468bc"
+              stroke-width="2"
+              vector-effect="non-scaling-stroke"
+            />
+            <circle
+              v-if="trend.points.length === 1"
+              cx="200"
+              :cy="trend.points[0]?.[1]"
+              r="3"
+              fill="#4468bc"
+            />
+          </svg>
+          <footer><small>{{ from.slice(5) }}</small><small>{{ end.slice(5) }}</small></footer>
+        </div>
+        <p v-else class="plot-empty">这段时间还没有完成记录</p>
+      </section>
+      <section class="insight">
+        <header><h3>完成事项构成</h3><small>件</small></header>
+        <div class="composition"><div class="stat-ring" :style="{ background: ring }"><strong>{{ report['完成事项']?.length || 0 }}</strong></div>
+          <div class="stat-key"><button
+            v-for="part in parts"
+            :key="part.label"
+            @click="detail = { label: part.label, values: report[part.label] || [] }"
+          >
+            <i :style="{ background: part.color }" />{{ part.label }}<b>{{ part.count }}</b>
+          </button></div>
+        </div>
+      </section>
+      <section class="insight">
+        <header><h3>完成时段</h3><small>颜色越深，完成越多</small></header>
+        <div class="activity-grid">
+          <span />
+          <small v-for="day in weekdays" :key="day">{{ day }}</small>
+          <template v-for="(cells, row) in analysis.activity" :key="row">
+            <small>{{ timeBands[row] }}</small>
+            <button
+              v-for="(items, col) in cells"
+              :key="col"
+              :disabled="!items.length"
+              :aria-label="weekdays[col] + ' ' + timeBands[row] + '，完成 ' + items.length + ' 件'"
+              :style="{ background: heatColors[Math.ceil(items.length * 4 / analysis.peak)], color: items.length / analysis.peak > 0.5 ? 'white' : '#334968' }"
+              :title="weekdays[col] + ' ' + timeBands[row] + ' · ' + items.length + ' 件'"
+              @click="detail = { label: weekdays[col] + ' ' + timeBands[row], values: items }"
+            />
+          </template>
+        </div>
+      </section>
+      <section class="insight">
+        <header><h3>循环清单执行情况</h3><button class="chart-link" @click="show('应有期次')">共 {{ periodCount }} 期 ›</button></header>
+        <div
+          v-if="periodCount"
+          class="period-stack"
+          aria-hidden="true"
+        >
+          <i
+            v-for="state in periodStates"
+            :key="state.label"
+            :style="{ flexGrow: report[state.label]?.length || 0, background: state.color }"
+          />
+        </div>
+        <p v-else class="period-empty">所选期间没有循环期次</p>
+        <div class="period-legend stat-key">
+          <button
+            v-for="state in periodStates"
+            :key="state.label"
+            @click="detail = { label: state.label, values: report[state.label] || [] }"
+          >
+            <i :style="{ background: state.color }" />{{ state.label }}<b>{{ report[state.label]?.length || 0 }} 期</b>
+          </button>
+        </div>
+      </section>
+    </div>
+    <h2 class="workspace-heading">当前安排</h2>
+    <div class="report-workspaces">
+      <section
+        v-for="group in workspaces"
+        :key="group.slot"
+        class="insight"
       >
-        {{ label }}<small>{{ report[label]?.length || 0 }} ›</small>
-      </button>
-    </details>
+        <header><h3>{{ group.title }}</h3></header>
+        <slot :name="group.slot" />
+        <div class="workspace-links">
+          <button
+            v-for="label in group.labels.filter(key => report[key]?.length)"
+            :key="label"
+            @click="show(label)"
+          >
+            {{ label }} {{ report[label]?.length }} ›
+          </button>
+        </div>
+      </section>
+    </div>
+    <button
+      v-if="report['期间结束计划']?.length"
+      class="chart-link"
+      @click="show('期间结束计划')"
+    >所选期间结束的计划 · {{ report['期间结束计划'].length }} ›</button>
   </section>
   <Modal
     :open="!!detail"
     :title="detail?.label || '明细'"
     @close="detail = null"
-  ><p v-if="!detail?.values.length" class="empty">暂无记录</p>
+  >
+    <section
+      v-for="day in detail?.dates"
+      :key="day"
+      class="daily-records"
+    >
+      <h3>{{ day }} · {{ report[day]?.length }} 件</h3>
+      <p v-for="(title, index) in report[day]" :key="index">{{ title }}</p>
+    </section>
+    <p v-if="!detail?.values.length && !detail?.dates?.length" class="empty">暂无记录</p>
     <p v-for="(title, i) in detail?.values" :key="i">{{ title }}</p></Modal>
 </template>

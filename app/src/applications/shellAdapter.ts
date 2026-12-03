@@ -27,9 +27,10 @@ import {
 } from '../core/navigation'
 import { request } from '../core/network'
 import { preferences, setPreference } from '../core/preferences'
-import { identity, setSession } from '../core/session'
+import { enterAccountSession, identity, setSession } from '../core/session'
 import { openSystemVersion } from '../core/web-release/systemVersion'
 import { logout, updateAvatar, updateNickname } from '../features/identity/identityApi'
+import { showWechatBinding } from '../features/identity/wechatLogin'
 
 export function initializeApplicationShell() {
   configureShellServices({
@@ -55,6 +56,11 @@ export function initializeApplicationShell() {
     uploadDesktopWallpaper,
     releaseWallpaperPreviews,
     logout,
+    bindWechat: showWechatBinding,
+    switchAccount: async (userId) => {
+      const { data } = await request<{ data: import('@t-box/shared').UserSession }>('/auth/accounts/switch', { method: 'POST', body: JSON.stringify({ userId }) })
+      enterAccountSession(data)
+    },
     updateNickname,
     updateAvatar,
     refreshCatalog,

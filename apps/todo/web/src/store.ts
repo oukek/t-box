@@ -95,5 +95,28 @@ export function useItems(client: AppClient) {
       busy.value = false
     }
   }
-  return { rows, ready, busy, error, load, save }
+  async function remove(id: string, revision: number) {
+    if (busy.value || !ready.value) {
+      return false
+    }
+    busy.value = true
+    const body = JSON.stringify({ id, revision })
+    if (retry?.body !== body) {
+      retry = { body, key: crypto.randomUUID() }
+    }
+    try {
+      await client.api.invoke('remove', { id, revision }, { idempotencyKey: retry.key })
+      rows.value = rows.value.filter((r) => r.item.id !== id && r.item.series !== id)
+      knownVersion = undefined
+      retry = undefined
+      error.value = ''
+      return true
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+  return { rows, ready, busy, error, load, save, remove }
 }

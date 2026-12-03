@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import { reactive, readonly } from 'vue'
 import { request } from '../../core/network'
 import { watchQrState } from '../../core/qrSocket'
-import { setSession } from '../../core/session'
+import { enterAccountSession } from '../../core/session'
 import { ErrorCode } from '../../error-codes.js'
 import { captureCheckoutLink, checkoutTicket, markCheckoutAuthenticated } from '../billing/checkoutLink'
 import { isWechatPayBrowser } from '../billing/paymentEnvironment'
@@ -14,14 +14,14 @@ const storageKey = 'tbox.wechat.authorization.v1'
 const state = reactive({
   initializing: true,
   active: false,
-  phase: 'idle' as 'idle' | 'loading' | 'redirecting' | 'profile' | 'qr' | 'confirm' | 'done' | 'error' | 'outside',
+  phase: 'idle' as 'idle' | 'loading' | 'redirecting' | 'profile' | 'qr' | 'confirm' | 'done' | 'error' | 'outside' | 'accounts',
   busy: false,
   error: '',
   qr: '',
   qrUrl: '',
   expiresAt: '',
   copied: false,
-  purpose: 'login' as 'login' | 'payment',
+  purpose: 'login' as 'login' | 'payment' | 'bind',
   result: null as WechatLoginResult | null,
 })
 export const wechatLogin = readonly(state)
@@ -80,6 +80,9 @@ function proof() {
 }
 function accept(result: WechatLoginResult) {
   state.result = result
+  if (result.binding) {
+    state.purpose = 'bind'
+  }
   state.busy = false
   if (result.session) {
     clearPromotionVisit()
@@ -88,7 +91,7 @@ function accept(result: WechatLoginResult) {
     if (current?.checkoutTicket) {
       markCheckoutAuthenticated(current.checkoutTicket)
     }
-    setSession(result.session)
+    enterAccountSession(result.session)
     forget()
     current = null
     scanId = undefined
@@ -97,6 +100,8 @@ function accept(result: WechatLoginResult) {
     if (returnHash?.startsWith('#/')) {
       location.hash = returnHash
     }
+  } else if (result.accountChoice && result.status === 'scanned') {
+    state.phase = result.binding ? 'confirm' : 'accounts'
   } else if (result.requiresProfileAuthorization) {
     state.phase = 'profile'
   } else if (result.kind === 'scan' && result.status === 'scanned') {
@@ -164,13 +169,16 @@ async function begin(kind: WechatLoginFlow['kind']) {
   try {
     const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((value) => value.toString(16).padStart(2, '0')).join('')
     const checkout = authorizationCheckoutTicket
-    const flow = await call<WechatLoginFlow>('start', { kind, secret, ...(promotionToken() ? { promotionToken: promotionToken() } : {}), ...(kind !== 'qr' ? { silent: true } : {}), ...(kind === 'scan' ? { parentId: scanId } : {}), ...(checkout ? { checkoutTicket: checkout } : {}) })
+    const flow = await call<WechatLoginFlow>(state.purpose === 'bind' && kind !== 'scan' ? 'bind/start' : 'start', { kind, secret, ...(state.purpose !== 'bind' && promotionToken() ? { promotionToken: promotionToken() } : {}), ...(kind !== 'qr' ? { silent: true } : {}), ...(kind === 'scan' ? { parentId: scanId } : {}), ...(checkout ? { checkoutTicket: checkout } : {}) })
     if (active !== generation) {
       return
     }
     current = { ...flow, secret, returnHash: authorizationReturnHash || location.hash || '#/', ...(kind === 'scan' ? { parentId: scanId } : {}), ...(checkout ? { checkoutTicket: checkout } : {}) }
     authorizationReturnHash = undefined
     authorizationCheckoutTicket = undefined
+    if (flow.binding) {
+      state.purpose = 'bind'
+    }
     state.expiresAt = flow.expiresAt
     if (flow.authorizationUrl) {
       redirectAuthorization(flow)
@@ -263,14 +271,14 @@ export async function retryWechatLogin() {
   }
   await startWechatLogin()
 }
-export async function confirmWechatLogin(approve: boolean) {
+export async function confirmWechatLogin(approve: boolean, userId?: string) {
   if (state.busy) {
     return
   }
   state.busy = true
   const active = generation
   try {
-    const result = await call<WechatLoginResult>('confirm', { ...proof(), approve })
+    const result = await call<WechatLoginResult>('confirm', { ...proof(), approve, ...(userId ? { userId } : {}) })
     if (active === generation) {
       accept(result)
     }
@@ -319,6 +327,13 @@ export function closeWechatLogin() {
   scanId = undefined
   forget()
 }
+export async function showWechatBinding() {
+  closeWechatLogin()
+  state.purpose = 'bind'
+  state.active = true
+  await startWechatLogin()
+}
+
 export async function showWechatLogin() {
   state.purpose = 'login'
   state.active = true
@@ -350,7 +365,7 @@ export function initializeWechatLogin() {
     await restoreSession()
     try {
       current = readFlow()
-      state.purpose = current?.checkoutTicket || checkoutReturnHash ? 'payment' : 'login'
+      state.purpose = current?.binding ? 'bind' : current?.checkoutTicket || checkoutReturnHash ? 'payment' : 'login'
       if (code || oauthState) {
         state.active = true
         if (!current || current.state !== oauthState || !code) {

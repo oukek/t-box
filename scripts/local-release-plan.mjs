@@ -4,12 +4,13 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applicationChoice, discoverApplications } from './application-builds.mjs'
 import { command } from './local-release-github.mjs'
+import { iosReleaseStep } from './local-release-ios.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 export const statePath = resolve(root, command('git', ['-C', root, 'rev-parse', '--git-path', 'tbox-local-release.json']))
 export const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
 export function planKey(plan) {
-  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.deployAdmin ? ['deployAdmin'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : [])])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.deployAdmin ? ['deployAdmin'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : []), ...(plan.ios ? [{ ios: plan.ios }] : [])])).digest('hex')
 }
 
 export function releaseState() {
@@ -48,6 +49,10 @@ export async function loadPlan() {
     throw new Error('macosCore 必须匹配 release-versions.json，且同时指定新的 UI 版本进行整包发布')
   }
   const steps = []
+  const ios = iosReleaseStep(plan.ios, versions.ios)
+  if (ios) {
+    steps.push(ios)
+  }
   const targets = []
   for (const [id, version] of Object.entries(plan.applications)) {
     if (typeof version !== 'string' || !versionPattern.test(version)) {

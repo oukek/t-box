@@ -139,11 +139,10 @@ export class TodoService {
               version: owner.version,
             }
           }
-          if (r.method !== 'save') {
+          if (r.method !== 'save' && r.method !== 'remove') {
             throw TodoError.TODO_INVALID()
           }
-          const item = validate(args.item)
-          const key = fingerprint(['save', r.invocationId])
+          const key = fingerprint([r.method, r.invocationId])
           const hash = fingerprint(args)
           const prior = await db.findOneBy(Receipt, { subject, key })
           if (prior) {
@@ -152,6 +151,25 @@ export class TodoService {
             }
             return prior.response
           }
+          if (r.method === 'remove') {
+            if (typeof args.id !== 'string' || !/^[a-f0-9-]{36}$/.test(args.id)) {
+              throw TodoError.TODO_INVALID()
+            }
+            const entry = await db.findOneBy(Entry, { subject, id: args.id })
+            if (!entry || entry.revision !== args.revision) {
+              throw TodoError.TODO_CONFLICT()
+            }
+            if (entry.item.kind !== 'list') {
+              throw TodoError.TODO_INVALID('只可移除循环清单')
+            }
+            // Periods and snapshots are namespaced by their fixed-length parent UUID.
+            await db.createQueryBuilder().delete().from(Entry).where('subject = :subject AND id LIKE :prefix', { subject, prefix: args.id + '%' }).execute()
+            await db.increment(Owner, { subject }, 'version', 1)
+            const response = { removed: args.id }
+            await db.insert(Receipt, { subject, key, hash, response })
+            return response
+          }
+          const item = validate(args.item)
           const old = await db.findOneBy(Entry, { subject, id: item.id })
           if (
             (old?.revision ?? 0) !== args.revision ||

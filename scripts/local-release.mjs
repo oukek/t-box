@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { adminClient, httpsUrl, publishApp, publishUi, systemTarget, targetEntry } from './local-release-admin.mjs'
 import { command, waitForWorkflow, workflowReceipt } from './local-release-github.mjs'
 import { executeGraph, nodeDone, releaseGraph } from './local-release-graph.mjs'
+import { assertNewIosBuild, iosBuildHistory } from './local-release-ios.mjs'
 import { appInputsChanged, completedPlan, loadPlan, planKey, releaseState, root, statePath, statePlanKey, versionPattern } from './local-release-plan.mjs'
 
 process.chdir(root)
@@ -74,7 +75,7 @@ async function run() {
   for (const n of releaseGraph({ plan, steps, targets }).filter((n) => n.step)) {
     console.info(n.label + ' ← ' + n.deps.join('、'))
   }
-  console.info('上线范围：' + [plan.ui && '主界面 ' + plan.ui, plan.macosCore && 'Mac 核心 ' + plan.macosCore, ...targets.map((t) => t.id + ' ' + t.version)].filter(Boolean).join('、'))
+  console.info('上线范围：' + [plan.ui && '主界面 ' + plan.ui, plan.macosCore && 'Mac 核心 ' + plan.macosCore, ...targets.map((t) => t.id + ' ' + t.version), plan.ios && `iOS ${plan.ios.version} (${plan.ios.buildNumber})`].filter(Boolean).join('、'))
   console.info('更新说明：\n' + plan.notes)
   if (args.includes('--plan')) {
     return
@@ -123,6 +124,7 @@ async function run() {
       }
     } else {
       const reused = {}
+      assertNewIosBuild(plan.ios, state)
       if (revise && (state.repo !== repo || state.api !== api || state.web !== web)) {
         throw new Error('修订计划必须使用原发布环境')
       }
@@ -176,7 +178,7 @@ async function run() {
       }
       const status = git('status', '--porcelain', '--untracked-files=all')
       console.info(repo, plan.branch, api, web, '\n' + (status || '工作区已提交'))
-      await confirm('确认提交并推送，随后按计划运行生产工作流？', [repo, plan.branch, api, web, ...(revise ? ['修订未完成计划；复用已核验构建：' + (Object.keys(reused).join('、') || '无')] : []), status || '工作区已提交'].join('\n'))
+      await confirm('确认提交并推送，随后按计划运行生产工作流？', [repo, plan.branch, api, web, ...(plan.ios ? [steps.find((s) => s.kind === 'ios').label, '请核对构建号高于 App Store Connect 已上传最大值；上传完成后仍需在苹果后台选择构建并提交审核。'] : []), ...(revise ? ['修订未完成计划；复用已核验构建：' + (Object.keys(reused).join('、') || '无')] : []), status || '工作区已提交'].join('\n'))
       if (planKey((await loadPlan()).plan) !== key || git('status', '--porcelain', '--untracked-files=all') !== status) {
         throw new Error('确认期间计划或文件清单发生变化，请重新开始')
       }
@@ -191,7 +193,7 @@ async function run() {
       if (revise) {
         writeFileSync(statePath + '.' + state.batch + '.json', JSON.stringify(state, null, 2), { mode: 0o600 })
       }
-      state = { completedPlans, planKey: key, sha: git('rev-parse', 'HEAD'), repo, api, web, targets, ui, runs: reused, batch: randomUUID() }
+      state = { completedPlans, iosBuilds: iosBuildHistory(state), ios: plan.ios, planKey: key, sha: git('rev-parse', 'HEAD'), repo, api, web, targets, ui, runs: reused, batch: randomUUID() }
       save()
     }
     if (!state.pushed) {
@@ -207,6 +209,11 @@ async function run() {
         const step = n.step
         const record = state.runs[step.key] ??= { key: state.sha + '-' + state.batch + '-' + step.key }
         await waitForWorkflow({ step, record, sha: state.sha, repo, branch: plan.branch, save, confirm, retry: args.includes('--retry') })
+        if (step.kind === 'ios') {
+          record.receipt = await workflowReceipt(repo, record, step)
+          record.done = true
+          return
+        }
         const target = step.kind === 'ui' ? state.ui : state.targets.find((t) => t.id === step.id)
         if (target) {
           target.receipt = await workflowReceipt(repo, record, step)
@@ -226,7 +233,7 @@ async function run() {
           systemTarget(await request('/system-releases'), state.ui)
         }
         enter('approve')
-        await confirm('候选构建已核对，确认按上述清单正式上线？')
+        await confirm('候选构建已核对，确认按上述清单正式上线？', [plan.notes, ...(plan.ios ? ['应用上线后将自动' + (plan.ios.upload ? '打包并上传' : '打包') + ` iOS ${plan.ios.version} (${plan.ios.buildNumber})；不会自动提交苹果审核。`] : [])].join('\n'))
         state.approved = true
       } else if (n.id === 'publish-ui') {
         await publishUi(request, state.ui, plan.notes, web)
@@ -254,6 +261,9 @@ async function run() {
     state.complete = true
     save()
     console.info('发布完成，提交 ' + state.sha)
+    if (plan.ios) {
+      console.info(plan.ios.upload ? 'iOS 已上传 App Store Connect，等待苹果处理；请用 TestFlight 验证后选择构建并提交审核。此计划完成不代表 App Store 已上架。' : 'iOS IPA 已生成，可在 Actions 产物中下载；尚未上传 App Store Connect。')
+    }
   } finally {
     await request('/session', 'DELETE').catch(() => {})
   }

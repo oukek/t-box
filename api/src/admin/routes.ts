@@ -127,6 +127,11 @@ export function registerAdmin(
           secure.get('/promotions/channels', async (r) => ({ data: await platform.promotions.channels(r.query) }))
           secure.post('/promotions/channels', async (r) => ({ data: await platform.promotions.saveChannel(r.body) }))
           secure.patch<{ Params: { id: string } }>('/promotions/channels/:id', async (r) => ({ data: await platform.promotions.saveChannel(r.body, parseId(r.params.id)) }))
+          secure.get('/auth/review-accounts', async () => ({ data: await platform.phoneLogin.reviews.list() }))
+          secure.post('/auth/review-accounts', async (request) => ({ data: await platform.phoneLogin.reviews.create(request.body, (await auth.authenticate(sessionToken(request))).id) }))
+          secure.patch<{ Params: { id: string } }>('/auth/review-accounts/:id', async (request) => ({ data: await platform.phoneLogin.reviews.update(parseId(request.params.id), request.body, (await auth.authenticate(sessionToken(request))).id) }))
+          secure.get('/auth/phone', async () => ({ data: await platform.phoneConfiguration.view() }))
+          secure.patch('/auth/phone', async (request) => ({ data: await platform.phoneConfiguration.save(request.body, (await auth.authenticate(sessionToken(request))).id) }))
           if (platform.wechatLogin) {
             secure.get('/auth/wechat', async () => ({ data: await platform.wechatLogin!.configuration.view() }))
             secure.patch('/auth/wechat', async (request) => {

@@ -27,9 +27,13 @@ import {
   DesktopAppearanceEntity,
   DesktopLayoutEntity,
 } from '../desktop/entity.js'
+import { accountEntities } from '../identity/account-entities.js'
 import { LoginHandoff } from '../identity/login-handoff.js'
 import { PasswordAccount } from '../identity/password-accounts.js'
+import { PhoneSettings } from '../identity/phone-configuration.js'
+import { phoneIdentityEntities } from '../identity/phone-entities.js'
 import { UserProfileEntity } from '../identity/profile-entity.js'
+import { ReviewAccount } from '../identity/review-accounts.js'
 import { wechatIdentityEntities } from '../identity/wechat-entities.js'
 import { WechatUnionIdentity } from '../identity/wechat-union.js'
 import { CheckoutLinkEntity } from '../payments/checkout-link-entity.js'
@@ -271,6 +275,10 @@ export const entities = [
   WechatUnionIdentity,
   UserProfileEntity,
   ...wechatIdentityEntities,
+  ...accountEntities,
+  ReviewAccount,
+  ...phoneIdentityEntities,
+  PhoneSettings,
   ...babyDiaryEntities,
   ...momentsEntities,
   ...notesEntities,

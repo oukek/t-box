@@ -1,21 +1,34 @@
 <script setup lang="ts">
 import type { UserSession } from '@t-box/shared'
 import { AppIcon, BrandMark, Modal, UserAvatar } from '@t-box/ui-kit'
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { setSession } from '../../core/session'
+import AccountChoices from '@t-box/ui-kit/AccountChoices.vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { enterAccountSession } from '../../core/session'
 import DesktopQuickLogin from './DesktopQuickLogin.vue'
+import { phoneLogin, refreshPhoneLogin, showPhoneLogin } from './phoneLogin'
 import { authorizeWechatProfile, closeWechatLogin, confirmWechatLogin, copyWechatLink, inWechat, pauseForDesktopLogin, retryWechatLogin, startWechatLogin, stopWechatUpdates, wechatLogin } from './wechatLogin'
 
+watch(() => wechatLogin.active, (active) => {
+  if (active) {
+    void refreshPhoneLogin()
+  }
+}, { immediate: true })
+const selectedUserId = ref('')
+watch(() => wechatLogin.result?.accountChoice, (choice, previous) => {
+  if (choice && (!previous || !choice.accounts.some((a) => a.id === selectedUserId.value))) {
+    selectedUserId.value = choice.selectedUserId
+  }
+})
 const desktopBusy = ref(false)
 const macAvailable = ref(false)
 function useOtherAccount() {
   macAvailable.value = false
   void startWechatLogin()
 }
-const title = computed(() => wechatLogin.phase === 'profile' ? '确认微信登录' : wechatLogin.phase === 'confirm' ? '确认登录设备' : wechatLogin.phase === 'done' ? '登录已确认' : wechatLogin.purpose === 'payment' ? '核对微信身份' : '登录方舟')
+const title = computed(() => wechatLogin.phase === 'accounts' ? '选择登录账号' : wechatLogin.purpose === 'bind' ? '绑定微信' : wechatLogin.phase === 'profile' ? '确认微信登录' : wechatLogin.phase === 'confirm' ? '确认登录设备' : wechatLogin.phase === 'done' ? '登录已确认' : wechatLogin.purpose === 'payment' ? '核对微信身份' : '登录方舟')
 function desktopLogin(session: UserSession) {
   closeWechatLogin()
-  setSession(session)
+  enterAccountSession(session)
 }
 onBeforeUnmount(stopWechatUpdates)
 </script>
@@ -29,6 +42,34 @@ onBeforeUnmount(stopWechatUpdates)
     @close="closeWechatLogin"
   >
     <div class="wechat-login-content">
+      <template v-if="wechatLogin.phase === 'accounts' && wechatLogin.result?.accountChoice">
+        <p class="wechat-login-description">已默认选中上次使用的账号，请确认进入。各账号的数据保持独立。</p>
+        <AccountChoices
+          v-model="selectedUserId"
+          :accounts="wechatLogin.result.accountChoice.accounts"
+          :disabled="wechatLogin.busy"
+        />
+        <button
+          class="wechat-login-primary"
+          :disabled="wechatLogin.busy || !selectedUserId"
+          @click="confirmWechatLogin(true, selectedUserId)"
+        >确认进入</button>
+      </template>
+      <div v-if="wechatLogin.phase === 'confirm' && wechatLogin.result?.bindingChanges">
+        <p
+          v-for="change in wechatLogin.result.bindingChanges"
+          :key="change"
+          class="wechat-login-description"
+        >{{ change }}</p>
+        <p class="wechat-login-description">仅在两个账号都属于你时确认。此操作不合并任何业务数据。</p>
+      </div>
+      <button
+        v-if="phoneLogin.enabled && wechatLogin.purpose === 'login' && !wechatLogin.result?.binding"
+        class="wechat-login-secondary"
+        :disabled="desktopBusy"
+        @click="showPhoneLogin"
+      >切换短信登录</button>
+      <p v-if="wechatLogin.purpose === 'bind' || wechatLogin.result?.binding" class="wechat-login-description">微信可关联多个独立账号。确认后可以选择或切换账号，双方的数据、余额、昵称和头像保持独立。</p>
       <div class="wechat-login-brand"><BrandMark class="identity-brand-mark" /><span>T方舟<small>日常，一处安放</small></span></div>
       <DesktopQuickLogin
         v-if="wechatLogin.active && wechatLogin.purpose === 'login' && ['idle', 'loading', 'qr', 'error'].includes(wechatLogin.phase) && wechatLogin.result?.status !== 'scanned'"
@@ -74,12 +115,12 @@ onBeforeUnmount(stopWechatUpdates)
         </template>
         <template v-else-if="wechatLogin.phase === 'confirm' && wechatLogin.result?.user">
           <div class="wechat-login-profile"><UserAvatar :src="wechatLogin.result.user.avatarUrl" :size="60" /><strong>{{ wechatLogin.result.user.nickname }}</strong><span>正在登录 {{ wechatLogin.result.device || '浏览器' }}</span></div>
-          <p class="wechat-login-description">请确认这是你正在使用的设备。</p>
+          <p class="wechat-login-description">{{ wechatLogin.result?.binding ? '确认将当前微信绑定到上方账号？仅在你本人发起绑定时继续。' : '请确认这是你正在使用的设备。' }}</p>
           <button
             class="wechat-login-primary"
             :disabled="wechatLogin.busy || desktopBusy"
             @click="confirmWechatLogin(true)"
-          >{{ wechatLogin.busy ? '正在确认…' : '确认登录这台设备' }}<AppIcon name="right" :size="16" /></button>
+          >{{ wechatLogin.busy ? '正在确认…' : wechatLogin.result?.binding ? '确认绑定微信' : '确认登录这台设备' }}<AppIcon name="right" :size="16" /></button>
           <button
             class="wechat-login-secondary"
             :disabled="wechatLogin.busy || desktopBusy"
@@ -120,7 +161,7 @@ onBeforeUnmount(stopWechatUpdates)
           :href="wechatLogin.qrUrl"
         >{{ wechatLogin.qrUrl }}</a>
       </div>
-      <div class="wechat-login-footer"><button :disabled="desktopBusy" @click="closeWechatLogin">{{ wechatLogin.phase === 'done' ? '返回 T方舟' : '暂不登录' }}</button></div>
+      <div class="wechat-login-footer"><button :disabled="desktopBusy" @click="closeWechatLogin">{{ wechatLogin.phase === 'done' ? '返回 T方舟' : wechatLogin.purpose === 'bind' ? '取消绑定' : '暂不登录' }}</button></div>
     </div>
   </Modal>
 </template>

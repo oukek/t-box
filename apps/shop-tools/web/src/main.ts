@@ -5,6 +5,7 @@ import './style.css'
 
 connectAppClient({})
   .then((connection) => {
+    // iOS 原生端固定关闭 AI，不能由后台配置或页面状态开启。
     const page = createApp(App, { client: connection.client, showCreative: connection.context.platform !== 'ios' }).mount('#app') as InstanceType<typeof App>
     connection.ready({ appNavigation: true, beforeSystemUpdate: () => page.beforeSystemUpdate() })
     window.addEventListener('pagehide', () => connection.client.dispose(), {

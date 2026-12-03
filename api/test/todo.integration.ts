@@ -151,6 +151,15 @@ try {
   await assert.rejects(invoke('list', { version: page.version }), {
     code: 'TODO_CONFLICT',
   })
+  const removal = { id: list.id, revision: 2 }
+  await assert.rejects(invoke('remove', removal, randomUUID(), other), { code: 'TODO_CONFLICT' })
+  await assert.rejects(invoke('remove', { ...removal, revision: 1 }), { code: 'TODO_CONFLICT' })
+  const removeKey = randomUUID()
+  assert.deepEqual(await invoke('remove', removal, removeKey), { removed: list.id })
+  assert.deepEqual(await invoke('remove', removal, removeKey), { removed: list.id })
+  const remaining = (await invoke('list', {}) as { rows: { item: typeof list }[] }).rows
+  assert.ok(remaining.every((row) => row.item.id !== list.id && row.item.series !== list.id))
+  assert.ok(remaining.some((row) => row.item.id === task.id))
   await api.lifecycle({
     ...install,
     action: 'uninstall',

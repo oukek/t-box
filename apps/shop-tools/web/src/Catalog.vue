@@ -261,12 +261,13 @@ onMounted(() => run(() => load(true)))
       @confirm="priced"
     />
     <Modal
+      v-if="showCreative"
       :open="ai"
       title="AI 优化 · 创建商品新版本"
       class="shop-dialog shop-dialog-long"
       @close="closeAI"
     ><ProductOptimization
-      v-if="ai && draft && detail"
+      v-if="showCreative && ai && draft && detail"
       ref="optimizer"
       :client="client"
       :project="project"

@@ -126,6 +126,6 @@ onMounted(load)
         <a class="wechat-guide-next" href="#/payments">前往微信支付配置<AdminIcon name="arrow" :size="15" /></a>
       </aside>
     </div>
-    <div class="wechat-login-footnote"><AdminIcon name="chat" :size="16" /><p>资料授权成功后同步微信昵称和头像；用户仍可在账号设置中修改，再次授权时会重新同步。普通用户使用微信登录，管理员账号保持独立。</p></div>
+    <div class="wechat-login-footnote"><AdminIcon name="chat" :size="16" /><p>首次创建账号时使用微信昵称和头像；已有账号资料独立保留，不随再次授权覆盖。微信可关联多个业务账号，登录时选择确认；管理员账号保持独立。</p></div>
   </div>
 </template>

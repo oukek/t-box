@@ -2,9 +2,11 @@ import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createLogReader, logTarget } from './logs.mjs'
 import { readPreview } from './read-preview.mjs'
 
 const token = randomUUID()
+const readLog = createLogReader()
 let worker
 let activeKey
 let activeNode
@@ -134,6 +136,13 @@ const server = createServer(async (req, res) => {
     }
     const input = JSON.parse(body)
     const state = await snapshot()
+    if (req.url === '/logs') {
+      if (input.key !== state.key) {
+        throw new Error('计划已变化，请重新打开节点')
+      }
+      res.end(JSON.stringify(await readLog(logTarget(state.context, input))))
+      return
+    }
     if (input.key !== state.key || state.blocked || state.complete) {
       throw new Error('计划已执行或已变化，请刷新页面')
     }

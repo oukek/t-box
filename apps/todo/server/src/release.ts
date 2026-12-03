@@ -14,7 +14,7 @@ export const applicationRelease: AppRelease = {
     integrity: 'sha256-' + '0'.repeat(64),
   },
   backend: { type: 'local', binding: 'todo' },
-  permissions: ['todo.list', 'todo.save'],
+  permissions: ['todo.list', 'todo.save', 'todo.remove'],
   clientTools: [],
   defaultInstalled: false,
 }

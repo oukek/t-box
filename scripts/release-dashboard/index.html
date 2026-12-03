@@ -36,6 +36,7 @@
           <h2>执行流程</h2>
           <button id="locate" class="text" hidden>定位当前节点 ↓</button>
         </div>
+        <p class="flow-guide"><span class="flow-direction-desktop">从左向右 →（可横向滚动）</span><span class="flow-direction-mobile">从上向下 ↓</span> 箭头指向后续步骤；有多个前置步骤时，全部完成后才能继续。点击节点查看依赖。</p>
         <div class="board"><div id="flow"></div></div>
       </section>
     </main>
@@ -45,6 +46,12 @@
         <button id="hide-inspect" class="secondary">关闭</button>
       </div>
       <div id="inspect-body"></div>
+      <section id="log-panel" hidden aria-labelledby="log-title">
+        <div class="job-heading"><h3 id="log-title">日志</h3><button id="refresh-log" class="secondary">刷新日志</button></div>
+        <p id="log-message" role="status"></p>
+        <a id="log-link" target="_blank" rel="noreferrer">在 GitHub 查看实时或完整日志 ↗</a>
+        <pre id="log-content" tabindex="0" aria-label="GitHub Actions 日志"></pre>
+      </section>
     </dialog>
     <dialog id="dialog" aria-labelledby="dialog-title">
       <h2 id="dialog-title"></h2>

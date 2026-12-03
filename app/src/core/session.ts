@@ -77,3 +77,16 @@ export function restoreLocalIdentity() {
   state.verification = 'local'
   return true
 }
+
+/** Persist the destination before reloading, so no old application runs under the new identity. */
+export function enterAccountSession(session: UserSession) {
+  if (!state.user || state.user.id === session.user.id) {
+    setSession(session)
+    return
+  }
+  // Switching requires durable storage; never continue old application instances with a new token.
+  localStorage.setItem(storageKey, session.token)
+  clearLocalAccount(state.user.id)
+  saveLocalProfile(session.user)
+  location.reload()
+}

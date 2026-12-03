@@ -3,7 +3,7 @@ import { reactive } from 'vue'
 import { apiBase, request } from '../../core/network'
 import { identity } from '../../core/session'
 import { clearWechatShareData, configureWechatSdk, updateWechatShareData, wechatSigningUrl } from '../../core/wechatSdk'
-import { showWechatLogin } from '../identity/wechatLogin'
+import { showDefaultLogin } from '../identity/loginEntry'
 
 export const promotionShare = reactive({
   open: false,
@@ -27,7 +27,7 @@ export const promotionAssetUrl = (path: string, parameters: Record<string, strin
 export function openPromotionShare() {
   if (!identity.user) {
     pendingOpen = true
-    showWechatLogin()
+    showDefaultLogin()
     return
   }
   promotionShare.open = true

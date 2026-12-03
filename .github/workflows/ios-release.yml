@@ -1,7 +1,11 @@
 name: iOS 发包（App Store）
+run-name: ${{ inputs.release_key || 'iOS 发包（App Store）' }}
 on:
   workflow_dispatch:
     inputs:
+      release_key:
+        description: 本地发布工具跟踪编号（手动运行留空）
+        type: string
       build_number:
         description: 构建号（留空用本工作流运行序号，已上传过的构建号不能重复）
         type: string
@@ -77,3 +81,8 @@ jobs:
           trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
           printf '%s' "$ASC_KEY_P8_BASE64" | base64 -D > "$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
           xcrun altool --upload-app -f output/ios/Tbox.ipa --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+      - name: 输出 iOS 发布回执
+        env:
+          IOS_UPLOADED: ${{ inputs.upload }}
+        run: |
+          echo "iOS release ready: $IOS_MARKETING_VERSION ($APP_BUILD_NUMBER), uploaded $IOS_UPLOADED."

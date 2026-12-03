@@ -4,7 +4,7 @@ import { applicationModules } from '../applications/registry'
 import { ErrorCode } from '../error-codes.js'
 import { canFloatAssistant } from '../features/assistant/geometry'
 import { clearCheckoutTicket } from '../features/billing/checkoutLink'
-import { showWechatLogin } from '../features/identity/wechatLogin'
+import { showDefaultLogin } from '../features/identity/loginEntry'
 import { parseOpenAppArguments } from './applications'
 import { promptNativeDownload } from './native-runtime/downloads'
 import { identity } from './session'
@@ -240,7 +240,7 @@ export async function openApplication(value: unknown) {
   const args = parseOpenAppArguments(value)
   // Local tools use the profile entry to request a cloud account; keep their place underneath.
   if (args.appId === 'profile' && !identity.user) {
-    await showWechatLogin()
+    await showDefaultLogin()
     return args
   }
   const keepAssistant = state.assistantOpen && canFloatAssistant({ width: window.innerWidth, height: window.innerHeight })

@@ -8,7 +8,7 @@ import { closeAssistant, navigation, openAssistant } from '../../core/navigation
 import { identity } from '../../core/session'
 import ChatPage from '../chat/ChatPage.vue'
 import { chatBusy, chatState } from '../chat/chatStore'
-import { showWechatLogin } from '../identity/wechatLogin'
+import { showDefaultLogin } from '../identity/loginEntry'
 import { AssistantActivityIndicator } from './activity'
 import { canFloatAssistant, constrainAssistant, dockLauncher, initialAssistant, launcherPoint, readAssistantLayout } from './geometry'
 
@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
             <p class="assistant-welcome__eyebrow">T方舟 · 你的日常助手</p>
             <h1>从一句话开始</h1>
             <p>聊想法、排日程、整理记录。<br>登录后，让方舟帮你一起完成。</p>
-            <button class="button button-primary" @click="showWechatLogin">微信登录</button>
+            <button class="button button-primary" @click="showDefaultLogin">登录</button>
             <span>桌面上的本地工具可以直接使用</span>
           </div>
         </div>

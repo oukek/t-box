@@ -14,9 +14,11 @@ import { LessThan } from 'typeorm'
 import { digest, hashPassword, verifyPassword } from '../admin/crypto.js'
 import { password } from '../admin/validation.js'
 import { ErrorCode } from '../error-codes.js'
+import { AccountAccessService } from './accounts.js'
 import { renewalExpiry, sessionDays } from './session-policy.js'
 
 export class IdentityService {
+  readonly accounts = new AccountAccessService(this)
   private readonly touched = new Map<string, number>()
   private readonly attempts = new Map<
     string,
@@ -65,9 +67,9 @@ export class IdentityService {
   }
 
   /** External identities have no user-chosen password or public registration step. */
-  async createExternal(db: EntityManager, nickname: string): Promise<AppUser> {
-    const user = { id: randomUUID(), username: `wx_${randomBytes(16).toString('hex')}`, nickname }
-    await db.getRepository(AppUserEntity).insert({ ...user, passwordHash: '!wechat-only' })
+  async createExternal(db: EntityManager, nickname: string, provider: 'wx' | 'phone' = 'wx'): Promise<AppUser> {
+    const user = { id: randomUUID(), username: `${provider}_${randomBytes(16).toString('hex')}`, nickname }
+    await db.getRepository(AppUserEntity).insert({ ...user, passwordHash: provider === 'wx' ? '!wechat-only' : '!phone-only' })
     await this.onRegistered?.(db, user.id)
     const row = await db.getRepository(AppUserEntity).findOneByOrFail({ id: user.id })
     return { ...user, createdAt: isoTime(row.createdAt) }
@@ -204,7 +206,7 @@ export class IdentityService {
       .setParameters({ p0: sessionHash })
     if (this.authentication === 'wechat') {
       query.andWhere(
-        '(EXISTS (SELECT 1 FROM password_login_accounts pa WHERE pa.user_id=u.id) OR (u.password_hash=:wechatOnly AND EXISTS (SELECT 1 FROM wechat_identities wx JOIN wechat_account_settings wa ON wa.id=1 AND wa.app_id=wx.app_id WHERE wx.user_id=u.id)))',
+        '(EXISTS (SELECT 1 FROM credential_accounts ca WHERE ca.user_id=u.id) OR EXISTS (SELECT 1 FROM phone_identities pi WHERE pi.user_id=u.id) OR EXISTS (SELECT 1 FROM password_login_accounts pa WHERE pa.user_id=u.id) OR (u.password_hash=:wechatOnly AND EXISTS (SELECT 1 FROM wechat_identities wx JOIN wechat_account_settings wa ON wa.id=1 AND wa.app_id=wx.app_id WHERE wx.user_id=u.id)))',
         { wechatOnly: '!wechat-only' },
       )
     }

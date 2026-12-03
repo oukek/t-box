@@ -5,6 +5,17 @@ import {
 } from '@t-box/errors'
 
 const apiErrors = defineApiErrors({
+  REVIEW_ACCOUNT_INVALID: { statusCode: 400, message: '请检查审核手机号、昵称及 6 位固定验证码' },
+  REVIEW_ACCOUNT_ISOLATED: { statusCode: 403, message: '审核测试账号不能绑定、更换或关联其他登录账号' },
+  ACCOUNT_CHOICE_INVALID: { statusCode: 409, message: '账号选择或关联已失效，请重新验证登录方式后再试' },
+  SMS_CONFIG_INVALID: { statusCode: 400, message: '短信配置无效，请检查密钥、签名、模板编号和发送限额' },
+  SMS_CONFIG_STALE: { statusCode: 409, message: '短信配置已更新，请刷新后再保存' },
+  SMS_DISABLED: { statusCode: 503, message: '手机号登录尚未开放，请稍后再试或使用微信登录' },
+  SMS_SEND_FAILED: { statusCode: 502, message: '验证码发送未确认，请稍后重试' },
+  PHONE_INVALID: { statusCode: 400, message: '请输入有效的中国大陆手机号（+86）' },
+  PHONE_CODE_INVALID: { statusCode: 400, message: '验证码错误、已使用或已过期，请重新获取' },
+  PHONE_ALREADY_BOUND: { statusCode: 409, message: '当前账号已绑定其他手机号，暂不支持直接换绑' },
+  IDENTITY_ALREADY_LINKED: { statusCode: 409, message: '该登录方式已关联另一个方舟账号。为保留双方数据，本次不合并或覆盖，请使用原登录方式进入对应账号' },
   PROMOTION_CREATIVE_INVALID: { statusCode: 400, message: '分享配置无效，请检查文案、图片和二维码位置' },
   PROMOTION_CREATIVE_STALE: { statusCode: 409, message: '分享素材已由其他管理员更新，请重新加载后编辑' },
   PROMOTION_IMAGE_INVALID: { statusCode: 400, message: '请选择不超过 8 MB 的 JPG、PNG 或 WebP 静态图片；邀请海报至少 600 × 600 像素' },

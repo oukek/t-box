@@ -281,6 +281,8 @@ footer {
   gap: 10px;
 }
 @media (max-width: 700px) {
+  .flow-direction-desktop { display: none; }
+  .flow-direction-mobile { display: inline; }
   main {
     grid-template-columns: 1fr;
     gap: 22px;
@@ -345,6 +347,14 @@ h1 {
 .graph {
   margin-top: 18px;
 }
+.flow-guide {
+  margin: 0 0 14px;
+  color: #52667d;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.flow-guide span { font-weight: 600; margin-right: 8px; }
+.flow-direction-mobile { display: none; }
 .board {
   overflow: auto;
   padding: 0 2px 12px;
@@ -353,7 +363,7 @@ h1 {
   isolation: isolate;
   position: relative;
   display: flex;
-  gap: 24px;
+  gap: 40px;
   width: 100%;
   min-width: max-content;
   padding: 32px 4px 10px;
@@ -367,13 +377,14 @@ h1 {
   z-index: -1;
   pointer-events: none;
 }
-#flow path {
+#flow .flow-edge {
   fill: none;
-  stroke: #c8d2e0;
-  stroke-width: 1.4;
+  stroke: #7d8fa7;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
 }
-#flow path.passed {
-  stroke: #87b7ac;
+#flow .flow-edge.passed {
+  stroke: #438577;
 }
 .graph-col {
   width: clamp(128px, 13vw, 190px);
@@ -437,7 +448,7 @@ h1 {
   color: #8a3327;
 }
 #inspect {
-  width: min(600px, 94vw);
+  width: min(960px, 94vw);
   max-height: 85dvh;
   overflow: auto;
 }
@@ -481,6 +492,8 @@ h1 {
   color: #a02931;
 }
 @media (max-width: 700px) {
+  .flow-direction-desktop { display: none; }
+  .flow-direction-mobile { display: inline; }
   aside {
     display: block;
   }
@@ -512,3 +525,11 @@ h1 {
     background: var(--paper);
   }
 }
+
+.job-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.job-heading h3 { font-size: 14px; }
+.job-step > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.step-logs { flex-shrink: 0; }
+#log-panel { margin-top: 18px; border-top: 1px solid var(--rule); padding-top: 12px; }
+#log-message, #log-link { font-size: 12px; line-height: 1.6; }
+#log-content { max-height: 42dvh; overflow: auto; padding: 14px; border-radius: 8px; background: #152235; color: #e1eaf5; font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; tab-size: 2; }

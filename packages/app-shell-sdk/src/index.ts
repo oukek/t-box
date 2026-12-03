@@ -51,6 +51,8 @@ export interface ShellServices {
   saveDesktopWallpapers(value: DesktopWallpapers): Promise<void>
   uploadDesktopWallpaper(file: File): Promise<WallpaperSource>
   releaseWallpaperPreviews(): void
+  bindWechat(): Promise<void>
+  switchAccount(userId: string): Promise<void>
   logout(): Promise<void>
   updateNickname(value: string): Promise<void>
   updateAvatar(file: File | null): Promise<void>
@@ -143,6 +145,8 @@ export const saveDesktopWallpapers = (value: DesktopWallpapers) =>
 export const uploadDesktopWallpaper = (file: File) =>
   host().uploadDesktopWallpaper(file)
 export const releaseWallpaperPreviews = () => host().releaseWallpaperPreviews()
+export const switchAccount = (userId: string) => host().switchAccount(userId)
+export const bindWechat = () => host().bindWechat()
 export const logout = () => host().logout()
 export const updateNickname = (value: string) => host().updateNickname(value)
 export const updateAvatar = (file: File | null) => host().updateAvatar(file)

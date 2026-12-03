@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
-import type { Item, Kind } from '@t-box/todo-contracts'
+import type { Item, Kind, Step } from '@t-box/todo-contracts'
 
 import {
 
@@ -13,17 +13,17 @@ import {
   stepAt,
   stepOccurs,
 } from '@t-box/todo-contracts'
-import { AppIcon, Modal } from '@t-box/ui-kit'
+import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Editor from './Editor.vue'
 import PlanStepRow from './PlanStepRow.vue'
 import Statistics from './Statistics.vue'
 import { useItems } from './store'
 
 const props = defineProps<{ client: AppClient }>()
-const { rows, ready, busy, error, load, save } = useItems(props.client)
+const { rows, ready, busy, error, load, save, remove } = useItems(props.client)
 const tabs = ['我的待办', '循环清单', '长期计划', '统计']
 const icons = ['task', 'refresh', 'ledger', 'calendar']
 const tab = ref(0)
@@ -47,11 +47,39 @@ const byId = computed(
 const items = computed(() => [...byId.value.values()].map((r) => r.item))
 const series = computed(() => items.value.filter((x) => x.kind === 'list'))
 const plans = computed(() => items.value.filter((x) => x.kind === 'plan'))
+const category = ref('')
+const collections = computed(() => tab.value === 1 ? series.value : plans.value)
+const categories = computed(() => [...new Set(collections.value.map((item) => item.category || ''))].sort((a, b) => a.localeCompare(b, 'zh')))
+const categoryOptions = computed(() => [{ value: '', label: '全部分类' }, ...categories.value.map((name) => ({ value: 'category:' + name, label: name || '未分类' }))])
+watch(categoryOptions, (options) => {
+  if (!options.some((option) => option.value === category.value)) {
+    category.value = ''
+  }
+})
+const groups = computed(() => {
+  const items = collections.value.filter((x) => !category.value || 'category:' + (x.category || '') === category.value)
+  return [
+    { label: tab.value === 1 ? '使用中' : '进行中', items: items.filter((x) => !x.paused && !x.done) },
+    { label: '已暂停', items: items.filter((x) => x.paused && !x.done) },
+    { label: '已完成', items: items.filter((x) => x.done) },
+  ].filter((group) => group.items.length)
+})
+const removing = ref<{ id: string, title: string, revision: number } | null>(null)
+async function confirmRemove() {
+  const target = removing.value
+  if (target && await remove(target.id, target.revision)) {
+    removing.value = null
+    if (!categoryOptions.value.some((option) => option.value === category.value)) {
+      category.value = ''
+    }
+  }
+}
 const selected = computed(() => byId.value.get(detail.value)?.item)
 const revision = (x: Item) => byId.value.get(x.id)?.revision ?? 0
 const clone = (x: Item): Item => JSON.parse(JSON.stringify(x))
 const instant = () => new Date().toISOString()
 function go(n: number) {
+  category.value = ''
   tab.value = n
   detail.value = ''
   picked.value = ''
@@ -184,10 +212,17 @@ function ruleText(x?: Item) {
         : '')
   )
 }
+function unfinishedFirst(steps: Step[], day: string) {
+  return [...steps].sort((a, b) => Number(!!stepAt(a, day).done) - Number(!!stepAt(b, day).done))
+}
+function planCounts(plan: Item, day = currentDay.value) {
+  const steps = plan.steps.filter((step) => !step.repeat || stepOccurs(plan, step, day))
+  return { done: steps.filter((step) => stepAt(step, day).done).length, total: steps.length }
+}
 function progress(x: Item, day = currentDay.value) {
   if (x.steps.some((s) => s.repeat)) {
-    const steps = x.steps.filter((s) => !s.repeat || stepOccurs(x, s, day))
-    return steps.filter((s) => stepAt(s, day).done).length + ' / ' + steps.length + ' 项（含本期）'
+    const { done, total } = planCounts(x, day)
+    return done + ' / ' + total + ' 项（含本期）'
   }
   return x.steps.length
     ? x.steps.filter((s) => s.done).length + ' / ' + x.steps.length + ' 项'
@@ -660,7 +695,7 @@ onBeforeUnmount(() => {
                 @click.stop.prevent="finishPlanInstance(plan, currentDay)"
               >{{ planInstanceStatus(plan, currentDay) }}</button><AppIcon name="down" :size="15" /></summary>
               <PlanStepRow
-                v-for="step in plan.steps.filter(s => s.repeat ? stepOccurs(plan, s, currentDay) : !s.date || s.date === currentDay || (!picked && !s.done && s.date < today))"
+                v-for="step in unfinishedFirst(plan.steps.filter(s => s.repeat ? stepOccurs(plan, s, currentDay) : !s.date || s.date === currentDay || (!picked && !s.done && s.date < today)), currentDay)"
                 :key="step.id"
                 :step="stepAt(step, currentDay)"
                 :disabled="busy"
@@ -673,40 +708,60 @@ onBeforeUnmount(() => {
             {{ filter === "今天" ? "这一天没有安排" : "这里暂时没有事项" }}
           </p></template>
         <template v-else-if="tab < 3">
-          <div
-            v-for="x in tab === 1 ? series : plans"
-            :key="x.id"
-            class="item-link"
+          <SheetSelect
+            v-if="collections.length"
+            v-model="category"
+            label="筛选分类"
+            :options="categoryOptions"
+            desktop-modal
+          />
+          <section
+            v-for="group in groups"
+            :key="group.label"
+            class="collection-group"
           >
-            <button class="collection-open" @click="openCollection(x)">
-              <span class="item-icon"><AppIcon :name="icons[tab]" /></span><span class="item-text"><strong>{{ x.title }}</strong><small>{{
-                x.paused
-                  ? "已暂停"
-                  : x.done
-                    ? "已完成"
-                    : x.kind === "list"
-                      ? ruleText(x)
-                      : [x.date, x.end].filter(Boolean).join(" — ")
-                        || "未安排日期"
-              }}</small></span><small>{{
-                x.kind === "plan" ? progress(x) : x.steps.length + " 个检查项"
-              }}</small>
-              <AppIcon name="right" :size="15" />
-            </button>
-            <button
-              v-if="x.kind === 'plan' && planInstanceStatus(x, today)"
-              class="instance-action"
-              :disabled="busy || planInstanceStatus(x, today) === '本次已完成'"
-              @click="finishPlanInstance(x, today)"
-            >{{ planInstanceStatus(x, today) }}</button>
-            <button
-              v-for="occurrence in collectionPeriods.get(x.id)"
-              :key="occurrence.id"
-              class="instance-action"
-              :disabled="busy"
-              @click="toggle(occurrence)"
-            >{{ occurrence.done ? '撤销完成' : '完成本次' }}{{ (collectionPeriods.get(x.id)?.length || 0) > 1 ? ' · ' + occurrence.scheduled : '' }}</button>
-          </div>
+            <h2>{{ group.label }} <small>{{ group.items.length }}</small></h2>
+            <div
+              v-for="x in group.items"
+              :key="x.id"
+              class="item-link"
+            >
+              <button class="collection-open" @click="openCollection(x)">
+                <span class="item-icon"><AppIcon :name="icons[tab]" /></span><span class="item-text"><strong>{{ x.title }}</strong><small>{{ x.category ? x.category + " · " : "" }}{{
+                  x.paused
+                    ? "已暂停"
+                    : x.done
+                      ? "已完成"
+                      : x.kind === "list"
+                        ? ruleText(x)
+                        : [x.date, x.end].filter(Boolean).join(" — ")
+                          || "未安排日期"
+                }}</small></span><small>{{
+                  x.kind === "plan" ? progress(x) : x.steps.length + " 个检查项"
+                }}</small>
+                <AppIcon name="right" :size="15" />
+              </button>
+              <button
+                v-if="x.kind === 'plan' && planInstanceStatus(x, today)"
+                class="instance-action"
+                :disabled="busy || planInstanceStatus(x, today) === '本次已完成'"
+                @click="finishPlanInstance(x, today)"
+              >{{ planInstanceStatus(x, today) }}</button>
+              <button
+                v-for="occurrence in collectionPeriods.get(x.id)"
+                :key="occurrence.id"
+                class="instance-action"
+                :disabled="busy"
+                @click="toggle(occurrence)"
+              >{{ occurrence.done ? '撤销完成' : '完成本次' }}{{ (collectionPeriods.get(x.id)?.length || 0) > 1 ? ' · ' + occurrence.scheduled : '' }}</button>
+              <button
+                v-if="x.kind === 'list'"
+                class="remove-list"
+                :disabled="busy"
+                :aria-label="'移除' + x.title"
+                @click="removing = { id: x.id, title: x.title, revision: revision(x) }"
+              >移除</button>
+            </div></section>
           <p v-if="!(tab === 1 ? series : plans).length" class="empty">
             还没有{{ tab === 1 ? "循环清单" : "长期计划" }}，点「新建」添加。
           </p></template>
@@ -720,9 +775,8 @@ onBeforeUnmount(() => {
                              {{ m.name }}<b>{{ m.list.length }}</b>
                            </button>
                          </div>
-          <div class="columns">
-            <section>
-              <div class="section-head"><h2>未来七天安排</h2></div>
+          <Statistics :records="rows" :today="today">
+            <template #schedule>
               <div class="chart">
                 <button
                   v-for="d in week"
@@ -748,35 +802,31 @@ onBeforeUnmount(() => {
                   /><small>{{ d.slice(-5) }}</small>
                 </button>
               </div>
-            </section>
-            <section>
-              <div class="section-head"><h2>计划进度</h2></div>
+            </template>
+            <template #plans>
               <button
                 v-for="x in plans"
                 :key="x.id"
                 class="side-link"
                 @click="open(x)"
               >
-                {{ x.title }} <small>{{ progress(x) }}</small>
+                <span class="plan-meter"><span>{{ x.title }}</span><progress :max="planCounts(x).total || 1" :value="planCounts(x).done" /></span><small>{{ progress(x) }}</small>
               </button>
               <p v-if="!plans.length" class="empty">暂无计划</p>
-            </section>
-          </div>
-          <div class="section-head"><h2>循环清单概览</h2></div>
-          <button
-            v-for="x in series"
-            :key="x.id"
-            class="side-link"
-            @click="openCollection(x)"
-          >
-            {{ x.title }}<small>{{ x.paused ? "已暂停" : ruleText(x) }}</small>
-          </button>
-          <p v-if="!series.length" class="empty">暂无循环清单</p>
-          <Statistics
-            :records="rows"
-            :forecast="week.map(d => ({ date: d, count: lines.filter(l => !l.done && l.date === d).length }))"
-            :today="today"
-          /></template>
+            </template>
+            <template #lists>
+              <button
+                v-for="x in series"
+                :key="x.id"
+                class="side-link"
+                @click="openCollection(x)"
+              >
+                {{ x.title }}<small>{{ x.paused ? "已暂停" : ruleText(x) }}</small>
+              </button>
+              <p v-if="!series.length" class="empty">暂无循环清单</p>
+            </template>
+          </Statistics>
+        </template>
       </template>
       <template v-else>
         <div class="heading">
@@ -829,7 +879,7 @@ onBeforeUnmount(() => {
                                     </div>
           <div v-if="detailItem.kind === 'plan'">
             <PlanStepRow
-              v-for="step in detailItem.steps"
+              v-for="step in unfinishedFirst(detailItem.steps, dateView)"
               :key="step.id"
               :step="step.repeat && stepOccurs(detailItem, step, dateView) ? stepAt(step, dateView) : step"
               :disabled="busy || !!(step.repeat && (detailItem.done || detailItem.paused || !stepOccurs(detailItem, step, dateView)))"
@@ -929,6 +979,20 @@ onBeforeUnmount(() => {
     "
     @save="submit"
   />
+  <Modal
+    :open="!!removing"
+    title="移除循环清单？"
+    :busy="busy"
+    @close="removing = null"
+  >
+    <p>「{{ removing?.title }}」及其历史期次、打勾记录将一并删除。只想停止以后的安排，可以暂停清单。</p>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <template #footer><button :disabled="busy" @click="removing = null">取消</button><button
+      class="primary"
+      :disabled="busy"
+      @click="confirmRemove"
+    >确认移除</button></template>
+  </Modal>
   <Modal
     :open="confirmPlan"
     title="完成计划？"

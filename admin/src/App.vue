@@ -19,9 +19,11 @@ import LedgerCategoriesPage from './features/LedgerCategoriesPage.vue'
 import ModelsPage from './features/ModelsPage.vue'
 import OperationsPage from './features/OperationsPage.vue'
 import PaymentsPage from './features/PaymentsPage.vue'
+import PhoneLoginPage from './features/PhoneLoginPage.vue'
 import PromotionsPage from './features/PromotionsPage.vue'
 import ProvidersPage from './features/ProvidersPage.vue'
 import ResourcePackagesPage from './features/ResourcePackagesPage.vue'
+import ReviewAccountsPage from './features/ReviewAccountsPage.vue'
 import SupportPage from './features/SupportPage.vue'
 import SystemReleasesPage from './features/SystemReleasesPage.vue'
 import UsersPage from './features/UsersPage.vue'
@@ -70,6 +72,8 @@ const pages = {
     component: ResourcePackagesPage,
   },
   'payments': { title: '支付订单', symbol: 'model', component: PaymentsPage },
+  'review-accounts': { title: '审核测试账号', symbol: 'users', component: ReviewAccountsPage },
+  'phone-login': { title: '短信登录', symbol: 'users', component: PhoneLoginPage },
   'wechat-login': {
     title: '微信登录',
     symbol: 'users',

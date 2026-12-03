@@ -27,7 +27,7 @@ export const navigationGroups = [
     id: 'platform',
     title: '平台管理',
     symbol: 'lock',
-    pages: ['operations', 'configuration', 'wechat-login', 'users'],
+    pages: ['operations', 'configuration', 'wechat-login', 'phone-login', 'review-accounts', 'users'],
   },
 ] as const
 export type AdminPage = (typeof navigationGroups)[number]['pages'][number]

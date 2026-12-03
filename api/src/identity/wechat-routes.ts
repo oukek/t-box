@@ -18,6 +18,7 @@ export function registerWechatLogin(app: FastifyInstance, platform: PlatformServ
       reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer')
     })
     scope.get('/configuration', async () => ({ data: { enabled: (await service().configuration.view()).enabled } }))
+    scope.post('/bind/start', async (request) => ({ data: await service().start(request.body, request.ip, sessionDevice(deviceLabel(request.headers['user-agent']), request.headers['x-tbox-client']), await platform.identity.authenticate(bearer(request.headers.authorization))) }))
     scope.post('/start', async (request) => ({ data: await service().start(request.body, request.ip, sessionDevice(deviceLabel(request.headers['user-agent']), request.headers['x-tbox-client'])) }))
     scope.post('/collector/start', async (request) => {
       const body = request.body as { secret?: unknown } | null

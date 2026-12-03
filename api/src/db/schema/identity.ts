@@ -1,14 +1,18 @@
 import type { DatabaseSchema } from '@t-box/server-foundation/persistence/schema'
+import { accountExtension } from '../../identity/account-entities.js'
 import { loginHandoffExtension } from '../../identity/login-handoff.js'
 import { passwordAccountsExtension } from '../../identity/password-accounts.js'
+import { phoneSettingsExtension } from '../../identity/phone-configuration.js'
+import { phoneIdentityExtension } from '../../identity/phone-entities.js'
 import { userProfileExtension } from '../../identity/profile-entity.js'
+import { reviewAccountsExtension } from '../../identity/review-accounts.js'
 import { wechatAuthorizationExtension, wechatIdentityExtension } from '../../identity/wechat-schema.js'
 import { wechatUnionExtension } from '../../identity/wechat-union.js'
 import { promotionCreativeExtension, promotionExtension } from './promotions.js'
 
 export const identitySchema: DatabaseSchema = {
   id: 'identity',
-  extensions: [loginHandoffExtension, wechatIdentityExtension, userProfileExtension, wechatAuthorizationExtension, promotionExtension, promotionCreativeExtension, passwordAccountsExtension, wechatUnionExtension],
+  extensions: [loginHandoffExtension, wechatIdentityExtension, userProfileExtension, wechatAuthorizationExtension, promotionExtension, promotionCreativeExtension, passwordAccountsExtension, wechatUnionExtension, phoneIdentityExtension, phoneSettingsExtension, accountExtension, reviewAccountsExtension],
   tables: [
     `CREATE TABLE admin_sessions (
       token_hash char(64) NOT NULL,

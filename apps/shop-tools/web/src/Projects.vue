@@ -39,6 +39,9 @@ async function goBack() {
   await props.client.navigation.back()
 }
 async function navigate(next: string) {
+  if (next === 'assistant' && !props.showCreative) {
+    return
+  }
   if (workspace.value && !await workspace.value.flushProject()) {
     error.value = '计价表尚未保存，暂不能切换'
     return
@@ -207,7 +210,7 @@ async function loadTemplates() {
       role="alert"
     >{{ error }}</p>
     <CreativeStudio
-      v-if="section === 'assistant'"
+      v-if="showCreative && section === 'assistant'"
       :client="client"
       :templates="templates"
       temporary

@@ -3,6 +3,7 @@ import { identity, logout, openProfile, updateAvatar, updateNickname } from '@t-
 import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import { computed, ref } from 'vue'
+import AccountLinksPanel from './AccountLinksPanel.vue'
 import AccountSecurityPanel from './AccountSecurityPanel.vue'
 
 const logoutOpen = ref(false)
@@ -156,6 +157,7 @@ async function signOut() {
     <div class="settings-group">
       <h2>安全</h2>
       <div class="profile-menu">
+        <AccountLinksPanel />
         <AccountSecurityPanel />
       </div>
     </div>
