@@ -7,17 +7,16 @@ import type { PaymentGateway } from '../payments/gateway.js'
 import type { WechatAuthorization } from '../payments/wechat-authorization.js'
 import { BabyDiaryService } from '@t-box/baby-diary-server'
 import { calculatorBackend } from '@t-box/calculator-server'
-import { CalendarService } from '@t-box/calendar-server/service'
+import { calendarNotifications, CalendarService } from '@t-box/calendar-server'
 import { converterBackend } from '@t-box/converter-server'
 import { FinanceService } from '@t-box/ledger-server/finance/service'
 import { LedgerAccess } from '@t-box/ledger-server/ledgers/access'
-import { createLedgerRows } from '@t-box/ledger-server/ledgers/create'
 import { LedgerService } from '@t-box/ledger-server/ledgers/service'
 import { StatisticsService } from '@t-box/ledger-server/statistics/service'
 import { MomentsService } from '@t-box/moments-server'
 import { NotesService } from '@t-box/notes-server'
-import { ShopCatalog, ShopToolsService } from '@t-box/shop-tools-server'
-import { TimeService } from '@t-box/time-server/service'
+import { createCreativeModel, ShopCatalog, ShopToolsService } from '@t-box/shop-tools-server'
+import { timeNotifications, TimeService } from '@t-box/time-server'
 import { TodoService } from '@t-box/todo-server'
 import { createVault, loadEncryptionKey } from '../admin/crypto.js'
 import { ResourceAccessRegistry } from '../agent/access.js'
@@ -30,8 +29,9 @@ import {
 import { HostDownloadConfiguration } from '../application-platform/download-settings.js'
 import { ApplicationPlatform } from '../application-platform/service.js'
 import { ApplicationMarketPolicy } from '../application-platform/settings.js'
+import { dispatchAccountLifecycle } from '../applications/account-lifecycle.js'
+import { creativeServices } from '../applications/creative-services.js'
 import { createApplicationResourceAdapters } from '../applications/registry.js'
-import { shopCreativeModel } from '../applications/shop-creative.js'
 import { ProviderConcurrency } from '../billing/concurrency.js'
 import { BillingPricingService } from '../billing/pricing.js'
 import { BillingService } from '../billing/service.js'
@@ -136,7 +136,7 @@ export class PlatformService {
     this.todo = new TodoService(source)
     this.applications.bind('todo', this.todo.backend())
     this.shopCatalog = new ShopCatalog(source)
-    this.applications.bind('shop-tools', new ShopToolsService(source, (r) => shopCreativeModel(this, configuration, r)).backend())
+    this.applications.bind('shop-tools', new ShopToolsService(source, (r) => createCreativeModel(creativeServices(this, configuration, 'shop-tools', r))).backend())
     this.desktop = new DesktopService(source, this.applications)
     this.calendar = new CalendarService(source, configuration?.cache)
     this.time = new TimeService(source)
@@ -159,21 +159,14 @@ export class PlatformService {
       paymentConfiguration,
     )
     this.tasks = new TaskStore(source)
-    this.notifications = new NotificationService(source, async (userId, since) => {
-      const [calendar, time] = await Promise.all([this.calendar.reminders(userId, 'Asia/Shanghai', since), this.time.list(userId)])
-      return [...calendar.reminders, ...time.timers.filter((timer) => timer.deadline && ['running', 'completed'].includes(timer.status)).map((timer) => ({
-        key: `time:${timer.id}:${timer.deadline}`,
-        at: timer.deadline!,
-        title: timer.label,
-        body: '倒计时已结束',
-        destination: { appId: 'time', params: { tab: 'timers' } },
-      }))]
-    })
+    const notificationSources = [calendarNotifications(this.calendar), timeNotifications(this.time)]
+    this.notifications = new NotificationService(source, async (userId, since) =>
+      (await Promise.all(notificationSources.map((provider) => provider.reminders(userId, since)))).flat())
     this.operations = new OperationsService(source)
     // Runtime composition always supplies the WeChat account. Internal service
     // fixtures can construct the platform without an external identity provider.
     this.identity = new IdentityService(source, (db, userId) =>
-      createLedgerRows(db, userId, { name: '我的账本', template: 'daily' }), wechatAccount ? 'wechat' : 'internal')
+      dispatchAccountLifecycle('registered', db, userId), wechatAccount ? 'wechat' : 'internal', (db, userId) => dispatchAccountLifecycle('deactivated', db, userId))
     this.phoneConfiguration = new PhoneConfiguration(this.identity.source, createVault(loadEncryptionKey()))
     this.phoneLogin = new PhoneLoginService(this.identity, loadEncryptionKey(), () => this.phoneConfiguration.runtime())
     this.loginHandoff = new LoginHandoffService(source, this.identity)

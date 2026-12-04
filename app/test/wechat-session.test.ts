@@ -6,8 +6,11 @@ import { createServer } from 'vite'
 
 test('password-era browser credentials cannot restore the WeChat login store; new WeChat sessions persist', async () => {
   const dom = new JSDOM('', { url: 'https://tboxos.cn/' })
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: dom.window.localStorage })
+  const globals = ['window', 'navigator', 'localStorage', 'sessionStorage', 'location'] as const
+  const before = new Map(globals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  for (const key of globals) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] })
+  }
   const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'silent' })
   try {
     const user = { id: 'fixture', username: 'old_user', nickname: '旧账号', createdAt: '2026-10-28' }
@@ -28,10 +31,13 @@ test('password-era browser credentials cannot restore the WeChat login store; ne
   } finally {
     await server.close()
     dom.window.close()
-    if (before) {
-      Object.defineProperty(globalThis, 'localStorage', before)
-    } else {
-      Reflect.deleteProperty(globalThis, 'localStorage')
+    for (const key of globals) {
+      const descriptor = before.get(key)
+      if (descriptor) {
+        Object.defineProperty(globalThis, key, descriptor)
+      } else {
+        Reflect.deleteProperty(globalThis, key)
+      }
     }
   }
 })

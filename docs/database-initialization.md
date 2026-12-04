@@ -6,7 +6,9 @@
 
 **首次按 PM2 Actions 部署时不需要手动执行下面的命令。** 先创建空数据库和专用 MySQL 用户、填好 `shared/api.env`，再运行「后端部署（PM2）」并保持 `start_services` 勾选，工作流自动建表、写入默认数据并初始化管理员。只有本地开发或手动部署才使用下面的命令。管理员账号为 `admin`，随机密码见服务器 `shared/secrets/bootstrap-admin.txt`；已有账号不会重置。
 
-在 `api/.env` 配置 MySQL 后执行：
+API 与独立 worker 每次启动都会在连接数据库后、接受请求或执行任务前，调用同一套带 MySQL 命名锁的初始化与增量扩展流程。已完成的迁移只校验，不重复执行；失败则终止启动并关闭连接。开发热重启、`pnpm dev:api`、生产 `node dist/server.js` 和独立 worker 都适用，`synchronize` 仍关闭。自动迁移仅接管空库或已识别的基线，拒绝未知结构的已有库。
+
+如果数据库本身还不存在，先在 `api/.env` 配置 MySQL 并执行：
 
 ```bash
 pnpm db:init

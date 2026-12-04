@@ -39,7 +39,7 @@ export default defineConfig(({ mode }) => ({
     host: '0.0.0.0',
     port: 5173,
     strictPort: true,
-    proxy: { '/api': { target: 'http://127.0.0.1:6868', ws: true } },
+    proxy: { '/api': { target: process.env.TBOX_DEV_API_ORIGIN || 'http://127.0.0.1:6868', ws: true } },
   },
   build: {
     rollupOptions: { input: mode === 'desktop' ? 'index.html' : ['index.html', 'open.html'] },

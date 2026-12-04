@@ -93,5 +93,6 @@ export async function createRuntime(worker: boolean) {
       ],
     },
   })
+  app.log.info({ baseline: database.initialization.baseline, extensionsApplied: database.initialization.upgraded ?? 0 }, 'Database migrations ready')
   return { app, config }
 }

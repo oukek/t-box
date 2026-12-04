@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { BabyErrorCode, date, id, integer, object } from '@t-box/baby-diary-contracts'
 import { parseCare } from '@t-box/baby-diary-contracts/care'
 import { careDayBounds, careDays } from '@t-box/baby-diary-core'
+import { accountDisplayName, deactivatedAccounts } from '@t-box/server-foundation/persistence/account-status'
 import { Between, In, IsNull, LessThan, MoreThanOrEqual, Not } from 'typeorm'
 import { BabyCareEntity, BabyCareRevisionEntity, BabyDiaperEntity, BabyFeedingEntity } from './care-entities.js'
 
@@ -17,6 +18,7 @@ export class BabyCare {
     if (!rows.length) {
       return []
     }
+    const stopped = await deactivatedAccounts(db, rows.map((row) => row.author), 'baby-diary')
     const ids = rows.map((row) => row.id)
     const [feeds, diapers] = await Promise.all([
       db.getRepository(BabyFeedingEntity).find({ select: { eventId: true, parts: true }, where: { eventId: In(ids) } }),
@@ -25,7 +27,7 @@ export class BabyCare {
     const feedingById = new Map(feeds.map((feed) => [feed.eventId, feed]))
     const diaperById = new Map(diapers.map((diaper) => [diaper.eventId, diaper]))
     return rows.map((row) => {
-      const base = { id: row.id, babyId: row.babyId, occurredAt: row.occurredAt.toISOString(), endedAt: row.endedAt?.toISOString() ?? null, state: row.state, note: row.note, author: row.author, authorName: row.authorName, revision: row.revision, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(), deletedAt: row.deletedAt?.toISOString() ?? null }
+      const base = { id: row.id, babyId: row.babyId, occurredAt: row.occurredAt.toISOString(), endedAt: row.endedAt?.toISOString() ?? null, state: row.state, note: row.note, author: row.author, authorName: accountDisplayName(row.authorName, stopped.has(row.author)), revision: row.revision, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(), deletedAt: row.deletedAt?.toISOString() ?? null }
       if (row.kind === 'feeding') {
         const detail = feedingById.get(row.id)
         if (!detail) {

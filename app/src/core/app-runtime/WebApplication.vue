@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { RuntimeDescriptor } from '@t-box/app-contracts'
+import type { ApplicationManifest, RuntimeDescriptor } from '@t-box/app-contracts'
 import type { LaunchStage } from './launchState'
 import type { ApplicationPackage } from './resources/contracts'
 import { SdkErrorCode } from '@t-box/app-sdk'
 import { AppIcon } from '@t-box/ui-kit'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { applicationFramePolicy } from '../../applications/public-entries'
 import { ErrorCode } from '../../error-codes'
 import { getApplication } from '../applications'
 import { backFromApplication } from '../navigation'
@@ -12,13 +13,14 @@ import { request } from '../network'
 import { identity } from '../session'
 import ApplicationLaunch from './ApplicationLaunch.vue'
 import { connectFrame, descriptor } from './bridge'
-import { refreshCatalog } from './catalog'
+import { appCatalog, refreshCatalog } from './catalog'
 import { checkDevelopmentEntry } from './developmentEntry'
 import { launchStateKey } from './launchState'
 import { localApplications } from './localApplications'
 import { applicationResources, runtimePackage } from './resources'
 import { LaunchRecovery } from './resources/recovery'
 import { measureLaunch } from './resources/telemetry'
+import { manifestForRuntime, runningManifests } from './runningManifest'
 import { APPLICATION_FRAME_SANDBOX } from './sandbox'
 
 const props = defineProps<{
@@ -47,6 +49,7 @@ let epoch = 0
 let connection: ReturnType<typeof connectFrame> | undefined
 let pkg: ApplicationPackage | undefined
 let authorizedRuntime: RuntimeDescriptor | undefined
+let loadedManifest: ApplicationManifest | undefined
 let measured: ReturnType<typeof measureLaunch> | undefined
 let deadline: ReturnType<typeof setTimeout> | undefined
 let failing = false
@@ -57,6 +60,7 @@ async function fail(cause: unknown, generation: number) {
     return
   }
   failing = true
+  runningManifests.delete(props.appId)
   clearTimeout(deadline)
   connection?.close()
   const failed = authorizedRuntime
@@ -99,10 +103,12 @@ async function load() {
   measured = measureLaunch(props.appId)
   const generation = ++epoch
   authorizedRuntime = undefined
+  loadedManifest = undefined
   pkg = undefined
   failing = false
   connection?.close()
   runtime.value = undefined
+  runningManifests.delete(props.appId)
   loading.value = true
   error.value = ''
   if (launch) {
@@ -116,6 +122,7 @@ async function load() {
     }
     measured.report.releaseId = next.releaseId
     authorizedRuntime = next
+    loadedManifest = manifestForRuntime(props.appId, next.releaseId, appCatalog.entries, localApplications.releases)
     pkg = runtimePackage(next)
     if (!pkg && !navigator.onLine) {
       throw SdkErrorCode.NETWORK_REQUIRED('当前应用使用在线开发资源。离线使用需要先安装正式构建的应用资源')
@@ -171,6 +178,9 @@ async function connected() {
         applicationResources.healthy(runtime.value!.subject, pkg)
       }
       measured?.finish('ready')
+      if (loadedManifest) {
+        runningManifests.set(props.appId, loadedManifest)
+      }
       updateStage('ready')
     }
   } catch (e) {
@@ -193,6 +203,7 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => {
+  runningManifests.delete(props.appId)
   clearTimeout(deadline)
   measured?.finish('cancelled')
   epoch++
@@ -212,6 +223,7 @@ async function repairAndLoad() {
   clearTimeout(deadline)
   connection?.close()
   runtime.value = undefined
+  runningManifests.delete(props.appId)
   loading.value = true
   error.value = ''
   updateStage('resources')
@@ -267,7 +279,7 @@ async function repairAndLoad() {
       :inert="loading"
       :sandbox="APPLICATION_FRAME_SANDBOX"
       referrerpolicy="strict-origin-when-cross-origin"
-      :allow="appId === 'moments' ? 'clipboard-write; web-share' : 'clipboard-write'"
+      :allow="applicationFramePolicy(appId)"
       @load="connected"
     />
     <p

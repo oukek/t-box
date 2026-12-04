@@ -6,6 +6,7 @@ import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { applicationModules } from './applications/registry'
+import ApplicationMenu from './components/ApplicationMenu.vue'
 import AppSwitcher from './components/AppSwitcher.vue'
 import ApplicationSurface from './core/app-runtime/ApplicationSurface.vue'
 import { closeApplicationRuntimes, prepareApplicationForClose } from './core/app-runtime/bridge'
@@ -41,6 +42,7 @@ import InstallDesktop from './core/web-release/InstallDesktop.vue'
 import WebReleaseDialog from './core/web-release/WebReleaseDialog.vue'
 import ApplicationCapabilitiesPage from './features/applications/ApplicationCapabilitiesPage.vue'
 import ApplicationsPage from './features/applications/ApplicationsPage.vue'
+import { useDesktopWallpaper } from './features/applications/useDesktopWallpaper'
 import AssistantHost from './features/assistant/AssistantHost.vue'
 import PaymentHandoffPage from './features/billing/PaymentHandoffPage.vue'
 import { recoverNativeCheckout } from './features/billing/pendingCheckout'
@@ -63,6 +65,7 @@ import PromotionShareDialog from './features/promotions/PromotionShareDialog.vue
 import { openPromotionShare } from './features/promotions/share'
 import ResourcesPage from './features/resources/ResourcesPage.vue'
 
+const wallpaperStyle = useDesktopWallpaper()
 const currentApplication = computed(() =>
   navigation.application
     ? getApplication(navigation.application.appId)
@@ -108,7 +111,7 @@ function moveWindow(event: PointerEvent, item: AppWindow) {
   const freeX = window.innerWidth - rect.width
   const freeY = window.innerHeight - rect.height
   item.x = Math.min(window.innerWidth - 144, Math.max(80 - rect.width, event.clientX - drag.offsetX)) - freeX / 2
-  item.y = Math.min(window.innerHeight - 36, Math.max(0, event.clientY - drag.offsetY)) - freeY / 2
+  item.y = Math.min(window.innerHeight - 36, Math.max(hasWindowBar.value ? 44 : 0, event.clientY - drag.offsetY)) - freeY / 2
 }
 const openedWindows = new WeakSet<Element>()
 const windowAnimations = new WeakMap<Element, Animation>()
@@ -198,7 +201,7 @@ const loginPrompt = computed(() => {
     memory: ['记忆管理', '登录后查看和管理方舟记住的个人信息。'],
     account: ['个人资料', '登录后修改头像、昵称，管理自己的账号。'],
   }
-  const [title, description] = pages[navigation.screen] ?? [currentApplication.value?.name || '个人空间', '此功能需要登录账号。日历、时间等本地工具可以继续使用。']
+  const [title, description] = pages[navigation.screen] ?? [currentApplication.value?.name || '个人空间', '此功能需要登录账号。支持免登录的本地工具可以继续使用。']
   return { title, description }
 })
 const stopCatalogSync = startCatalogSync()
@@ -276,7 +279,7 @@ onBeforeUnmount(() => {
   >当前离线，本地计算可继续使用。云端数据、AI 和支付需要联网。</aside>
   <div
     class="super-app"
-    :class="{ 'super-app--detail': navigation.screen !== 'applications' }"
+    :class="{ 'super-app--detail': navigation.screen !== 'applications', 'super-app--menubar': hasWindowBar }"
     :inert="assistantFullscreen || undefined"
   >
     <a
@@ -295,13 +298,35 @@ onBeforeUnmount(() => {
       }"
       tabindex="-1"
     >
-      <header v-if="navigation.screen === 'applications'" class="desktop-topbar">
-        <a
-          class="desktop-brand"
-          href="#/"
-          @click.prevent="navigateTab('applications')"
-        ><BrandMark class="desktop-brand-mark" /><span>T方舟</span></a>
+      <div
+        v-if="onDesktop || hasWindowBar"
+        class="desktop-wallpaper"
+        :class="{ 'desktop-wallpaper--strip': !onDesktop }"
+        :style="wallpaperStyle"
+        aria-hidden="true"
+      />
+      <header
+        v-if="hasWindowBar || navigation.screen === 'applications'"
+        class="desktop-topbar"
+        :class="{ 'desktop-topbar--menu': hasWindowBar }"
+      >
+        <div class="desktop-topbar__identity">
+          <a
+            v-if="!hasWindowBar"
+            class="desktop-brand"
+            aria-label="返回方舟桌面"
+            href="#/"
+            @click.prevent="navigateTab('applications')"
+          ><BrandMark class="desktop-brand-mark" /><span v-if="!hasWindowBar || activeId">T方舟</span></a>
+          <ApplicationMenu v-if="hasWindowBar" brand />
+          <ApplicationMenu v-if="hasWindowBar && activeId" :app-id="activeId" />
+        </div>
         <div class="desktop-topbar__actions">
+          <button
+            v-if="hasWindowBar && navigation.screen !== 'applications'"
+            class="desktop-action"
+            @click="navigateTab('applications')"
+          >应用桌面</button>
           <InstallDesktop v-if="isWebHost && !desktopShell" />
           <NotificationBell v-if="identity.user" />
           <button

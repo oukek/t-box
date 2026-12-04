@@ -15,7 +15,6 @@ import { createHash, randomUUID } from 'node:crypto'
 import { APP_SDK_VERSION, validateRelease } from '@t-box/app-contracts'
 import { ApiError } from '@t-box/server-foundation/errors'
 import { jsonDocument } from '@t-box/server-foundation/persistence/columns'
-import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
 import { In, IsNull } from 'typeorm'
 import {
   ApplicationInstallationEntity,
@@ -25,6 +24,7 @@ import {
   ApplicationReleaseEntity,
 } from '../db/records/applications-entities.js'
 import { ErrorCode } from '../error-codes.js'
+import { assertAccountActive } from '../identity/deactivation-entities.js'
 import { HostDownloadConfiguration } from './download-settings.js'
 import { publicLocalReleases } from './public-local.js'
 import { isDevelopmentRelease } from './release-source.js'
@@ -356,6 +356,7 @@ export class ApplicationPlatform {
   }
 
   async bootstrap(userId: string) {
+    await assertAccountActive(this.source.manager, userId)
     await this.initialize()
     // Database publication is shared across API workers; a local invalidation alone is insufficient.
     const stamp = hash(
@@ -449,14 +450,7 @@ export class ApplicationPlatform {
           const installed = await this.release(row.release_id)
           if (installed.runtime.type === 'shell') {
             await this.source.transaction(async (db) => {
-              await db
-                .getRepository(AppUserEntity)
-                .find({
-                  select: { id: true },
-                  where: { id: userId },
-                  lock: { mode: 'pessimistic_write' },
-                })
-                .then((rows) => rows.map((row) => ({ id: row.id })))
+              await assertAccountActive(db, userId, true)
               await db.getRepository(ApplicationInstallationEntity).update(
                 {
                   user_id: userId,
@@ -745,14 +739,7 @@ export class ApplicationPlatform {
     }
     const requestHash = hash({ action, releaseId, grants: [...grants].sort(), ...(options.rollbackFrom ? { rollbackFrom: options.rollbackFrom } : {}) })
     const op = await this.source.transaction(async (db) => {
-      await db
-        .getRepository(AppUserEntity)
-        .find({
-          select: { id: true },
-          where: { id: userId },
-          lock: { mode: 'pessimistic_write' },
-        })
-        .then((rows) => rows.map((row) => ({ id: row.id })))
+      await assertAccountActive(db, userId, true)
       const existing = await db
         .getRepository(ApplicationLifecycleOperationEntity)
         .findOne({
@@ -1077,6 +1064,7 @@ export class ApplicationPlatform {
       return
     }
     try {
+      await assertAccountActive(this.source.manager, op.user_id)
       const release = await this.release(op.release_id)
       const backend = this.backends.get(release.backend.binding)
       if (release.backend.type !== 'none' && !backend) {

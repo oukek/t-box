@@ -39,7 +39,7 @@
 pnpm dev
 ```
 
-启动器依次执行 `pnpm install --frozen-lockfile --prefer-offline --prod=false`、构建 Node 依赖与应用声明，再启动 API。`/api/v1/health` 确认 MySQL 可用后，才启动宿主、后台、全部独立应用和产物服务。准备成功只显示阶段摘要；失败保留完整输出。健康检查最多等待 90 秒，失败会保留 `[api]` 错误并停止服务。Redis 是可选缓存，不阻塞网页启动。锁文件与 package.json 不一致时，先运行 `pnpm install` 更新锁文件；不会在启动时擅自改锁。
+启动器依次执行 `pnpm install --frozen-lockfile --prefer-offline --prod=false`、构建 Node 依赖与应用声明，再启动 API。`/api/v1/health` 确认 MySQL 可用后，才启动宿主、后台、全部独立应用和产物服务。准备、构建与运行过程均持续输出日志。健康检查最多等待 90 秒，失败会保留 `[api]` 错误并停止服务。Redis 是可选缓存，不阻塞网页启动。锁文件与 package.json 不一致时，先运行 `pnpm install` 更新锁文件；不会在启动时擅自改锁。
 
 API 开发命令通过 `scripts/dev-api.mjs` 生成仅用于开发的 tsconfig，按 workspace 的公开 `exports` 把 Node 包的 dist 入口映射到对应 src；根入口、子路径与传递依赖使用相同规则。`tsx watch` 直接监听实际使用的源码，因此不再为每个包同时运行一个 TypeScript 编译器，也不会在启动时因为批量改写 dist 反复重启 API。生产构建仍按依赖顺序生成并使用 dist。`pnpm dev:packages` 仅供需要观察编译产物的独立开发流程使用，日常 `pnpm dev` 不需要同时运行它。
 
@@ -91,3 +91,12 @@ pnpm apps:submit:local all
 修改 Vite 配置、包 exports 或新增 workspace 包后，完整启动命令需要重启一次，以重新生成 Node 源码入口；无需为新应用手写解析别名。新应用生成器也已包含统一插件。
 
 回归测试覆盖：没有 dist 和 node_modules 链接的临时 workspace、过期 dist、跨包与子路径导入、未声明依赖、原先的 shared/converter 报错路径、开发准备失败，以及偏好延迟和账号切换。
+
+
+### 项目工作台与脚本维护
+
+运行 `pnpm workbench`（原 `pnpm release:ui` 入口保留），打开 `http://127.0.0.1:4186`。本地开发和发布计划统一使用 Vue 3。启动/停止/重启、配置读写、发布确认与日志订阅通过同一条 WebSocket 通信；浏览器没有定时查询状态的请求。连接中断会禁用操作，重连后同步最新状态和最近日志，不自动重发操作。
+
+API 环境配置保存到本地 `api/.env`。文件监听负责接收编辑器的外部修改，发布 worker 的 IPC 和发布回执文件变化驱动发布状态推送。GitHub Actions 仍通过后端原有远端接口查询进度；仅在订阅日志时按可用性重试日志下载，GitHub 暂未提供的运行中日志不会伪装成实时输出。
+
+2026-12-04 脚本核查：删除已被 Vue 发布组件替代的 `scripts/release-dashboard/page.js`，移除旧轮询及 HTTP 操作接口。其余脚本已检查 package.json、GitHub Actions、源码 import、测试和文档引用：`test-*.mjs` 是正式验证入口，`pack-oss-tools.mjs` 是文档约定的部署工具，`export-store-images.mjs` 用于重建上架图片，均继续保留。新增工作台测试纳入 `pnpm test:application-release`，不按文件名或最近使用时间删除正式脚本。

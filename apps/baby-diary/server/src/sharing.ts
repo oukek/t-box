@@ -16,6 +16,7 @@ import {
   parseScopes,
   text,
 } from '@t-box/baby-diary-contracts'
+import { accountDisplayName, deactivatedAccounts } from '@t-box/server-foundation/persistence/account-status'
 import { babyColumns, memberColumns } from './access.js'
 import {
   BabyInviteEntity,
@@ -79,14 +80,15 @@ export class BabySharing {
       this.domain.source.manager,
       true,
     )
-    return (
-      await this.domain.source.getRepository(BabyMemberEntity).find({
-        select: memberColumns,
-        where: { babyId },
-        order: { joinedAt: 'ASC' },
-      })
-    ).map(({ babyId: _, joinedAt, ...m }) => ({
+    const rows = await this.domain.source.getRepository(BabyMemberEntity).find({
+      select: memberColumns,
+      where: { babyId },
+      order: { joinedAt: 'ASC' },
+    })
+    const stopped = await deactivatedAccounts(this.domain.source.manager, rows.map((row) => row.subject), 'baby-diary')
+    return rows.map(({ babyId: _, joinedAt, ...m }) => ({
       ...m,
+      displayName: accountDisplayName(m.displayName, stopped.has(m.subject)),
       joinedAt: joinedAt.toISOString(),
     }))
   }
@@ -400,6 +402,9 @@ export class BabySharing {
       'own',
       undefined,
       async (db) => {
+        if ((await deactivatedAccounts(db, [target], 'baby-diary')).has(target)) {
+          throw BabyErrorCode.BABY_MEMBER_INVALID('不能向已永久停用的成员转让档案')
+        }
         const next = await db.getRepository(BabyMemberEntity).findOne({
           select: memberColumns,
           where: { babyId, subject: target },

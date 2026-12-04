@@ -16,10 +16,8 @@ import { preferences } from '../../core/preferences'
 import { identity } from '../../core/session'
 import { useAppDrag } from './useAppDrag'
 import { useDesktop } from './useDesktop'
-import { useDesktopWallpaper } from './useDesktopWallpaper'
 
 const desktop = useDesktop()
-const wallpaperStyle = useDesktopWallpaper()
 const iconStyle = computed(() => {
   const size = desktopIconSizes[preferences.iconSize]
   return {
@@ -215,11 +213,6 @@ const status = computed(() =>
     @keydown.esc="finish"
     @click="desktopClick"
   >
-    <div
-      class="desktop-wallpaper"
-      :style="wallpaperStyle"
-      aria-hidden="true"
-    />
     <button
       v-if="editing"
       class="desktop-control is-done"

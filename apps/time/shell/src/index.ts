@@ -16,7 +16,7 @@ export function createTimeShellModule(load: () => Promise<{ default: Component }
     installation: { kind: 'system' },
     parseParams: parseTimeParams,
     props: (params, context) => ({ appId: 'time', params, openRevision: context.openRevision, persistentNavigation: true }),
-    sdk: { restPrefixes: ['/time'], storage: true, reminders: reminderHostAction, legacyStorageKeys: {
+    sdk: { loginIntent: (params) => Object.keys(params).length === 1 && params.appId === 'profile', restPrefixes: ['/time'], storage: true, reminders: reminderHostAction, legacyStorageKeys: {
       'time.clocks.v1': (userId) => `tbox.time:${userId}:clocks`,
       'time.stopwatch.v1': (userId) => `tbox.time:${userId}:stopwatch`,
     } },

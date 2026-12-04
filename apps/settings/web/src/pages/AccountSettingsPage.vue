@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { identity, logout, openProfile, updateAvatar, updateNickname } from '@t-box/app-shell-sdk'
+import { legalDocuments } from '@t-box/shared'
 import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { computed, ref } from 'vue'
+import AccountDeactivationPanel from './AccountDeactivationPanel.vue'
 import AccountLinksPanel from './AccountLinksPanel.vue'
 import AccountSecurityPanel from './AccountSecurityPanel.vue'
 
@@ -161,6 +164,8 @@ async function signOut() {
         <AccountSecurityPanel />
       </div>
     </div>
+    <AccountDeactivationPanel />
+    <PolicyLinks :documents="legalDocuments" />
     <div class="settings-session-actions">
       <button class="settings-logout" @click="logoutOpen = true">
         <AppIcon name="logout" :size="18" />退出登录

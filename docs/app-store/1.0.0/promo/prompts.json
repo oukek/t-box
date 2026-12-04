@@ -1,0 +1,56 @@
+{
+  "tool": "image_gen built-in",
+  "referenceSource": "Existing repository screenshots; no simulator used",
+  "images": [
+    {
+      "device": "iphone",
+      "file": "upload/iphone/01-home.png",
+      "prompt": "Create ONE polished Chinese App Store promotional screenshot for T方舟, iPhone portrait, target 1320×2868 pixels. Use the REAL phone-home.png screenshot as reference; preserve mountain/lake wallpaper, T方舟 branding, clock, all ten entries 电商助手、宝宝日记、计算器、单位换算、时间、应用市场、设置 plus dock 待办事项、记账、日历. Remove 安装方舟. Warm ivory, deep forest green headline '日常所需，一处打开', subtitle '清单 · 记账 · 日历 · 实用工具', small brand T方舟, large straight-on phone lower 75%, narrow dark frame, sage curve and soft shadow. No invented functions, no AI."
+    },
+    {
+      "device": "iphone",
+      "file": "upload/iphone/02-converter.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPhone portrait ratio 1320:2868. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '单位换算，一目了然', exact smaller subtitle '长度 · 温度 · 面积 · 更多单位'. A single large straight-on phone device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "iphone",
+      "file": "upload/iphone/03-time.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPhone portrait ratio 1320:2868. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '世界时间，抬眼即知', exact smaller subtitle '世界时钟 · 倒计时 · 秒表'. A single large straight-on phone device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "iphone",
+      "file": "upload/iphone/04-todo.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPhone portrait ratio 1320:2868. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '把计划，变成完成', exact smaller subtitle '每日待办 · 循环清单 · 长期计划'. A single large straight-on phone device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "iphone",
+      "file": "upload/iphone/05-ledger.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPhone portrait ratio 1320:2868. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '每一笔，都有着落', exact smaller subtitle '收支记录 · 分类统计 · 共享账本'. A single large straight-on phone device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "ipad",
+      "file": "upload/ipad/01-home.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPad portrait ratio 2064:2752. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '日常所需，一处打开', exact smaller subtitle '清单 · 记账 · 日历 · 实用工具'. A single large straight-on iPad device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. All 10 actual home app entries MUST be readable: 待办事项、记账、日历、电商助手、宝宝日记、计算器、单位换算、时间、应用市场、设置. Preserve mountain lake wallpaper. Remove 安装方舟 web-install control only. Show home in landscape iPad inside portrait poster if necessary. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "ipad",
+      "file": "upload/ipad/02-converter.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPad portrait ratio 2064:2752. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '单位换算，一目了然', exact smaller subtitle '分类选择 · 多单位结果同屏查看'. A single large straight-on iPad device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "ipad",
+      "file": "upload/ipad/03-time.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPad portrait ratio 2064:2752. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '世界时间，抬眼即知', exact smaller subtitle '世界时钟 · 倒计时 · 秒表'. A single large straight-on iPad device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "ipad",
+      "file": "upload/ipad/04-todo.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPad portrait ratio 2064:2752. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '把计划，变成完成', exact smaller subtitle '每日待办 · 循环清单 · 长期计划'. A single large straight-on iPad device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    },
+    {
+      "device": "ipad",
+      "file": "upload/ipad/05-ledger.png",
+      "prompt": "Create ONE Chinese App Store promotional screenshot for T方舟, iPad portrait ratio 2064:2752. First attached image is the REAL app UI reference and must remain accurate, including its labels, controls, numbers and layout. Second attached image is STYLE REFERENCE ONLY, match its warm ivory background, deep forest green typography, small T方舟 brand at top, restrained sage curved accent, narrow dark device frame and soft shadow. Main exact Chinese headline '每一笔，都有着落', exact smaller subtitle '收支记录 · 分类统计 · 共享账本'. A single large straight-on iPad device filling lower 75% of image shows the first image UI. Keep generous but not excessive top space, large legible type, ultra sharp interface. No invented features, no AI badges, no other apps, no floating invented cards, no Apple logos. Use the screenshot's exact actual app colors and hierarchy inside the device. UI must be large and legible; all core controls remain visible. Final standalone image, not contact sheet."
+    }
+  ]
+}

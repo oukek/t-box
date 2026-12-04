@@ -28,6 +28,7 @@ import {
   DesktopLayoutEntity,
 } from '../desktop/entity.js'
 import { accountEntities } from '../identity/account-entities.js'
+import { AccountDeactivation, DeactivationTicket } from '../identity/deactivation-entities.js'
 import { LoginHandoff } from '../identity/login-handoff.js'
 import { PasswordAccount } from '../identity/password-accounts.js'
 import { PhoneSettings } from '../identity/phone-configuration.js'
@@ -276,6 +277,8 @@ export const entities = [
   UserProfileEntity,
   ...wechatIdentityEntities,
   ...accountEntities,
+  AccountDeactivation,
+  DeactivationTicket,
   ReviewAccount,
   ...phoneIdentityEntities,
   PhoneSettings,

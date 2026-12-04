@@ -2,10 +2,18 @@ import type { DependencyHealth } from './app.js'
 import type { getConfig } from './config.js'
 import { createClient } from 'redis'
 import { createDataSource } from './db/data-source.js'
+import { initializeDatabase } from './db/initialize.js'
+import { databaseSchemas } from './db/schema/index.js'
 import { ErrorCode } from './error-codes.js'
 
 export async function createDatabase(config: ReturnType<typeof getConfig>) {
   const source = await createDataSource(config.mysql).initialize()
+  // API and dedicated workers share the same locked, versioned startup barrier.
+  // Do not serve requests against an older schema or silently adopt an unknown database.
+  const initialization = await initializeDatabase(source, databaseSchemas).catch(async (error: unknown) => {
+    await source.destroy()
+    throw error
+  })
   const redis = config.redis
     ? createClient({
         ...config.redis,
@@ -25,6 +33,7 @@ export async function createDatabase(config: ReturnType<typeof getConfig>) {
   void redis?.connect().catch(() => {})
 
   return {
+    initialization,
     source,
     redis,
     async health(): Promise<DependencyHealth> {

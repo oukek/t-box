@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { iconSizeOptions } from '@t-box/app-contracts'
 import { appInfo, backFromApplication, identity, navigation, openAccountSettings, openDevicePermissions, openShortcuts, openSystemVersion, preferences, setPreference, tabLabel } from '@t-box/app-shell-sdk'
+import { legalDocuments } from '@t-box/shared'
 import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { ref } from 'vue'
 import WallpaperSettings from './WallpaperSettings.vue'
 
@@ -125,6 +127,7 @@ function sizeKeydown(event: KeyboardEvent) {
         </div>
       </div>
     </div>
+    <PolicyLinks :documents="legalDocuments" />
     <Modal
       :open="aboutOpen"
       :title="`关于 ${appInfo.name}`"

@@ -15,9 +15,12 @@ import { digest, hashPassword, verifyPassword } from '../admin/crypto.js'
 import { password } from '../admin/validation.js'
 import { ErrorCode } from '../error-codes.js'
 import { AccountAccessService } from './accounts.js'
+import { assertAccountActive } from './deactivation-entities.js'
+import { AccountDeactivationService } from './deactivation.js'
 import { renewalExpiry, sessionDays } from './session-policy.js'
 
 export class IdentityService {
+  readonly deactivation = new AccountDeactivationService(this)
   readonly accounts = new AccountAccessService(this)
   private readonly touched = new Map<string, number>()
   private readonly attempts = new Map<
@@ -33,6 +36,7 @@ export class IdentityService {
       userId: string,
     ) => Promise<unknown>,
     private readonly authentication: 'wechat' | 'internal' = 'wechat',
+    readonly onDeactivated?: (db: EntityManager, userId: string) => Promise<void>,
   ) {}
 
   limit(key: string, max = 20, ttl = 15 * 60_000) {
@@ -54,6 +58,7 @@ export class IdentityService {
     user: AppUser,
     device = '未知设备',
   ): Promise<UserSession> {
+    await assertAccountActive(db, user.id, true)
     const token = randomBytes(32).toString('hex')
     await db.getRepository(UserSessionEntity).insert({
       tokenHash: digest(token),
@@ -201,7 +206,7 @@ export class IdentityService {
       .innerJoin('app_users', 'u', 'u.id=s.user_id')
       .leftJoin('app_user_profiles', 'w', 'w.user_id=u.id')
       .where(
-        's.token_hash=:p0 AND s.expires_at>UTC_TIMESTAMP(3) AND u.enabled=TRUE',
+        's.token_hash=:p0 AND s.expires_at>UTC_TIMESTAMP(3) AND u.enabled=TRUE AND NOT EXISTS (SELECT 1 FROM account_deactivations d WHERE d.user_id=u.id)',
       )
       .setParameters({ p0: sessionHash })
     if (this.authentication === 'wechat') {

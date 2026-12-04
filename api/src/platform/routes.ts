@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { PlatformService } from './service.js'
 import { registerLedger } from '@t-box/ledger-server'
+import { momentsRoutes } from '@t-box/moments-server'
+import { collectorRoutes } from '@t-box/shop-tools-server'
+import { registerApplicationRoutes } from '../application-platform/routes-adapter.js'
 import { ErrorCode } from '../error-codes.js'
 import { registerPhoneLogin } from '../identity/phone-routes.js'
 import { deviceLabel } from '../identity/security.js'
@@ -38,22 +41,8 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
     await p.notifications.read(await principal(req), req.params.id, req.body?.read !== false)
     return reply.code(204).send()
   })
-  app.post('/api/v1/moments/shared', { bodyLimit: 512, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
-    reply.header('Cache-Control', 'no-store')
-    const body = req.body as { code?: unknown, index?: unknown } | null
-    try {
-      return { data: await p.moments.readShare(body?.code, body?.index ?? 0) }
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'MOMENTS_SHARE_UNAVAILABLE') {
-        throw error
-      }
-      return reply.code(404).send({ error: { message: '分享码无效、内容已更新或分享已结束' } })
-    }
-  })
-  app.post('/api/v1/collector/products', { bodyLimit: 1600000 }, async (req) => {
-    const actor = await principal(req)
-    return { data: await p.shopCatalog.collect(p.applications.subject(actor.user.id, 'shop-tools'), (req.body as { products?: unknown })?.products) }
-  })
+  registerApplicationRoutes(app, 'moments', momentsRoutes(p.moments), principal, (userId, appId) => p.applications.subject(userId, appId))
+  registerApplicationRoutes(app, 'shop-tools', collectorRoutes(p.shopCatalog), principal, (userId, appId) => p.applications.subject(userId, appId))
   app.post('/api/v1/auth/password/login', async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     return { data: await p.identity.login(req.body, req.ip, sessionDevice(deviceLabel(req.headers['user-agent']), req.headers['x-tbox-client']), true) }
@@ -76,6 +65,18 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
   app.post('/api/v1/auth/accounts/switch', async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     return { data: await p.identity.accounts.switch(req.body, await principal(req), sessionDevice(deviceLabel(req.headers['user-agent']), req.headers['x-tbox-client'])) }
+  })
+  app.post('/api/v1/auth/accounts/unbind', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return { data: await p.identity.accounts.unbind(req.body, await principal(req)) }
+  })
+  app.post('/api/v1/auth/account/deactivation/prepare', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return { data: await p.identity.deactivation.prepare(await principal(req)) }
+  })
+  app.post('/api/v1/auth/account/deactivation', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return { data: await p.identity.deactivation.confirm(req.body, await principal(req)) }
   })
   registerWechatLogin(app, p)
   registerPromotions(app, p)

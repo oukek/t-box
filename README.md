@@ -23,7 +23,7 @@ pnpm dev
 
 **第一次部署**按 [OSS 网站与 PM2 后端部署手册](docs/first-deployment.md) 操作。**网页和 Mac 已在线、准备切换统一发布并首次打 iOS 包**，直接按 [逐步操作单](docs/ios-app-store-release.md) 操作。
 
-本地执行 `pnpm release:ui` 可打开可视化发布工作台，执行 `pnpm release --plan` 可预览本批顺序。配置凭据、并行构建、确认上线和断点续跑见根目录的[更新与发布清单](更新与发布清单.md)。
+本地执行 `pnpm workbench` 可打开项目工作台（http://127.0.0.1:4186），原 `pnpm release:ui` 入口保留。工作台支持一键启动、停止、重启 API、主站、管理后台与全部子应用，并通过 WebSocket 实时查看运行日志、发布状态与确认提示（页面不轮询）；API 配置按组通过弹窗编辑，保存到本地 `api/.env`，运行中修改后需重启生效。密钥只显示配置状态，留空不修改，显式清空才移除值。MySQL 等外部依赖仍需自行启动，首次初始化仍执行 `pnpm db:init`。关闭工作台进程会停止由它启动的开发服务。发布计划仍在同一工作台中，执行 `pnpm release --plan` 可预览本批顺序。配置凭据、并行构建、确认上线和断点续跑见根目录的[更新与发布清单](更新与发布清单.md)。
 
 系统版本在根目录 [release-versions.json](release-versions.json) 修改，随代码提交。GitHub Actions 读取所选提交中的版本。网页、PWA 和 Mac 共用 `ui`，Mac 安装包版本使用 `macos.core`。
 

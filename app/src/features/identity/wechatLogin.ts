@@ -9,12 +9,13 @@ import { captureCheckoutLink, checkoutTicket, markCheckoutAuthenticated } from '
 import { isWechatPayBrowser } from '../billing/paymentEnvironment'
 import { clearPromotionVisit, promotionToken } from '../promotions/attribution'
 import { restoreSession } from './identityApi'
+import { refreshWechatAvailability, wechatAvailability } from './wechatAvailability'
 
 const storageKey = 'tbox.wechat.authorization.v1'
 const state = reactive({
   initializing: true,
   active: false,
-  phase: 'idle' as 'idle' | 'loading' | 'redirecting' | 'profile' | 'qr' | 'confirm' | 'done' | 'error' | 'outside' | 'accounts',
+  phase: 'idle' as 'idle' | 'loading' | 'redirecting' | 'profile' | 'qr' | 'confirm' | 'done' | 'error' | 'outside' | 'accounts' | 'expired',
   busy: false,
   error: '',
   qr: '',
@@ -35,6 +36,7 @@ interface LocalFlow extends WechatLoginFlow {
 let current: LocalFlow | null = null
 let scanId: string | undefined
 let stopUpdates: (() => void) | undefined
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 let initialized: Promise<void> | undefined
 let authorizationReturnHash: string | undefined
@@ -65,6 +67,15 @@ export function suppressAutomaticWechatLogin() {
   forget()
 }
 function error(cause: unknown) {
+  if (state.purpose === 'login' && (cause as { code?: string })?.code === 'WECHAT_LOGIN_DISABLED') {
+    wechatAvailability.enabled = false
+    closeWechatLogin()
+    void import('./phoneLogin').then(async ({ phoneLogin, refreshPhoneLogin }) => {
+      await refreshPhoneLogin()
+      phoneLogin.open = true
+    })
+    return
+  }
   state.busy = false
   state.phase = 'error'
   state.error = cause instanceof Error ? cause.message : '微信登录未完成，请重试。'
@@ -110,6 +121,8 @@ function accept(result: WechatLoginResult) {
     stopWechatUpdates()
     state.phase = 'done'
     forget()
+  } else if (result.status === 'expired' && current?.kind === 'qr') {
+    expireQr()
   } else if (['cancelled', 'failed', 'expired'].includes(result.status)) {
     throw ErrorCode.INTERNAL_LOGIN_HANDOFF_FAILED(result.status === 'cancelled' ? '已取消登录。请在原设备刷新二维码后重试。' : '本次登录已失效，请重新授权或刷新二维码。')
   }
@@ -132,16 +145,27 @@ function watchLogin(active: number) {
     if (active === generation) {
       state.error = message
       state.busy = false
-      if (/失效|过期|取消|停用/.test(message)) {
+      if (/失效|过期/.test(message) && current?.kind === 'qr') {
+        expireQr()
+      } else if (/失效|过期|取消|停用/.test(message)) {
         state.phase = 'error'
       }
     }
   })
 }
 export function stopWechatUpdates() {
+  clearTimeout(expiryTimer)
   generation++
   stopUpdates?.()
   stopUpdates = undefined
+}
+
+function expireQr() {
+  stopWechatUpdates()
+  state.phase = 'expired'
+  state.error = ''
+  state.qr = ''
+  state.busy = false
 }
 
 function redirectAuthorization(flow: WechatLoginFlow) {
@@ -191,6 +215,14 @@ async function begin(kind: WechatLoginFlow['kind']) {
       state.phase = 'qr'
       state.busy = false
       watchLogin(active)
+      const delay = Date.parse(flow.expiresAt) - Date.now()
+      if (Number.isFinite(delay)) {
+        expiryTimer = setTimeout(() => {
+          if (active === generation && state.phase === 'qr') {
+            expireQr()
+          }
+        }, Math.max(0, delay))
+      }
     }
   } catch (cause) {
     if (active === generation) {
@@ -335,6 +367,14 @@ export async function showWechatBinding() {
 }
 
 export async function showWechatLogin() {
+  await refreshWechatAvailability()
+  if (!wechatAvailability.enabled) {
+    const { phoneLogin, refreshPhoneLogin } = await import('./phoneLogin')
+    await refreshPhoneLogin()
+    closeWechatLogin()
+    phoneLogin.open = true
+    return
+  }
   state.purpose = 'login'
   state.active = true
   if (state.initializing) {

@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { publicEntries } from './applications/public-entries'
 import { listenForInstall } from './core/web-release/installPrompt'
 import { installCollectorBridge } from './features/identity/collectorBridge'
 import { installDesktopIdentity } from './features/identity/desktopIdentity'
@@ -15,13 +16,10 @@ import './workspace.css'
 // Universal Link fallback when the native app is not installed.
 capturePromotionLink()
 const openPath = /^\/open\/([a-z][a-z0-9_-]{0,63})\/?$/.exec(location.pathname)
-if (location.hash.startsWith('#moment-share=')) {
-  const initial = location.hash.slice('#moment-share='.length)
-  history.replaceState(null, '', location.pathname + location.search + '#moment-share=')
-  void import('@t-box/moments-web/SharedReader.vue').then(({ default: SharedReader }) => {
-    const api = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '')
-    createApp(SharedReader, { initial, api }).mount('#app')
-  })
+const publicPage = publicEntries.map((entry) => entry.resolve(location.hash, (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, ''))).find(Boolean)
+if (publicPage) {
+  history.replaceState(null, '', location.pathname + location.search + publicPage.hash)
+  void publicPage.component().then(({ default: component }) => createApp(component, publicPage.props).mount('#app'))
 } else if (openPath || location.pathname === '/open.html') {
   const id = openPath?.[1] ?? new URLSearchParams(location.search).get('app') ?? ''
   const appId = /^[a-z][a-z0-9_-]{0,63}$/.test(id) ? id : ''

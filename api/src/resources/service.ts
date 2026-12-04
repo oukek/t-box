@@ -9,12 +9,12 @@ import type {
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { ApiError } from '@t-box/server-foundation/errors'
-import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
 import { ResourceEntity } from '@t-box/server-foundation/persistence/resource-entity'
 import { isoTime } from '@t-box/server-foundation/time'
 import { parseId } from '@t-box/server-foundation/validation'
 import { IsNull, Not } from 'typeorm'
 import { ErrorCode } from '../error-codes.js'
+import { assertAccountActive } from '../identity/deactivation-entities.js'
 import { runtimeResourceStorage } from './runtime-storage.js'
 
 export const MAX_RESOURCE_SIZE = 10 * 1024 * 1024
@@ -107,14 +107,7 @@ export class ResourceService {
     await backend.write(path, bytes, { name, mimeType })
     try {
       await this.source.transaction(async (db) => {
-        await db
-          .getRepository(AppUserEntity)
-          .find({
-            select: { id: true },
-            where: { id: principal.user.id },
-            lock: { mode: 'pessimistic_write' },
-          })
-          .then((rows) => rows.map((row) => ({ id: row.id })))
+        await assertAccountActive(db, principal.user.id, true)
         const [quota] = await db
           .createQueryBuilder()
           .select('COUNT(*) AS count,COALESCE(SUM(size),0) AS bytes')
@@ -159,6 +152,7 @@ export class ResourceService {
   }
 
   async get(principal: Principal, value: string): Promise<Resource> {
+    await assertAccountActive(this.source.manager, principal.user.id)
     const row = await this.source
       .getRepository(ResourceEntity)
       .findOne({

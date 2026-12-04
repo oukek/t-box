@@ -1,6 +1,5 @@
 const labels = { done: '已完成', running: '执行中', confirm: '待确认', pending: '待执行', failed: '失败', blocked: '等待依赖', paused: '已中断' }
 const symbols = { done: '✓', running: '●', confirm: '◇', failed: '!', pending: '○', blocked: '–', paused: 'Ⅱ' }
-const gitLabels = { success: '成功', skipped: '跳过', failure: '失败', in_progress: '执行中', completed: '结束', queued: '排队中', waiting: '等待中', cancelled: '已取消', timed_out: '超时', pending: '待执行' }
 function el(tag, cls, text) {
   const item = document.createElement(tag)
   if (cls) {
@@ -35,9 +34,7 @@ export function graphLevels(nodes) {
   return levels
 }
 
-let observer
 export function drawGraph(flow, nodes, select) {
-  observer?.disconnect()
   const levels = graphLevels(nodes)
   const columns = []
   const cards = new Map()
@@ -100,59 +97,8 @@ export function drawGraph(flow, nodes, select) {
     }
     svg.replaceChildren(defs, ...paths)
   }
-  observer = new ResizeObserver(edges)
+  const observer = new ResizeObserver(edges)
   observer.observe(flow)
   edges()
-}
-
-export function inspectNode(n, nodes, showLog) {
-  document.getElementById('inspect-title').textContent = n.label
-  const body = document.getElementById('inspect-body')
-  body.replaceChildren(el('p', 'inspection-status', labels[n.status] + (n.attempt ? ' · 第 ' + n.attempt + ' 次运行' : '')))
-  if (n.deps.length) {
-    body.append(el('p', 'prereqs', '依赖：' + n.deps.map((id) => nodes.find((v) => v.id === id).label).join('、')))
-  }
-  if (n.reusedFrom) {
-    body.append(el('p', '', '复用提交 ' + n.reusedFrom.slice(0, 8) + ' 的已核验构建'))
-  }
-  if (n.syncError) {
-    body.append(el('p', '', n.syncError))
-  }
-  for (const f of n.failures || []) {
-    body.append(el('p', 'failure-note', new Date(f.at).toLocaleString() + ' · ' + f.reason))
-  }
-  if (n.link) {
-    const a = el('a', '', '在 GitHub 查看运行日志 ↗')
-    a.href = n.link
-    a.target = '_blank'
-    a.rel = 'noreferrer'
-    body.append(a)
-  }
-  for (const job of n.jobs || []) {
-    const heading = el('div', 'job-heading')
-    heading.append(el('h3', '', job.name + ' · ' + (gitLabels[job.conclusion || job.status] || job.status)))
-    const allLogs = el('button', 'text', '完整任务日志')
-    allLogs.type = 'button'
-    allLogs.onclick = () => showLog?.(n, job)
-    heading.append(allLogs)
-    body.append(heading)
-    for (const [index, step] of job.steps.entries()) {
-      const status = step.conclusion || step.status
-      const row = el('div', 'job-step ' + status)
-      const start = Date.parse(step.startedAt)
-      const end = status === 'in_progress' ? Date.now() : Date.parse(step.completedAt)
-      const secs = start > 0 && end >= start ? Math.floor((end - start) / 1000) : null
-      row.append(el('span', '', step.name), el('small', '', (gitLabels[status] || status) + (secs === null ? '' : ' · ' + secs + 's')))
-      const logs = el('button', 'text step-logs', '日志')
-      logs.type = 'button'
-      logs.disabled = step.status === 'queued' || step.status === 'pending'
-      logs.setAttribute('aria-label', '查看 ' + step.name + ' 的日志')
-      logs.onclick = () => showLog?.(n, job, index)
-      row.append(logs)
-      body.append(row)
-    }
-  }
-  if (!n.jobs?.length && n.id.startsWith('build-')) {
-    body.append(el('p', 'prereqs', 'GitHub 返回任务后在这里展示各步骤。'))
-  }
+  return () => observer.disconnect()
 }

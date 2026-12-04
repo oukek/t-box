@@ -108,6 +108,7 @@ async function run() {
   function save() {
     writeFileSync(statePath + '.tmp', JSON.stringify(state, null, 2), { mode: 0o600 })
     renameSync(statePath + '.tmp', statePath)
+    report({ type: 'progress' })
   }
   const revise = args.includes('--revise')
   if (revise && (!state || state.complete || resume)) {

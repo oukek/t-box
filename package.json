@@ -8,6 +8,8 @@
     "pnpm": ">=11"
   },
   "scripts": {
+    "legal:pages": "node scripts/legal-pages.mjs",
+    "legal:check": "node scripts/legal-pages.mjs --check",
     "release:ui": "node scripts/release-dashboard/server.mjs",
     "release": "node --env-file-if-exists=.env.release.local scripts/local-release.mjs",
     "lint": "eslint . --max-warnings 0",
@@ -59,11 +61,11 @@
     "serve:apps": "node scripts/serve-application-artifacts.mjs",
     "test:app-publishing": "pnpm build:contracts && pnpm --filter @t-box/api exec tsx test/publishing.integration.ts",
     "test:local-app-publishing": "node --test scripts/submit-local-applications.test.mjs && pnpm --filter @t-box/api exec tsx test/local-application-publishing.integration.ts",
-    "check:apps": "node scripts/check-application-boundaries.mjs && node scripts/sync-application-icons.mjs --check && node scripts/generate-application-workflow.mjs --check",
+    "check:apps": "node scripts/check-application-boundaries.mjs && node scripts/check-host-boundaries.mjs && node scripts/sync-application-icons.mjs --check && node scripts/generate-application-workflow.mjs --check",
     "apps:workflow": "node scripts/generate-application-workflow.mjs",
     "pack:application": "node scripts/pack-application-release.mjs",
     "apps:submit:local": "node scripts/submit-local-applications.mjs",
-    "test:application-release": "node --test scripts/local-release.test.mjs scripts/local-release-ios.test.mjs scripts/release-dashboard/preview.test.mjs scripts/release-dashboard/graph.test.mjs scripts/release-dashboard/logs.test.mjs scripts/application-release.test.mjs scripts/submit-local-applications.test.mjs scripts/oss-deployment.test.mjs scripts/oss-sdk.test.mjs scripts/application-resources.test.mjs",
+    "test:application-release": "node --test scripts/local-release.test.mjs scripts/local-release-ios.test.mjs scripts/release-dashboard/*.test.mjs scripts/application-release.test.mjs scripts/submit-local-applications.test.mjs scripts/oss-deployment.test.mjs scripts/oss-sdk.test.mjs scripts/application-resources.test.mjs",
     "deploy:web:oss": "node scripts/deploy-web-oss.mjs",
     "test:application-import": "pnpm --filter @t-box/api exec tsx test/application-build-import.integration.ts",
     "test:installation-health": "pnpm --filter @t-box/api exec tsx test/application-installation-health.integration.ts",
@@ -95,7 +97,8 @@
     "test:todo": "pnpm --filter @t-box/todo-contracts --filter @t-box/todo-server build && pnpm --filter @t-box/api exec tsx test/todo.integration.ts",
     "test:shop-tools": "pnpm --filter @t-box/shop-tools-contracts --filter @t-box/shop-tools-core --filter @t-box/shop-tools-server build && pnpm --filter @t-box/api exec tsx --test '../apps/shop-tools/test/*.test.ts' '../apps/shop-tools/web/test/*.test.ts'",
     "test:shop-tools:integration": "pnpm build:contracts && pnpm --filter @t-box/api exec tsx test/shop-tools.integration.ts",
-    "test:phone-login": "pnpm build:contracts && pnpm --filter @t-box/api exec tsx --test test/phone-login.test.ts ../app/test/phone-session.test.ts ../app/test/login-preference.test.ts && pnpm --filter @t-box/api exec tsx test/phone-login.integration.ts && pnpm --filter @t-box/api exec tsx test/shared-accounts.integration.ts && pnpm --filter @t-box/api exec tsx test/review-accounts.integration.ts"
+    "test:phone-login": "pnpm build:contracts && pnpm --filter @t-box/api exec tsx --test test/phone-login.test.ts ../app/test/phone-session.test.ts ../app/test/login-preference.test.ts && pnpm --filter @t-box/api exec tsx test/phone-login.integration.ts && pnpm --filter @t-box/api exec tsx test/shared-accounts.integration.ts && pnpm --filter @t-box/api exec tsx test/review-accounts.integration.ts",
+    "workbench": "node scripts/release-dashboard/server.mjs"
   },
   "devDependencies": {
     "@antfu/eslint-config": "9.5.1",
@@ -105,6 +108,7 @@
     "eslint-plugin-format": "2.0.1",
     "prettier": "^3.9.9",
     "typescript": "5.9.3",
+    "ws": "8.22.0",
     "yaml": "2.9.1"
   }
 }

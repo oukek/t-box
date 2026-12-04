@@ -717,8 +717,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
           })
         }
       } else if (method === 'api.invoke') {
-        if (platform() === 'ios' && options.appId === 'shop-tools' && a.method === 'creative') {
-          throw SdkErrorCode.PERMISSION_DENIED('此平台不提供商品创作功能', 403)
+        if (platform() === 'ios' && typeof a.method === 'string' && applicationModules.find((module) => module.manifest.id === options.appId)?.sdk?.methodCapabilities?.[a.method] === 'ai') {
+          throw SdkErrorCode.PERMISSION_DENIED('此平台不提供 AI 功能', 403)
         }
         if (typeof a.method !== 'string') {
           throw SdkErrorCode.INVALID_ARGUMENTS('应用方法无效')
@@ -797,9 +797,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
         cancelledSubscriptions.add(id)
       } else if (method === 'navigation.open') {
         const params = object(a.params)
-        // Existing local calendar/time bundles use this exact profile link for login.
-        // Handle the login intent without granting general cross-application navigation.
-        const requestsLogin = !identity.user && ['calendar', 'time'].includes(options.appId) && Object.keys(params).length === 1 && params.appId === 'profile'
+        // Trusted app adapters interpret their existing login intents without granting cross-app navigation.
+        const requestsLogin = !identity.user && applicationModules.find((module) => module.manifest.id === options.appId)?.sdk?.loginIntent?.(params)
         if (requestsLogin) {
           if (!isApplicationActive(options.appId)) {
             throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以打开登录窗口')

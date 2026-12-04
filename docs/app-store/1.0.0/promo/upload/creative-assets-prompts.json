@@ -1,0 +1,17 @@
+{
+  "tool": "image_gen built-in",
+  "assets": [
+    {
+      "file": "header-3840x1646.png",
+      "width": 3840,
+      "height": 1646,
+      "prompt": "Use case: ads-marketing. Create ONE finished landscape App Store product page HEADER for T方舟, target exact 3840×1646 pixels (wide 2.333:1). Reference image is brand/style reference, not a layout to copy. Warm ivory background, deep forest-green typography, restrained sage sweeping curves, elegant premium editorial composition. Single central idea: everyday tools gathered together. Centered compact composition entirely inside middle 65% width and middle 70% height, generous calm background extending to all edges for cropping. Exact text only: 'T方舟' and '日常所需，一处打开'. Faithful green T-and-boat brand mark from reference alongside brand text. Below main headline a beautifully crafted small ensemble of three tactile rounded tiles with simple checkmark, ledger/notebook, clock glyphs, no text inside tiles, no fake interface. Headline visually dominant with clean accurate Chinese typography. Soft light, gentle shadows, restrained detail. No devices, no Apple logos, no price, no awards, no URLs, no additional words. Full bleed opaque RGB artwork, no border. Save generated file and return path."
+    },
+    {
+      "file": "search-results-1920x1280.png",
+      "width": 1920,
+      "height": 1280,
+      "prompt": "Use case: ads-marketing. Create ONE finished App Store SEARCH RESULTS creative image for T方舟, landscape exact 1920×1280 px, 3:2 aspect. Input image is existing app promotional artwork: use its actual home screen and brand as factual reference and its warm ivory/deep forest green/sage visual style. Compose a fresh horizontal design, not a portrait screenshot pasted on a canvas. In the center 75% width place a balanced two-column group: left concise Chinese typography, right a large straight-on dark slim phone showing the exact mountain-lake wallpaper home UI from reference, preserving app entries and no invented features. Text left verbatim: 'T方舟', headline on two lines '日常所需' and '一处打开', small subtitle on two lines '清单 · 记账 · 日历' and '实用工具'. Phone must be entirely visible and large enough for main app icons to read. Main group with ample outer margin and generous top and bottom margin, all key artwork centered for crop safety. Use clean editorial layout, warm ivory background with subtle sage curved accent, subtle grounded shadows, no unnecessary decorations. Preserve exact brand name T方舟 and green T/boat logo. No claims, prices, URLs, awards, Apple logos, AI badges or added features. Opaque RGB, sharp polished production artwork. Return saved path."
+    }
+  ]
+}

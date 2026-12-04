@@ -9,9 +9,6 @@ export async function refreshPhoneLogin() {
   } catch {
     phoneLogin.enabled = false
   }
-  if (!phoneLogin.enabled) {
-    phoneLogin.open = false
-  }
 }
 export async function showPhoneLogin() {
   await refreshPhoneLogin()

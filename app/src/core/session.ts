@@ -90,3 +90,14 @@ export function enterAccountSession(session: UserSession) {
   saveLocalProfile(session.user)
   location.reload()
 }
+
+// Another tab signing out or stopping the account must not leave this tab's apps running.
+window.addEventListener('storage', (event) => {
+  if (event.key === storageKey && event.newValue !== state.token) {
+    if (!event.newValue) {
+      setSession(null)
+    } else {
+      location.reload()
+    }
+  }
+})

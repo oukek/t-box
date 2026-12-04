@@ -14,6 +14,7 @@ import {
 } from '@t-box/server-foundation/crypto'
 import { invalid } from '@t-box/server-foundation/errors'
 import { booleanValue } from '@t-box/server-foundation/input'
+import { accountDisplayName, deactivatedAccounts } from '@t-box/server-foundation/persistence/account-status'
 import { sqlClock } from '@t-box/server-foundation/persistence/columns'
 import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
 import {
@@ -251,12 +252,10 @@ export class LedgerService {
       .orderBy('m.joined_at', 'ASC')
       .setParameters({ p0: id })
       .getRawMany()
-      .then((rows) =>
-        rows.map((row: LedgerMember) => ({
-          ...row,
-          joinedAt: isoTime(row.joinedAt),
-        })),
-      )
+      .then(async (rows: LedgerMember[]) => {
+        const stopped = await deactivatedAccounts(this.access.source.manager, rows.map((row) => row.userId))
+        return rows.map((row) => ({ ...row, nickname: accountDisplayName(row.nickname, stopped.has(row.userId)), joinedAt: isoTime(row.joinedAt) }))
+      })
   }
 
   async changeMember(
@@ -359,6 +358,9 @@ export class LedgerService {
       invalid('userId', '请选择其他成员')
     }
     await this.access.transaction(principal, id, 'own', async (db) => {
+      if ((await deactivatedAccounts(db, [userId])).has(userId)) {
+        invalid('userId', '不能向已永久停用的成员转让账本')
+      }
       const target = await db
         .getRepository(LedgerMemberEntity)
         .findOne({
@@ -618,10 +620,11 @@ export class LedgerService {
     return this.access.source
       .createQueryBuilder()
       .select(
-        'a.id,a.action,a.subject_id AS subjectId,a.details,a.created_at AS createdAt,u.nickname AS actor',
+        'a.id,a.action,a.subject_id AS subjectId,a.details,a.created_at AS createdAt,CASE WHEN d.user_id IS NULL THEN u.nickname ELSE CONCAT(u.nickname,\'（账号已永久停用）\') END AS actor',
       )
       .from('ledger_audit', 'a')
       .leftJoin('app_users', 'u', 'u.id=a.user_id')
+      .leftJoin('account_deactivations', 'd', 'd.user_id=a.user_id')
       .where('a.ledger_id=:p0')
       .orderBy('a.created_at', 'DESC')
       .addOrderBy('a.id', 'DESC')

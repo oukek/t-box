@@ -6,6 +6,7 @@ import type {
 import type { Principal } from '../ledgers/types.js'
 import { randomUUID } from 'node:crypto'
 import { invalid } from '@t-box/server-foundation/errors'
+import { accountDisplayName, deactivatedAccounts } from '@t-box/server-foundation/persistence/account-status'
 import { sqlClock } from '@t-box/server-foundation/persistence/columns'
 import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
 import { IsNull, Not } from 'typeorm'
@@ -32,10 +33,11 @@ export class RecordService extends FeatureService {
     const history = await this.db
       .createQueryBuilder()
       .select(
-        'a.id,a.action,a.details,a.created_at AS createdAt,u.nickname AS actor',
+        'a.id,a.action,a.details,a.created_at AS createdAt,CASE WHEN d.user_id IS NULL THEN u.nickname ELSE CONCAT(u.nickname,\'（账号已永久停用）\') END AS actor',
       )
       .from('ledger_audit', 'a')
       .leftJoin('app_users', 'u', 'u.id=a.user_id')
+      .leftJoin('account_deactivations', 'd', 'd.user_id=a.user_id')
       .where('a.ledger_id=:p0 AND a.subject_id=:p1')
       .orderBy('a.created_at', 'DESC')
       .limit(100)
@@ -90,7 +92,7 @@ export class RecordService extends FeatureService {
       : null
     return {
       bill,
-      creator: creator?.nickname ?? '已注销用户',
+      creator: creator ? accountDisplayName(creator.nickname, (await deactivatedAccounts(this.db, bill.createdBy ? [bill.createdBy] : [])).size > 0) : '未知录入人',
       history: history.map((r) => ({
         ...r,
         createdAt: isoTime(r.createdAt),

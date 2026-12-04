@@ -1,6 +1,5 @@
 import type { CategoryRepository } from '@t-box/ledger-server/categories/repository'
 import type { BillRepository } from '@t-box/ledger-server/repository'
-import type { BillInput } from '@t-box/shared'
 import type { FastifyServerOptions } from 'fastify'
 import type { ConfigurationService } from './admin/service.js'
 import type { ApplicationModule } from './agent/contracts.js'
@@ -13,14 +12,7 @@ import { ApplicationError } from '@t-box/app-server-sdk'
 import { registerCalculator } from '@t-box/calculator-server'
 import { registerCalendar } from '@t-box/calendar-server/routes'
 import { apiErrorResponse } from '@t-box/errors'
-import { parseCategoryInput } from '@t-box/ledger-server/categories/validation'
-import { notFound } from '@t-box/ledger-server/errors'
-import {
-  parseBillInput,
-  parseId,
-  parseListFilters,
-  parseSummaryQuery,
-} from '@t-box/ledger-server/validation'
+import { registerStandaloneLedger } from '@t-box/ledger-server'
 import { ApiError } from '@t-box/server-foundation/errors'
 import { registerTime } from '@t-box/time-server/routes'
 import Fastify, { LogController } from 'fastify'
@@ -405,96 +397,7 @@ export function createApp(deps: AppDependencies) {
       registerTasks(app, deps.platform, chat.registry)
     }
   } else {
-    const categories = () => {
-      if (!deps.categories) {
-        throw ErrorCode.CATEGORIES_UNAVAILABLE()
-      }
-      return deps.categories
-    }
-    app.get('/api/v1/categories', async () => ({
-      data: await categories().list(),
-    }))
-    app.post('/api/v1/categories', async (request, reply) => {
-      const category = await categories().create(
-        parseCategoryInput(request.body),
-      )
-      return reply
-        .code(201)
-        .header('Location', `/api/v1/categories/${category.id}`)
-        .send({ data: category })
-    })
-    app.get('/api/v1/bills', async (request) => {
-      const filters = parseListFilters(request.query)
-      const result = await deps.bills.list(filters)
-      return {
-        data: result.data,
-        meta: {
-          page: filters.page,
-          pageSize: filters.pageSize,
-          total: result.total,
-        },
-      }
-    })
-    app.get('/api/v1/bills/summary', async (request) => {
-      return {
-        data: await deps.bills.summary(parseSummaryQuery(request.query)),
-      }
-    })
-    app.get<{ Params: { id: string } }>(
-      '/api/v1/bills/:id',
-      async (request) => {
-        const bill = await deps.bills.get(parseId(request.params.id))
-        if (!bill) {
-          notFound()
-        }
-        return { data: bill }
-      },
-    )
-
-    app.post('/api/v1/bills', async (request, reply) => {
-      const input = parseBillInput(request.body) as BillInput
-      await categories().validate(input)
-      const bill = await deps.bills.create(input)
-      return reply
-        .code(201)
-        .header('Location', `/api/v1/bills/${bill.id}`)
-        .send({ data: bill })
-    })
-    app.patch<{ Params: { id: string } }>(
-      '/api/v1/bills/:id',
-      async (request) => {
-        const id = parseId(request.params.id)
-        const patch = parseBillInput(request.body, true)
-        const current = await deps.bills.get(id)
-        if (!current) {
-          notFound()
-        }
-        const merged = { ...current, ...patch }
-        await categories().validate(merged)
-        // Write this coupled pair together, so concurrent partial updates cannot
-        // produce an invalid type/category combination between validation and SQL.
-        const changes =
-          patch.type || patch.category
-            ? { ...patch, type: merged.type, category: merged.category }
-            : patch
-        const bill = await deps.bills.update(id, changes)
-        if (!bill) {
-          notFound()
-        }
-        return { data: bill }
-      },
-    )
-
-    app.delete<{ Params: { id: string } }>(
-      '/api/v1/bills/:id',
-      async (request, reply) => {
-        const removed = await deps.bills.delete(parseId(request.params.id))
-        if (!removed) {
-          notFound()
-        }
-        return reply.code(204).send()
-      },
-    )
+    registerStandaloneLedger(app, deps, () => ErrorCode.CATEGORIES_UNAVAILABLE())
   }
 
   app.addHook('onClose', async () => {

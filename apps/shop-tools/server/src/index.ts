@@ -22,3 +22,9 @@ export { applicationRelease } from './release.js'
 export { shopToolsSchema } from './schema.js'
 
 export { ShopToolsService } from './workspace.js'
+
+export { accountLifecycle } from './account-lifecycle.js'
+
+export { createCreativeModel } from './creative-model.js'
+
+export { collectorRoutes } from './public-routes.js'

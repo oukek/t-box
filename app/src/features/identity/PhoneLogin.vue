@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { AccountSelection, PhoneLoginResult, UserSession } from '@t-box/shared'
-import { Modal } from '@t-box/ui-kit'
+import { legalDocuments } from '@t-box/shared'
+import { AppIcon, BrandMark, Modal } from '@t-box/ui-kit'
 import AccountChoices from '@t-box/ui-kit/AccountChoices.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { request } from '../../core/network'
 import { enterAccountSession } from '../../core/session'
-import { phoneLogin } from './phoneLogin'
+import LoginMethods from './LoginMethods.vue'
+import { phoneLogin, refreshPhoneLogin } from './phoneLogin'
+import { refreshWechatAvailability, wechatAvailability } from './wechatAvailability'
 import { showWechatLogin, suppressAutomaticWechatLogin } from './wechatLogin'
 
 const selection = ref<AccountSelection | null>(null)
@@ -16,7 +20,8 @@ const code = ref('')
 const challenge = ref('')
 const busy = ref(false)
 const error = ref('')
-const enabled = ref(false)
+const enabled = computed(() => phoneLogin.enabled)
+const checking = ref(false)
 const remaining = ref(0)
 let timer: ReturnType<typeof setInterval> | undefined
 const validPhone = computed(() => /^1[3-9]\d{9}$/.test(phone.value.trim()))
@@ -33,16 +38,19 @@ watch(() => phoneLogin.open, async (open) => {
   code.value = ''
   challenge.value = ''
   error.value = ''
-  enabled.value = false
-  try {
-    enabled.value = (await request<{ data: { enabled: boolean } }>('/auth/phone/configuration')).data.enabled
-    if (!enabled.value) {
-      error.value = '手机号登录暂未开放，请稍后再试或使用微信登录'
-    }
-  } catch {
-    error.value = '无法读取登录服务，请关闭后重试'
-  }
+  await refreshAvailability()
 })
+async function refreshAvailability() {
+  checking.value = true
+  await Promise.all([refreshPhoneLogin(), refreshWechatAvailability()])
+  checking.value = false
+}
+async function switchMethod(method: 'phone' | 'wechat') {
+  if (method === 'wechat' && !busy.value) {
+    phoneLogin.open = false
+    await showWechatLogin()
+  }
+}
 async function send() {
   if (busy.value || !enabled.value || !validPhone.value || remaining.value) {
     return
@@ -67,7 +75,7 @@ async function send() {
   }
 }
 async function submit() {
-  if (busy.value || !validPhone.value || !/^\d{6}$/.test(code.value)) {
+  if (busy.value || !enabled.value || !validPhone.value || !/^\d{6}$/.test(code.value)) {
     return
   }
   busy.value = true
@@ -110,92 +118,95 @@ onUnmounted(() => clearInterval(timer))
 
 <template>
   <Modal
+    class="auth-login-dialog"
     :open="phoneLogin.open"
-    title="手机号登录"
+    :title="selection ? '选择登录账号' : '登录方舟'"
     :busy="busy"
     @close="phoneLogin.open = false"
   >
-    <div v-if="selection" class="phone-login-fields">
-      <p class="muted">该手机号关联多个账号，数据各自独立。已默认选中上次使用的账号，请确认进入。</p>
-      <AccountChoices
-        v-model="selectedUserId"
-        :accounts="selection.accounts"
-        :disabled="busy"
+    <div class="auth-login-content">
+      <div v-if="!selection" class="wechat-login-brand"><BrandMark class="identity-brand-mark" /><span>T方舟<small>日常，一处安放</small></span></div>
+      <LoginMethods
+        v-if="!selection"
+        current="phone"
+        :disabled="busy || checking"
+        @change="switchMethod"
       />
+      <div v-if="selection" class="phone-login-fields">
+        <p class="auth-login-hint">该手机号关联多个账号，数据各自独立。已选中上次使用的账号，请确认进入。</p>
+        <AccountChoices
+          v-model="selectedUserId"
+          :accounts="selection.accounts"
+          :disabled="busy"
+        />
+        <button
+          class="wechat-login-primary"
+          :disabled="busy || !selectedUserId"
+          @click="chooseAccount"
+        >确认进入<AppIcon name="right" :size="16" /></button>
+      </div>
+      <div
+        v-else-if="checking"
+        class="auth-login-empty"
+        role="status"
+      ><span class="wechat-login-spinner" /><p>正在准备登录方式…</p></div>
+      <form
+        v-else-if="enabled"
+        class="phone-login-fields"
+        @submit.prevent="submit"
+      >
+        <label class="auth-login-label">手机号
+          <div class="phone-number-control"><span>+86</span><FormControl
+            v-model="phone"
+            flat
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel-national"
+            maxlength="11"
+            :disabled="busy"
+            placeholder="请输入手机号"
+            required
+          /></div>
+        </label>
+        <label class="auth-login-label">验证码
+          <div class="phone-code-control"><FormControl
+            v-model="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="6"
+            pattern="[0-9]{6}"
+            :disabled="busy"
+            placeholder="6 位验证码"
+            required
+          /><button
+            type="button"
+            :disabled="busy || !validPhone || remaining > 0"
+            @click="send"
+          >{{ remaining ? `${remaining} 秒后重发` : '获取验证码' }}</button></div>
+        </label>
+        <p class="auth-login-hint">无需注册，未注册的手机号验证后自动创建账号。</p>
+        <button
+          type="submit"
+          class="wechat-login-primary"
+          :disabled="busy || !validPhone || !/^\d{6}$/.test(code)"
+        >{{ busy ? '正在处理…' : '登录 / 注册' }}<AppIcon name="right" :size="16" /></button>
+        <p v-if="wechatAvailability.enabled" class="auth-login-help">已有微信账号？可先用微信登录，再绑定手机号，继续使用原账号数据。</p>
+      </form>
+      <div v-else class="auth-login-empty">
+        <template v-if="wechatAvailability.enabled"><p>使用微信登录，继续你的日常。</p><button class="wechat-login-primary" @click="switchMethod('wechat')"><AppIcon name="chat" :size="18" />微信登录</button></template>
+        <template v-else><AppIcon name="lock" :size="25" /><strong>暂时没有可用的登录方式</strong><p>你仍可以使用桌面上的本地工具。</p><button class="wechat-login-secondary" @click="refreshAvailability">重新检查</button></template>
+      </div>
       <p
         v-if="error"
-        class="form-error"
+        class="wechat-login-error"
         role="alert"
-      >{{ error }}</p>
+      ><AppIcon name="info" :size="16" />{{ error }}</p>
+      <PolicyLinks
+        v-if="enabled || wechatAvailability.enabled || selection"
+        :documents="legalDocuments"
+        notice
+      />
+      <div class="wechat-login-footer"><button :disabled="busy" @click="phoneLogin.open = false">暂不登录</button></div>
     </div>
-    <form
-      v-else
-      id="phone-login-form"
-      class="phone-login-fields"
-      @submit.prevent="submit"
-    >
-      <label>手机号（+86）<FormControl
-        v-model="phone"
-        type="tel"
-        inputmode="tel"
-        autocomplete="tel-national"
-        maxlength="11"
-        :disabled="busy"
-        placeholder="中国大陆手机号"
-        required
-      /></label>
-      <label>短信验证码<FormControl
-        v-model="code"
-        inputmode="numeric"
-        autocomplete="one-time-code"
-        maxlength="6"
-        :disabled="busy"
-        required
-      /></label>
-      <button
-        type="button"
-        class="button button-secondary"
-        :disabled="busy || !enabled || !validPhone || remaining > 0"
-        @click="send"
-      >{{ remaining ? `${remaining} 秒后重发` : '获取验证码' }}</button>
-      <button
-        type="button"
-        class="wechat-login-secondary"
-        :disabled="busy"
-        @click="phoneLogin.open = false; showWechatLogin()"
-      >切换微信登录</button>
-      <p class="muted">无需单独注册，未注册手机号首次登录即自动注册。已有微信账号？请先微信登录，再到账号设置绑定手机号，以保留原来的数据。</p>
-      <p
-        v-if="error"
-        class="form-error"
-        role="alert"
-      >{{ error }}</p>
-    </form>
-    <template #footer><button
-      class="button button-secondary"
-      :disabled="busy"
-      @click="phoneLogin.open = false"
-    >取消</button><button
-      v-if="selection"
-      class="button button-primary"
-      :disabled="busy || !selectedUserId"
-      @click="chooseAccount"
-    >确认进入</button><button
-      v-else
-      class="button button-primary"
-      form="phone-login-form"
-      :disabled="busy || !validPhone || !/^\d{6}$/.test(code)"
-    >{{ busy ? '正在处理…' : '登录' }}</button></template>
   </Modal>
 </template>
-
-<style scoped>
-.phone-login-fields,
-.phone-login-fields label {
-  display: grid;
-  gap: 8px;
-}
-.phone-login-fields {
-  gap: 16px;
-}
-</style>

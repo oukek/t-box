@@ -1,0 +1,62 @@
+[
+  {
+    "device": "iphone",
+    "file": "01-home.png",
+    "width": 1179,
+    "height": 2556
+  },
+  {
+    "device": "iphone",
+    "file": "02-converter.png",
+    "width": 1179,
+    "height": 2556
+  },
+  {
+    "device": "iphone",
+    "file": "03-time.png",
+    "width": 1179,
+    "height": 2556
+  },
+  {
+    "device": "iphone",
+    "file": "04-todo.png",
+    "width": 1179,
+    "height": 2556
+  },
+  {
+    "device": "iphone",
+    "file": "05-ledger.png",
+    "width": 1179,
+    "height": 2556
+  },
+  {
+    "device": "ipad",
+    "file": "01-home.png",
+    "width": 2048,
+    "height": 2732
+  },
+  {
+    "device": "ipad",
+    "file": "02-converter.png",
+    "width": 2048,
+    "height": 2732
+  },
+  {
+    "device": "ipad",
+    "file": "03-time.png",
+    "width": 2048,
+    "height": 2732
+  },
+  {
+    "device": "ipad",
+    "file": "04-todo.png",
+    "width": 2048,
+    "height": 2732
+  },
+  {
+    "device": "ipad",
+    "file": "05-ledger.png",
+    "width": 2048,
+    "height": 2732
+  }
+]

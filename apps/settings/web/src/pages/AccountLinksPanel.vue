@@ -10,7 +10,9 @@ const binding = ref<AccountBindingPreview | null>(null)
 const accounts = ref<AccountChoice>()
 const switchOpen = ref(false)
 const selectedUserId = ref('')
-const links = ref<{ phone: string | null, wechat: boolean, smsEnabled: boolean, review?: boolean }>()
+const links = ref<{ phone: string | null, wechat: boolean, smsEnabled: boolean, review?: boolean, bindingVersion: string }>()
+const manage = ref<'phone' | 'wechat' | null>(null)
+const removing = ref<'phone' | 'wechat' | null>(null)
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -30,6 +32,7 @@ async function load() {
   }
 }
 function start() {
+  manage.value = null
   binding.value = null
   phone.value = ''
   code.value = ''
@@ -116,12 +119,30 @@ async function changeAccount() {
   }
 }
 async function connectWechat() {
+  manage.value = null
   busy.value = true
   error.value = ''
   try {
     await bindWechat()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '微信绑定失败'
+  } finally {
+    busy.value = false
+  }
+}
+async function unbind() {
+  if (!removing.value || !links.value || busy.value) {
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    await request('/auth/accounts/unbind', { method: 'POST', body: JSON.stringify({ kind: removing.value, version: links.value.bindingVersion }) })
+    removing.value = null
+    manage.value = null
+    await load()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '解绑失败，请刷新后重试'
   } finally {
     busy.value = false
   }
@@ -135,9 +156,9 @@ onUnmounted(() => clearInterval(timer))
     <button
       v-if="links?.smsEnabled || links?.phone"
       class="profile-action"
-      :disabled="busy || !links || !links.smsEnabled"
-      @click="start"
-    ><span class="profile-action-icon"><AppIcon name="lock" :size="19" /></span><span>手机号<small>{{ (links?.phone ? `${links.phone}${links.review ? ' · 后台维护' : ' · 可更换'}` : '') || (links?.smsEnabled ? '未绑定 · 验证后可用手机号登录' : '暂未开放') }}</small></span><AppIcon
+      :disabled="busy || !links || links.review"
+      @click="error = ''; manage = 'phone'"
+    ><span class="profile-action-icon"><AppIcon name="lock" :size="19" /></span><span>手机号<small>{{ (links?.phone ? `${links.phone}${links.review ? ' · 后台维护' : ' · 可更换或解绑'}` : '') || (links?.smsEnabled ? '未绑定 · 验证后可用手机号登录' : '暂未开放') }}</small></span><AppIcon
       v-if="links && !links.phone && links.smsEnabled"
       name="right"
       :size="17"
@@ -145,8 +166,8 @@ onUnmounted(() => clearInterval(timer))
     <button
       class="profile-action"
       :disabled="busy || !links || links.review"
-      @click="connectWechat"
-    ><span class="profile-action-icon"><AppIcon name="chat" :size="19" /></span><span>微信<small>{{ links?.review ? '审核账号 · 登录方式由后台维护' : links?.wechat ? '已绑定 · 可更换或关联' : '绑定微信，继续使用当前账号的数据' }}</small></span><AppIcon
+      @click="error = ''; manage = 'wechat'"
+    ><span class="profile-action-icon"><AppIcon name="chat" :size="19" /></span><span>微信<small>{{ links?.review ? '审核账号 · 登录方式由后台维护' : links?.wechat ? '已绑定 · 可更换或解绑' : '绑定微信，继续使用当前账号的数据' }}</small></span><AppIcon
       v-if="links && !links.wechat"
       name="right"
       :size="17"
@@ -160,14 +181,69 @@ onUnmounted(() => clearInterval(timer))
       <span class="profile-action-icon"><AppIcon name="user" :size="19" /></span><span>切换账号<small>{{ accounts.accounts.length }} 个独立账号</small></span><AppIcon name="right" :size="17" />
     </button>
     <p
-      v-if="error && !open"
+      v-if="error && !open && !manage && !removing"
       class="form-error"
       role="alert"
     >{{ error }} <button @click="load">重试</button></p>
   </div>
   <Modal
+    :open="!!manage"
+    :title="manage === 'phone' ? '手机号' : '微信'"
+    :busy="busy"
+    @close="manage = null"
+  >
+    <p class="muted">{{ manage === 'phone' ? (links?.phone || '尚未绑定手机号') : (links?.wechat ? '已绑定微信' : '尚未绑定微信') }}</p>
+    <p class="muted">至少保留一种登录方式。更换或解绑只影响当前账号，其他账号及业务数据保持不变。</p>
+    <p v-if="manage === 'phone' && !links?.smsEnabled" class="muted">短信服务暂未开放，暂时无法绑定或更换手机号。</p>
+    <p v-if="(manage === 'phone' && links?.phone && !links.wechat) || (manage === 'wechat' && links?.wechat && !links.phone)" class="muted">请先绑定{{ manage === 'phone' ? '微信' : '手机号' }}，再解绑当前登录方式。</p>
+    <template #footer>
+      <button
+        class="button button-secondary"
+        :disabled="busy"
+        @click="manage = null"
+      >关闭</button>
+      <button
+        v-if="manage === 'phone' ? links?.phone : links?.wechat"
+        class="button button-danger"
+        :disabled="busy || (manage === 'phone' ? !links?.wechat : !links?.phone)"
+        @click="removing = manage; manage = null"
+      >解绑{{ manage === 'phone' ? '手机号' : '微信' }}</button>
+      <button
+        class="button button-primary"
+        :disabled="busy || (manage === 'phone' && !links?.smsEnabled)"
+        @click="manage === 'phone' ? start() : connectWechat()"
+      >{{ (manage === 'phone' ? links?.phone : links?.wechat) ? '更换' : '绑定' }}{{ manage === 'phone' ? '手机号' : '微信' }}</button>
+    </template>
+  </Modal>
+  <Modal
+    :open="!!removing"
+    :title="removing === 'phone' ? '解绑手机号？' : '解绑微信？'"
+    :busy="busy"
+    @close="removing = null"
+  >
+    <p class="muted">解绑后，该{{ removing === 'phone' ? '手机号' : '微信' }}不能再登录当前账号。请确认你可以使用保留的{{ removing === 'phone' ? '微信' : '手机号' }}登录。</p>
+    <p class="muted">当前设备保持登录，其他设备将退出。账号昵称、头像及应用数据保留；其他独立账号的绑定不变。</p>
+    <p
+      v-if="error"
+      class="form-error"
+      role="alert"
+    >{{ error }}</p>
+    <template #footer>
+      <button
+        class="button button-secondary"
+        :disabled="busy"
+        @click="removing = null"
+      >取消</button>
+      <button
+        class="button button-danger"
+        :disabled="busy"
+        @click="unbind"
+      >{{ busy ? '正在解绑…' : '确认解绑' }}</button>
+    </template>
+  </Modal>
+  <Modal
     :open="open"
-    title="绑定手机号"
+    :title="links?.phone ? '更换手机号' : '绑定手机号'"
     :busy="busy"
     @close="open = false"
   >

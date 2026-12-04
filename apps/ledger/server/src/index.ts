@@ -13,3 +13,9 @@ export * from './repository.js'
 export * from './routes.js'
 export * from './socket.js'
 export * from './statistics/service.js'
+
+export { accountLifecycle } from './account-lifecycle.js'
+
+export { registerStandaloneLedger } from './standalone-routes.js'
+
+export { ledgerStorageLocations, migrateLedgerIcons } from './storage-migration.js'

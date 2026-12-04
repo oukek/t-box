@@ -8,10 +8,8 @@ for (const [label, args] of [
   ['[2/3] 准备后端依赖与应用声明…', ['build:contracts']],
 ]) {
   console.info(label)
-  const result = spawnSync(pnpm, args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  const result = spawnSync(pnpm, args, { cwd, stdio: 'inherit' })
   if (result.error || result.status !== 0) {
-    process.stderr.write(result.stdout || '')
-    process.stderr.write(result.stderr || '')
     if (result.error) {
       console.error(result.error.message)
     }

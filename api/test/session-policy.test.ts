@@ -1,12 +1,14 @@
 import type { DataSource, EntityManager } from 'typeorm'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
+import { AccountDeactivation } from '../src/identity/deactivation-entities.js'
 import { IdentityService } from '../src/identity/service.js'
 import { sessionDevice } from '../src/identity/session-policy.js'
 
 test('session issuance distinguishes Mac browsers, installed PWA, Mac app and collector', async () => {
   const rows: any[] = []
-  const db = { getRepository: () => ({ insert: async (row: unknown) => rows.push(row) }) } as unknown as EntityManager
+  const db = { getRepository: (entity: unknown) => entity === AppUserEntity ? { findOne: async () => ({ id: 'user', enabled: true }) } : entity === AccountDeactivation ? { existsBy: async () => false } : { insert: async (row: unknown) => rows.push(row) } } as unknown as EntityManager
   const identity = new IdentityService({} as DataSource)
   for (const [device, client, days] of [
     ['Mac · Safari', 'web', 7],

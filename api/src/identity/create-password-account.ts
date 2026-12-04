@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { createLedgerRows } from '@t-box/ledger-server/ledgers/create'
 import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
 import { hashPassword } from '../admin/crypto.js'
+import { dispatchAccountLifecycle } from '../applications/account-lifecycle.js'
 import { createDataSource } from '../db/data-source.js'
 import { ErrorCode } from '../error-codes.js'
 import { PasswordAccount } from './password-accounts.js'
@@ -18,7 +18,7 @@ try {
     const id = randomUUID()
     await db.getRepository(AppUserEntity).insert({ id, username, nickname: username.slice(0, 40), passwordHash })
     await db.getRepository(PasswordAccount).insert({ userId: id })
-    await createLedgerRows(db, id, { name: '我的账本', template: 'daily' })
+    await dispatchAccountLifecycle('registered', db, id)
   })
   process.stdout.write(`普通用户账号：${username}\n密码：${password}\n`)
 } finally {

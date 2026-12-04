@@ -1,6 +1,7 @@
 import type { BackendInvocation } from '@t-box/app-contracts'
 import type { ProjectRole, ProjectSummary } from '@t-box/shop-tools-contracts'
 import type { EntityManager } from 'typeorm'
+import { accountDisplayName, deactivatedAccounts } from '@t-box/server-foundation/persistence/account-status'
 import { fingerprint } from '@t-box/server-foundation/persistence/operations'
 import { projectSites, ShopError } from '@t-box/shop-tools-contracts'
 import { In, MoreThan } from 'typeorm'
@@ -88,7 +89,9 @@ export async function projects(db: EntityManager, r: BackendInvocation) {
   const canGrant = (role: unknown): role is 'viewer' | 'editor' | 'admin' =>
     role === 'viewer' || role === 'editor' || (role === 'admin' && caller.role === 'owner')
   if (arg.action === 'members') {
-    return { members: await db.findBy(MemberEntity, { project }), invites: ranks[caller.role] >= 2 ? await db.findBy(InviteEntity, { project, expiresAt: MoreThan(new Date()) }) : [] }
+    const members = await db.findBy(MemberEntity, { project })
+    const stopped = await deactivatedAccounts(db, members.map((m) => m.subject), 'shop-tools')
+    return { members: members.map((m) => ({ ...m, name: accountDisplayName(m.name, stopped.has(m.subject)) })), invites: ranks[caller.role] >= 2 ? await db.findBy(InviteEntity, { project, expiresAt: MoreThan(new Date()) }) : [] }
   }
   if (arg.action === 'leave') {
     if (caller.role === 'owner') {

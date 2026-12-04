@@ -48,7 +48,7 @@
     "test:answer-retry": "tsx test/answer-retry.integration.ts",
     "test:configuration": "tsx test/configuration.integration.ts",
     "test:ledger-features": "tsx test/ledger-features.integration.ts",
-    "test:db-init": "tsx test/database-initialization.integration.ts",
+    "test:db-init": "tsx test/database-initialization.integration.ts && tsx test/database-startup.integration.ts",
     "test:memory": "tsx --test test/memory.test.ts test/memory-runtime.test.ts && tsx test/memory.integration.ts"
   },
   "dependencies": {

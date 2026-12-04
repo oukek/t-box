@@ -436,3 +436,171 @@
     animation: none;
   }
 }
+
+/* Shared login surface: one layout for the available login methods. */
+.auth-login-dialog.dialog.book-dialog {
+  width: min(420px, calc(100% - 32px));
+  border: 1px solid #e2e9e5;
+  border-radius: 20px;
+  background: #fff;
+}
+.auth-login-dialog .dialog-heading {
+  padding: 20px 24px 0;
+}
+.auth-login-dialog .dialog-heading h2 {
+  font-size: 13px;
+  color: #60756a;
+}
+.auth-login-dialog .dialog-body {
+  padding: 20px 24px 22px;
+}
+.auth-login-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.auth-login-dialog .wechat-login-brand {
+  margin-bottom: 2px;
+}
+.login-methods {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #e4eae6;
+  border-radius: 11px;
+  background: #f2f5f3;
+}
+.login-methods button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #748178;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.login-methods button[aria-pressed='true'] {
+  background: #fff;
+  color: #285840;
+  box-shadow: 0 1px 5px #173e1910;
+  font-weight: 600;
+}
+.login-methods button:focus-visible {
+  outline: 2px solid #3b7859;
+  outline-offset: 1px;
+}
+.phone-login-fields {
+  display: grid;
+  gap: 18px;
+}
+.auth-login-label {
+  display: grid;
+  gap: 9px;
+  color: #40584b;
+  font-size: 12px;
+  font-weight: 550;
+}
+.phone-number-control,
+.phone-code-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phone-number-control {
+  border: 1px solid #d9e2dc;
+  border-radius: 10px;
+  padding-left: 14px;
+  background: #fff;
+}
+.phone-number-control > span {
+  color: #7c8c81;
+  font:
+    13px ui-monospace,
+    monospace;
+  padding-right: 12px;
+  border-right: 1px solid #e4eae6;
+}
+.phone-number-control:focus-within {
+  outline: 2px solid #3b785933;
+  border-color: #67947b;
+}
+.auth-login-dialog .phone-number-control .ark-control {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
+  background: transparent;
+}
+.auth-login-dialog .ark-control {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.phone-code-control > button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid #d9e2dc;
+  border-radius: 10px;
+  background: #f1f6f2;
+  color: #315e45;
+  font: inherit;
+  cursor: pointer;
+}
+.phone-code-control > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.auth-login-hint,
+.auth-login-help {
+  margin: 0;
+  color: #7b897f;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.auth-login-help {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f4f7f5;
+}
+.auth-login-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 0;
+  color: #6d8174;
+  text-align: center;
+  font-size: 13px;
+}
+.auth-login-dialog .wechat-login-footer {
+  padding-top: 0;
+}
+@media (max-width: 480px) {
+  .auth-login-dialog .dialog-heading {
+    padding: 18px 20px 0;
+  }
+  .auth-login-dialog .dialog-body {
+    padding: 18px 20px 20px;
+  }
+}
+.auth-login-dialog.dialog .dialog-content {
+  padding: 0;
+}
+.auth-login-dialog.dialog .dialog-heading {
+  margin-bottom: 0;
+}
+.auth-login-dialog.dialog .dialog-heading h2 {
+  font-size: 13px;
+}
+.phone-number-control > span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

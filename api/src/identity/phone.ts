@@ -8,6 +8,7 @@ import { LessThan } from 'typeorm'
 import { createVault } from '../admin/crypto.js'
 import { ErrorCode } from '../error-codes.js'
 import { CredentialAccount, LoginCredential } from './account-entities.js'
+import { bindingVersion } from './accounts.js'
 import { PhoneChallenge, PhoneRate } from './phone-entities.js'
 import { forbidReviewAssociation, ReviewAccount, ReviewAccountService } from './review-accounts.js'
 import { sendSms, smsConfiguration } from './sms.js'
@@ -53,7 +54,7 @@ export class PhoneLoginService {
     const phone = phoneLink ? await this.identity.source.getRepository(LoginCredential).findOneBy({ id: phoneLink.credentialId }) : null
     const wechat = links.some((l) => l.kind === 'wechat')
     const review = await this.identity.source.getRepository(ReviewAccount).existsBy({ userId: actor.user.id })
-    return { phone: phone?.label ?? null, wechat, review, smsEnabled: !review && await this.enabled() }
+    return { phone: phone?.label ?? null, wechat, review, smsEnabled: !review && await this.enabled(), bindingVersion: bindingVersion(links) }
   }
 
   private async limit(db: EntityManager, key: string, max: number, duration: number) {

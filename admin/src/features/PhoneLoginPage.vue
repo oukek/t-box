@@ -4,6 +4,7 @@ import { onMounted, reactive, ref } from 'vue'
 import AdminButton from '../components/AdminButton.vue'
 import AdminDialog from '../components/AdminDialog.vue'
 import { errorMessage, request, save } from '../core/api'
+import './identity-settings.css'
 
 interface Configuration {
   enabled: boolean
@@ -20,11 +21,16 @@ const form = reactive({ enabled: false, revision: 0, accessKeyId: '', accessKeyS
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
+const loading = ref(true)
 async function load() {
+  loading.value = true
+  error.value = ''
   try {
     configuration.value = await request<Configuration>('/auth/phone')
   } catch (cause) {
     error.value = errorMessage(cause)
+  } finally {
+    loading.value = false
   }
 }
 function edit() {
@@ -33,6 +39,7 @@ function edit() {
   open.value = true
 }
 function close() {
+  error.value = ''
   open.value = false
   form.accessKeySecret = ''
 }
@@ -52,25 +59,34 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="panel">
-    <div class="panel-heading">
+  <section class="panel identity-settings-panel">
+    <div class="panel-heading identity-settings-heading">
       <p>阿里云短信 SMS · 首次验证手机号即自动注册，无需单独注册。</p>
-      <AdminButton :disabled="!configuration" @click="edit">配置短信登录</AdminButton>
+      <AdminButton :disabled="loading || !configuration" @click="edit">配置短信登录</AdminButton>
     </div>
     <p
       v-if="error && !open"
       class="alert"
       role="alert"
-    >{{ error }}</p>
+    >{{ error }} <AdminButton
+      class="secondary"
+      :disabled="loading"
+      @click="load"
+    >重试</AdminButton></p>
     <dl v-if="configuration" class="phone-settings-summary">
-      <div><dt>手机号注册登录</dt><dd>{{ configuration.enabled ? '已开启' : '未开启 · 客户端隐藏入口' }}</dd></div>
+      <div><dt>手机号注册登录</dt><dd><span class="badge" :class="{ disabled: !configuration.enabled }">{{ configuration.enabled ? '已开启' : '未开启' }}</span></dd></div>
       <div><dt>短信签名</dt><dd>{{ configuration.signName || '未配置' }}</dd></div>
       <div><dt>模板编号</dt><dd>{{ configuration.templateCode || '未配置' }}</dd></div>
       <div><dt>AccessKey 密钥</dt><dd>{{ configuration.hasAccessKeySecret ? '已加密保存' : '未配置' }}</dd></div>
       <div><dt>每日发送限额</dt><dd>{{ configuration.dailyLimit }} 条</dd></div>
     </dl>
-    <p v-else class="empty">正在读取配置…</p>
-    <p class="muted">关闭后停止短信发码、登录及新绑定，已登录会话和已有绑定保留。客户端默认微信登录，开启后可切换短信登录。</p>
+    <p
+      v-else-if="loading"
+      class="empty"
+      role="status"
+    >正在读取配置…</p>
+    <p v-else class="empty">配置未能加载，请重试。</p>
+    <p class="identity-settings-note">关闭后客户端隐藏手机号入口，停止短信发码、登录及新绑定，已登录会话和已有绑定保留。iOS 和 PWA 优先展示手机号登录；普通网页及微信环境优先展示微信登录。</p>
   </section>
   <AdminDialog
     :open="open"
@@ -80,7 +96,7 @@ onMounted(load)
   >
     <form
       id="phone-settings"
-      class="dialog-form"
+      class="dialog-form identity-settings-form"
       @submit.prevent="submit"
     >
       <p
@@ -123,7 +139,7 @@ onMounted(load)
           /></label>
         </div>
       </fieldset>
-      <p class="muted">使用已审核的验证码模板，仅支持一个验证码变量。密钥加密保存；更换 AccessKey ID 时需重新填写 Secret。配置保存后生效，无需重启服务。</p>
+      <p class="identity-settings-note">使用已审核的验证码模板，仅支持一个验证码变量。密钥加密保存；更换 AccessKey ID 时需重新填写 Secret。配置保存后生效，无需重启服务。</p>
     </form>
     <template #footer>
       <AdminButton :disabled="busy" @click="close">取消</AdminButton>
@@ -136,14 +152,3 @@ onMounted(load)
     </template>
   </AdminDialog>
 </template>
-
-<style scoped>
-.phone-settings-summary {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-.phone-settings-summary dd {
-  margin: 6px 0 0;
-}
-</style>

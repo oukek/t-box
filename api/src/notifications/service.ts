@@ -1,6 +1,6 @@
 import type { NotificationContent, NotificationInbox, SystemNotification } from '@t-box/app-contracts'
 import type { Actor } from '@t-box/app-server-sdk'
-import type { ReminderItem } from '@t-box/shared'
+import type { ReminderCandidate as ReminderItem } from '@t-box/server-foundation/notification-source'
 import type { DataSource } from 'typeorm'
 import type { StoredUserNotification } from '../db/records/operations-entities.js'
 import { createHash, randomUUID } from 'node:crypto'

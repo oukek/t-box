@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { UserSession } from '@t-box/shared'
+import { legalDocuments } from '@t-box/shared'
 import { Modal } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { ref } from 'vue'
 import { request } from '../../core/network'
 import { setSession } from '../../core/session'
@@ -72,6 +74,7 @@ async function submit() {
         :disabled="busy || desktopBusy"
       >{{ busy ? '正在登录…' : '登录' }}</button>
     </form>
+    <PolicyLinks :documents="legalDocuments" notice />
   </Modal>
 </template>
 

@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "private": true,
   "exports": {
-    "./SharedReader.vue": "./src/SharedReader.vue"
+    "./SharedReader.vue": "./src/SharedReader.vue",
+    "./public-entry": "./src/public-entry.ts"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5187 --strictPort",

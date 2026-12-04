@@ -47,7 +47,7 @@ function reloadHost() {
       :back-label="tabLabel(navigation.backTo)"
       @back="backFromApplication"
     />
-    <LoginGate :title="application?.name || '个人空间'" description="此功能需要登录账号。日历、时间等本地工具可以继续使用。" />
+    <LoginGate :title="application?.name || '个人空间'" description="此功能需要登录账号。支持免登录的本地工具可以继续使用。" />
   </section>
   <ApplicationView
     v-else-if="application && module && isInstalled(application.id) && compatible"

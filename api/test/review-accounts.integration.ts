@@ -36,6 +36,7 @@ try {
   assert.equal(login.user.id, review.userId)
   const actor = await identity.authenticate(login.token)
   assert.equal((await phone.status(actor)).review, true)
+  await assert.rejects(identity.accounts.unbind({ kind: 'phone', version: (await phone.status(actor)).bindingVersion }, actor), { code: 'REVIEW_ACCOUNT_ISOLATED' })
   await assert.rejects(phone.send({ phone: '13900003002' }, 'test-ip', actor), { code: 'REVIEW_ACCOUNT_ISOLATED' })
   await assert.rejects(identity.accounts.switch({ userId: review.userId }, actor, 'test'), { code: 'REVIEW_ACCOUNT_ISOLATED' })
   const outsider = await source.transaction(async (db) => {

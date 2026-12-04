@@ -20,7 +20,7 @@ export function createShopToolsShellModule(
       openRevision: context.openRevision,
       persistentNavigation: true,
     }),
-    sdk: {},
+    sdk: { methodCapabilities: { creative: 'ai' } },
     ai: {
       clientTools: {},
       interactions: [],

@@ -11,6 +11,8 @@ export interface ClientApplicationModule {
   /** Build-time trusted declarations, never supplied by model output or a remote manifest. */
   sdk?: {
     restPrefixes?: readonly string[]
+    methodCapabilities?: Readonly<Record<string, 'ai'>>
+    loginIntent?(params: Readonly<Record<string, unknown>>): boolean
     storage?: boolean
     deviceCapabilities?: readonly DeviceCapability[]
     /** One-way migration from app-owned legacy host keys into app-scoped SDK storage. */
@@ -30,7 +32,7 @@ export interface ClientApplicationModule {
   manifest: ApplicationManifest
   /** This bundled module can serve installed shell versions from minimumVersion through its own version. */
   shellCompatibility?: { minimumVersion: string }
-  /** Host-owned system labels can evolve without rewriting an immutable published release. */
+  /** Application-owned system presentation can evolve without rewriting an immutable published release. */
   presentation?: Pick<ApplicationManifest, 'name' | 'description' | 'icon'>
   component: Component
   prepare?(): Promise<void>

@@ -2,9 +2,25 @@ import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { statePath } from '../local-release-plan.mjs'
+import { createDevelopment } from './development.mjs'
+import { createEnvironment } from './environment.mjs'
 import { createLogReader, logTarget } from './logs.mjs'
 import { readPreview } from './read-preview.mjs'
+import { createSocketServer } from './socket.mjs'
+import { watchWorkbench } from './watch.mjs'
 
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const ui = join(root, 'node_modules/.cache/tbox-workbench/ui')
+const require = createRequire(new URL('../../app/package.json', import.meta.url))
+const { build } = await import(require.resolve('vite'))
+console.info('正在准备项目工作台…')
+await build({ configFile: fileURLToPath(new URL('./vite.config.mjs', import.meta.url)), logLevel: 'warn' })
+const environment = createEnvironment(root)
+const development = createDevelopment(root, environment, { onChange: scheduleDevelopment })
 const token = randomUUID()
 const readLog = createLogReader()
 let worker
@@ -14,6 +30,8 @@ let failure
 let prompt
 let origin
 let activeView
+let sockets
+let closing = false
 
 async function snapshot() {
   const pinned = worker ? activeView : undefined
@@ -74,6 +92,7 @@ function start(context, key, resume, retry, revise) {
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   })
   worker.on('message', (msg) => {
+    scheduleRelease()
     if (msg.type === 'node') {
       activeNode = msg.node
     }
@@ -86,6 +105,7 @@ function start(context, key, resume, retry, revise) {
   })
   worker.on('error', (error) => {
     failure = error.message
+    scheduleRelease()
   })
   worker.on('close', (code) => {
     if (code !== 0 && !failure) {
@@ -93,13 +113,13 @@ function start(context, key, resume, retry, revise) {
     }
     worker = null
     prompt = null
+    scheduleRelease()
   })
 }
 
-const assets = { '/': ['index.html', 'text/html'], '/page.css': ['page.css', 'text/css'], '/page.js': ['page.js', 'text/javascript'], '/graph.js': ['graph.js', 'text/javascript'] }
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
-  res.setHeader('Content-Security-Policy', 'default-src \'self\'; frame-ancestors \'none\'; base-uri \'none\'; form-action \'none\'')
+  res.setHeader('Content-Security-Policy', `default-src 'self'; connect-src 'self' ${origin?.replace(/^http/, 'ws')}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   try {
@@ -111,60 +131,255 @@ const server = createServer(async (req, res) => {
       res.writeHead(204).end()
       return
     }
-    if (req.method === 'GET' && Object.hasOwn(assets, req.url)) {
-      const [path, type] = assets[req.url]
+    if (req.method === 'GET' && (req.url === '/' || /^\/assets\/[\w.-]+\.(?:js|css)$/.test(req.url))) {
+      const file = req.url === '/' ? 'index.html' : req.url.slice(1)
+      const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html'
       res.setHeader('Content-Type', type + '; charset=utf-8')
-      res.end(readFileSync(new URL(path, import.meta.url)))
+      res.end(readFileSync(join(ui, file)))
       return
     }
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
-    if (req.method === 'GET' && req.url === '/status') {
-      const { context: _context, ...status } = await snapshot()
-      res.end(JSON.stringify(status))
+    if (req.method === 'GET' && req.url === '/session') {
+      res.end(JSON.stringify({ token }))
       return
     }
-    if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-release-token'] !== token) {
-      res.writeHead(403).end()
-      return
-    }
-    let body = ''
-    for await (const chunk of req) {
-      body += chunk
-      if (body.length > 2048) {
-        throw new Error('请求过长')
-      }
-    }
-    const input = JSON.parse(body)
-    const state = await snapshot()
-    if (req.url === '/logs') {
-      if (input.key !== state.key) {
-        throw new Error('计划已变化，请重新打开节点')
-      }
-      res.end(JSON.stringify(await readLog(logTarget(state.context, input))))
-      return
-    }
-    if (input.key !== state.key || state.blocked || state.complete) {
-      throw new Error('计划已执行或已变化，请刷新页面')
-    }
-    if (req.url === '/start' && !state.busy && !worker) {
-      start(state.context, state.key, state.resume && input.revise !== true, state.resume && input.retry === true, state.revise || (state.resume && input.revise === true))
-    } else if (req.url === '/answer' && worker && prompt && prompt.id === input.id) {
-      const id = prompt.id
-      prompt = null
-      worker.send({ id, accept: input.accept === true })
-    } else {
-      throw new Error('当前步骤已改变，请刷新进度')
-    }
-    res.end('{}')
+    res.writeHead(404).end(JSON.stringify({ error: '接口不存在' }))
   } catch (error) {
     res.writeHead(409).end(JSON.stringify({ error: error.message }))
   }
 })
+
+let developmentTimer
+let releaseTimer
+let releaseReading = false
+let releaseDirty = false
+let latestRelease
+let latestReleaseError
+function developmentState(peer, reset = false) {
+  const value = development.snapshot(reset ? 0 : peer.cursor || 0)
+  value.apiOrigin ||= `http://127.0.0.1:${Number(environment.values().PORT) || 6868}`
+  peer.event('development', { ...value, reset: reset || value.startedAt !== peer.startedAt })
+  peer.cursor = value.cursor
+  peer.startedAt = value.startedAt
+}
+function scheduleDevelopment() {
+  if (developmentTimer) {
+    return
+  }
+  developmentTimer = setTimeout(() => {
+    developmentTimer = undefined
+    for (const peer of sockets.peers) {
+      try {
+        developmentState(peer)
+      } catch (error) {
+        peer.event('development-error', error.message)
+      }
+    }
+  }, 40)
+}
+function scheduleRelease() {
+  releaseDirty = true
+  if (releaseTimer) {
+    return
+  }
+  releaseTimer = setTimeout(() => {
+    releaseTimer = undefined
+    void refreshRelease()
+  }, 120)
+}
+async function refreshRelease() {
+  if (releaseReading || !sockets.peers.size) {
+    return
+  }
+  releaseReading = true
+  releaseDirty = false
+  try {
+    const { context: _context, ...value } = await snapshot()
+    latestRelease = value
+    latestReleaseError = null
+    for (const peer of sockets.peers) {
+      peer.event('release', value)
+      if (peer.logTarget) {
+        void pushLog(peer)
+      }
+    }
+  } catch (error) {
+    latestReleaseError = error.message
+    for (const peer of sockets.peers) {
+      peer.event('release-error', error.message)
+    }
+  } finally {
+    releaseReading = false
+    if (releaseDirty) {
+      scheduleRelease()
+    }
+  }
+}
+async function pushLog(peer) {
+  clearTimeout(peer.logTimer)
+  if (!peer.logTarget || peer.logReading) {
+    return
+  }
+  const target = peer.logTarget
+  peer.logReading = true
+  let retry = false
+  try {
+    const state = await snapshot()
+    if (target.key !== state.key) {
+      throw new Error('计划已变化，请重新打开节点')
+    }
+    const resolved = logTarget(state.context, target)
+    if (target.attempt !== state.nodes.find((n) => n.id === target.nodeId)?.attempt) {
+      throw new Error('任务已重试，请重新选择日志')
+    }
+    const value = await readLog(resolved)
+    if (target === peer.logTarget) {
+      peer.event('release-log', { subscription: target.subscription, ...value })
+    }
+    retry = value.state === 'waiting' || (value.state === 'ready' && resolved.job.status !== 'completed')
+  } catch (error) {
+    if (target === peer.logTarget) {
+      peer.event('release-log', { subscription: target.subscription, state: 'error', message: error.message })
+    }
+  } finally {
+    peer.logReading = false
+    // GitHub's download API is not a stream. Only subscribed remote logs retry here.
+    if (sockets.peers.has(peer) && peer.logTarget) {
+      if (target !== peer.logTarget) {
+        void pushLog(peer)
+      } else if (retry) {
+        peer.logTimer = setTimeout(pushLog, 10000, peer)
+      }
+    }
+  }
+}
+sockets = createSocketServer(server, {
+  origin: () => origin,
+  token,
+  connect(peer) {
+    try {
+      developmentState(peer, true)
+      peer.event('environment', environment.snapshot())
+    } catch (error) {
+      peer.event('development-error', error.message)
+    }
+    if (latestRelease) {
+      peer.event('release', latestRelease)
+    }
+    if (latestReleaseError) {
+      peer.event('release-error', latestReleaseError)
+    }
+    scheduleRelease()
+    return () => {
+      clearTimeout(peer.logTimer)
+      peer.logTarget = null
+    }
+  },
+  async request(method, input, peer) {
+    if (closing) {
+      throw new Error('工作台正在关闭')
+    }
+    if (method === 'release.refresh') {
+      scheduleRelease()
+      return {}
+    }
+    if (method === 'environment.read') {
+      return environment.snapshot()
+    }
+    if (method === 'environment.save') {
+      const result = environment.save(input)
+      for (const client of sockets.peers) {
+        client.event('environment', result)
+      }
+      scheduleDevelopment()
+      return result
+    }
+    const action = { 'development.start': 'start', 'development.stop': 'stop', 'development.restart': 'restart' }[method]
+    if (action) {
+      await development[action]()
+      scheduleDevelopment()
+      return {}
+    }
+    if (method === 'logs.unsubscribe') {
+      peer.logTarget = null
+      clearTimeout(peer.logTimer)
+      return {}
+    }
+    if (method === 'logs.subscribe') {
+      if (typeof input.subscription !== 'string' || input.subscription.length > 100) {
+        throw new Error('日志订阅无效')
+      }
+      peer.logTarget = input
+      void pushLog(peer)
+      return {}
+    }
+    if (!['release.start', 'release.answer'].includes(method)) {
+      throw new Error('未知操作')
+    }
+    const state = await snapshot()
+    if (input.key !== state.key || state.blocked || state.complete) {
+      throw new Error('计划已执行或已变化，请核对当前进度')
+    }
+    if (method === 'release.start' && !state.busy && !worker) {
+      start(state.context, state.key, state.resume && input.revise !== true, state.resume && input.retry === true, state.revise || (state.resume && input.revise === true))
+    } else if (method === 'release.answer' && worker && prompt && prompt.id === input.id) {
+      const id = prompt.id
+      prompt = null
+      worker.send({ id, accept: input.accept === true })
+    } else {
+      throw new Error('当前步骤已改变，请核对进度')
+    }
+    scheduleRelease()
+    return {}
+  },
+})
+const unwatch = watchWorkbench(root, statePath, {
+  release: scheduleRelease,
+  environment() {
+    scheduleDevelopment()
+    try {
+      for (const peer of sockets.peers) {
+        peer.event('environment', environment.snapshot())
+      }
+    } catch (error) {
+      for (const peer of sockets.peers) {
+        peer.event('development-error', error.message)
+      }
+    }
+  },
+  error(error) {
+    for (const peer of sockets.peers) {
+      peer.event('release-error', '文件监听失败，请重启工作台：' + error.message)
+    }
+  },
+})
 server.on('error', (err) => {
+  unwatch()
+  sockets.close()
+  clearTimeout(releaseTimer)
+  clearTimeout(developmentTimer)
   console.error(err.message)
   process.exitCode = 1
 })
 server.listen(Number(process.env.TBOX_RELEASE_PORT || 4186), '127.0.0.1', () => {
   origin = 'http://127.0.0.1:' + server.address().port
-  console.info('方舟发布工作台：' + origin)
+  console.info('方舟项目工作台：' + origin)
 })
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, async () => {
+    if (closing) {
+      return
+    }
+    closing = true
+    unwatch()
+    clearTimeout(releaseTimer)
+    clearTimeout(developmentTimer)
+    sockets.close()
+    while (development.snapshot().busy) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await development.stop().catch((error) => console.error(error.message))
+    server.close(() => process.exit(0))
+  })
+}

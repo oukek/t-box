@@ -169,7 +169,31 @@ try {
   const replacementWx = await exchange(await begin('login'), 'replacement')
   assert.equal(replacementWx.session?.user.id, a.id)
   await assert.rejects(identity.accounts.switch({ userId: b.id }, actorA, 'test'), { code: 'ACCOUNT_CHOICE_INVALID' })
-  assert.deepEqual(await snapshot(), before, 'association, selection, switching and rebinding must preserve every original business/profile/legacy row')
+  const aLinks = await phone.status(actorA)
+  const aPhone = await source.getRepository(CredentialAccount).findOneByOrFail({ userId: a.id, kind: 'phone' })
+  const staleBinding = await source.transaction(async (db) => {
+    await identity.accounts.lock(db)
+    return identity.accounts.binding(db, aPhone.credentialId, actorA)
+  })
+  const bLinksBefore = await source.getRepository(CredentialAccount).findBy({ userId: b.id })
+  await assert.rejects(identity.accounts.unbind({ kind: 'wechat', version: 'stale' }, actorA), { code: 'ACCOUNT_BINDING_STALE' })
+  await identity.accounts.unbind({ kind: 'wechat', version: aLinks.bindingVersion }, actorA)
+  assert.equal((await phone.status(actorA)).wechat, false)
+  assert.equal((await phone.status(actorA)).phone, aLinks.phone)
+  await assert.rejects(identity.authenticate(replacementWx.session!.token), { code: 'UNAUTHENTICATED' })
+  await assert.rejects(identity.accounts.redeem({ ticket: staleBinding.binding.ticket }, actorA), { code: 'ACCOUNT_CHOICE_INVALID' })
+  assert.deepEqual(await source.getRepository(CredentialAccount).findBy({ userId: b.id }), bLinksBefore, 'unlink changes only the current account')
+  await assert.rejects(identity.accounts.unbind({ kind: 'phone', version: (await phone.status(actorA)).bindingVersion }, actorA), { code: 'ACCOUNT_LOGIN_REQUIRED' })
+  // Both requests use a valid session and the same observed bindings. Exactly one may win.
+  const remainingActor = await identity.authenticate(remainingWx.session!.token)
+  const bVersion = (await phone.status(remainingActor)).bindingVersion
+  const removals = await Promise.allSettled(['phone', 'wechat'].map((kind) => identity.accounts.unbind({ kind, version: bVersion }, remainingActor)))
+  assert.equal(removals.filter((result) => result.status === 'fulfilled').length, 1)
+  const bAfter = await phone.status(remainingActor)
+  assert.ok(!!bAfter.phone !== bAfter.wechat, 'a login method always survives concurrent unlink attempts')
+  const lastKind = bAfter.phone ? 'phone' : 'wechat'
+  await assert.rejects(identity.accounts.unbind({ kind: lastKind, version: bAfter.bindingVersion }, remainingActor), { code: 'ACCOUNT_LOGIN_REQUIRED' })
+  assert.deepEqual(await snapshot(), before, 'binding, switching and unlinking preserve every original business/profile/legacy row')
   console.info('Shared-account migration, legacy logins, explicit selections, QR selection, preference, isolation, replay/expiry and rebind splitting passed')
 } finally {
   await source.destroy()

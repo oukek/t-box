@@ -405,3 +405,84 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+/* One shell menu bar for desktop-sized surfaces; application content starts below it. */
+.desktop-topbar__identity {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+.super-app.super-app--menubar {
+  --shell-menu-height: calc(44px + env(safe-area-inset-top));
+  --workspace-top: var(--shell-menu-height);
+}
+.desktop-topbar.desktop-topbar--menu {
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 auto;
+  height: calc(44px + env(safe-area-inset-top));
+  max-width: none;
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  background: rgb(18 33 43 / 26%);
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid #ffffff24;
+  color: #f5faf8;
+  font-size: 13px;
+}
+.desktop-topbar--menu .desktop-brand {
+  font-size: 13px;
+  text-shadow: none;
+}
+.desktop-topbar--menu .desktop-brand-mark {
+  width: 23px;
+  height: 23px;
+  color: #f5faf8;
+}
+.desktop-topbar--menu .desktop-action,
+.desktop-topbar--menu .desktop-account {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  backdrop-filter: none;
+}
+.desktop-topbar--menu .desktop-action:hover,
+.desktop-topbar--menu .desktop-account:hover {
+  background: #193a2710;
+}
+.super-app--menubar .app-window {
+  top: var(--shell-menu-height);
+  padding-top: 0;
+}
+.super-app--menubar .app-window:not(.expanded) {
+  --win-h: min(85dvh, calc(var(--visible-height, 100dvh) - var(--shell-menu-height) - 16px));
+  max-height: calc(var(--visible-height, 100dvh) - var(--shell-menu-height) - 8px);
+  top: clamp(var(--shell-menu-height), calc((100dvh - var(--win-h)) / 2 + var(--offset-y)), calc(100dvh - 36px));
+}
+.super-app--menubar .os-desktop {
+  padding-top: calc(var(--shell-menu-height) + 12px);
+}
+
+.super-app--menubar .workspace-plane {
+  --workspace-top: var(--shell-menu-height);
+}
+
+.super-app--menubar .workspace-plane {
+  isolation: isolate;
+}
+.desktop-wallpaper--strip {
+  clip-path: inset(0 0 calc(100% - var(--shell-menu-height)) 0);
+}
+.desktop-topbar--menu .application-menu-panel {
+  color: #263d32;
+}
+.desktop-topbar--menu .application-menu-trigger:hover,
+.desktop-topbar--menu .application-menu-trigger[aria-expanded='true'],
+.desktop-topbar--menu .desktop-action:hover,
+.desktop-topbar--menu .desktop-account:hover {
+  background: #ffffff24;
+}

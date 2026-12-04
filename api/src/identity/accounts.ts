@@ -11,10 +11,12 @@ import { In, LessThan, Not } from 'typeorm'
 import { digest } from '../admin/crypto.js'
 import { ErrorCode } from '../error-codes.js'
 import { AccountGuard, AccountPreference, AccountTicket, CredentialAccount, LoginCredential } from './account-entities.js'
+import { assertAccountActive } from './deactivation-entities.js'
 import { UserProfileEntity } from './profile-entity.js'
 import { forbidReviewAssociation } from './review-accounts.js'
 
 export const credentialId = (kind: string, scope: string, hash: string) => digest(`${kind}:${scope}:${hash}`)
+export const bindingVersion = (links: { credentialId: string }[]) => digest(links.map((link) => link.credentialId).sort().join(':'))
 export class AccountAccessService {
   constructor(private readonly identity: IdentityService) {}
   async lock(db: EntityManager) {
@@ -23,10 +25,7 @@ export class AccountAccessService {
   }
 
   async user(db: EntityManager, id: string): Promise<AppUser> {
-    const user = await db.getRepository(AppUserEntity).findOneBy({ id, enabled: true })
-    if (!user) {
-      throw ErrorCode.UNAUTHENTICATED('此账号已停用')
-    }
+    const user = await assertAccountActive(db, id)
     const profile = await db.getRepository(UserProfileEntity).findOneBy({ userId: id })
     return { id, username: user.username, nickname: user.nickname, createdAt: isoTime(user.createdAt), avatarUrl: profile?.avatarUrl || '' }
   }
@@ -38,6 +37,7 @@ export class AccountAccessService {
   }
 
   async attach(db: EntityManager, credential: LoginCredentialRow, userId: string) {
+    await assertAccountActive(db, userId, true)
     await db.getRepository(CredentialAccount).insert({ credentialId: credential.id, userId, kind: credential.kind, scope: credential.scope })
   }
 
@@ -187,6 +187,38 @@ export class AccountAccessService {
     const ids = await this.reachable(db, actor.user.id)
     const users = await db.getRepository(AppUserEntity).findBy({ id: In(ids), enabled: true })
     return { accounts: await Promise.all(users.map((u) => this.user(db, u.id))), selectedUserId: actor.user.id }
+  }
+
+  async unbind(value: unknown, actor: Actor) {
+    const input = object(value, ['kind', 'version'])
+    if (!['phone', 'wechat'].includes(String(input.kind)) || typeof input.version !== 'string') {
+      throw ErrorCode.INVALID_ARGUMENTS()
+    }
+    return this.identity.source.transaction(async (db) => {
+      // Serialize with binds/switches so simultaneous removals cannot orphan an account.
+      await this.lock(db)
+      await this.identity.authenticateHash(actor.sessionHash, db)
+      await forbidReviewAssociation(db, [actor.user.id])
+      const links = await db.getRepository(CredentialAccount).findBy({ userId: actor.user.id })
+      if (input.version !== bindingVersion(links)) {
+        throw ErrorCode.ACCOUNT_BINDING_STALE()
+      }
+      const removing = links.filter((link) => link.kind === input.kind)
+      if (!removing.length) {
+        throw ErrorCode.ACCOUNT_BINDING_STALE()
+      }
+      if (!links.some((link) => link.kind === (input.kind === 'phone' ? 'wechat' : 'phone'))) {
+        throw ErrorCode.ACCOUNT_LOGIN_REQUIRED()
+      }
+      for (const link of removing) {
+        await db.getRepository(CredentialAccount).delete({ userId: actor.user.id, credentialId: link.credentialId })
+        await db.getRepository(AccountPreference).delete({ userId: actor.user.id, credentialId: link.credentialId })
+      }
+      // Keep credential records: a later OAuth login must not recreate removed UnionID links.
+      await db.getRepository(UserSessionEntity).delete({ userId: actor.user.id, tokenHash: Not(actor.sessionHash) })
+      await db.getRepository(AccountGuard).increment({ id: 1 }, 'revision', 1)
+      return { unbound: true }
+    })
   }
 
   async switch(value: unknown, actor: Actor, device: string) {

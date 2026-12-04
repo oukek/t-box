@@ -6,8 +6,9 @@ import { AppUserEntity, UserSessionEntity } from '@t-box/server-foundation/persi
 import { EntitySchema, In } from 'typeorm'
 import { createVault, hashPassword, verifyPassword } from '../admin/crypto.js'
 import { ErrorCode } from '../error-codes.js'
-import { LoginCredential } from './account-entities.js'
+import { CredentialAccount, LoginCredential } from './account-entities.js'
 import { credentialId } from './accounts.js'
+import { AccountDeactivation } from './deactivation-entities.js'
 
 export interface ReviewAccountRow { userId: string, phoneHash: string, phoneCipher: string, codeHash: string, enabled: boolean, failures: number, lockedUntil: Date | null, revision: number, updatedBy: string }
 export const ReviewAccount = new EntitySchema<ReviewAccountRow>({ name: 'ReviewAccount', tableName: 'review_accounts', columns: {
@@ -62,8 +63,15 @@ export class ReviewAccountService {
     const codeHash = await hashPassword(this.codeSecret(phoneHash, input.code))
     await this.identity.source.transaction(async (db) => {
       await this.identity.accounts.lock(db)
-      if (await db.getRepository(LoginCredential).existsBy({ id: credentialId('phone', '', phoneHash) }) || await db.getRepository(ReviewAccount).existsBy({ phoneHash })) {
+      const previous = await db.getRepository(ReviewAccount).findOneBy({ phoneHash })
+      const permanentlyStopped = previous && await db.getRepository(AccountDeactivation).existsBy({ userId: previous.userId })
+      const id = credentialId('phone', '', phoneHash)
+      if (await db.getRepository(CredentialAccount).existsBy({ credentialId: id }) || (!permanentlyStopped && (previous || await db.getRepository(LoginCredential).existsBy({ id })))) {
         throw ErrorCode.REVIEW_ACCOUNT_INVALID('手机号已使用，不能将现有账号改为审核账号')
+      }
+      if (previous && permanentlyStopped) {
+        // Replace only the review login configuration. Never reactivate its former user.
+        await db.getRepository(ReviewAccount).delete({ userId: previous.userId })
       }
       const user = await this.identity.createExternal(db, (input.nickname as string).trim(), 'phone')
       const credential = await this.identity.accounts.credential(db, { kind: 'phone', scope: '', identifierHash: phoneHash, cipher: this.vault.encrypt(phone), label: phone.slice(0, 3) + '****' + phone.slice(-4) })
@@ -79,6 +87,10 @@ export class ReviewAccountService {
       throw ErrorCode.REVIEW_ACCOUNT_INVALID()
     }
     await this.identity.source.transaction(async (db) => {
+      await this.identity.accounts.lock(db)
+      if (await db.getRepository(AccountDeactivation).existsBy({ userId })) {
+        throw ErrorCode.REVIEW_ACCOUNT_INVALID('账号已永久停用，不能恢复或修改验证码')
+      }
       const row = await db.getRepository(ReviewAccount).findOne({ where: { userId }, lock: { mode: 'pessimistic_write' } })
       if (!row || row.revision !== input.revision) {
         throw ErrorCode.ACCOUNT_CHOICE_INVALID()
@@ -93,6 +105,7 @@ export class ReviewAccountService {
 
   async login(phoneHash: string, code: string, device: string) {
     const result = await this.identity.source.transaction(async (db) => {
+      await this.identity.accounts.lock(db)
       const row = await db.getRepository(ReviewAccount).findOne({ where: { phoneHash }, select: { userId: true, enabled: true, failures: true, lockedUntil: true, codeHash: true }, lock: { mode: 'pessimistic_write' } })
       if (!row || !row.enabled || (row.lockedUntil && row.lockedUntil.getTime() > Date.now())) {
         return null

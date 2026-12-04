@@ -5,6 +5,8 @@ import {
 } from '@t-box/errors'
 
 const apiErrors = defineApiErrors({
+  ACCOUNT_LOGIN_REQUIRED: { statusCode: 409, message: '至少保留一种登录方式。解绑手机号前请绑定微信；解绑微信前请绑定手机号。' },
+  ACCOUNT_BINDING_STALE: { statusCode: 409, message: '登录方式已变化，请重新打开账号设置后操作' },
   REVIEW_ACCOUNT_INVALID: { statusCode: 400, message: '请检查审核手机号、昵称及 6 位固定验证码' },
   REVIEW_ACCOUNT_ISOLATED: { statusCode: 403, message: '审核测试账号不能绑定、更换或关联其他登录账号' },
   ACCOUNT_CHOICE_INVALID: { statusCode: 409, message: '账号选择或关联已失效，请重新验证登录方式后再试' },
@@ -1230,6 +1232,7 @@ const apiErrors = defineApiErrors({
   },
 })
 const internalErrors = defineInternalErrors('API', {
+  INTERNAL_ACCOUNT_LIFECYCLE_REQUIRED: 'Account lifecycle coordinator is required',
   INTERNAL_CREATIVE_OUTPUT_FAILED: '模型未返回有效结果',
   INTERNAL_DESKTOP_ARTIFACT_INVALID: '桌面制品校验失败',
   INTERNAL_PASSWORD_ACCOUNT_USAGE: '账号创建参数无效',

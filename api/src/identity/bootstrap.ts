@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { createLedgerRows } from '@t-box/ledger-server/ledgers/create'
 import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
 import { hashPassword } from '../admin/crypto.js'
+import { dispatchAccountLifecycle } from '../applications/account-lifecycle.js'
 import { getConfig } from '../config.js'
 import { createDataSource } from '../db/data-source.js'
 import { ErrorCode } from '../error-codes.js'
@@ -43,7 +43,7 @@ try {
       nickname: '我的账号',
       passwordHash: hash,
     })
-    await createLedgerRows(db, userId, { name: '我的账本', template: 'daily' })
+    await dispatchAccountLifecycle('registered', db, userId)
     return userId
   })
   if (result) {

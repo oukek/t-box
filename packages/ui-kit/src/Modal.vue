@@ -32,7 +32,7 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
           ×
         </button>
       </header>
-      <slot />
+      <div class="dialog-body"><slot /></div>
       <footer v-if="$slots.footer" class="dialog-footer">
         <slot name="footer" />
       </footer>
@@ -47,6 +47,7 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
   margin: auto;
   box-sizing: border-box;
   height: fit-content;
+  overflow: hidden;
   border: 0;
   padding: 0;
   border-radius: 12px;
@@ -60,7 +61,26 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
   backdrop-filter: blur(3px);
 }
 .dialog-content {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: min(85dvh, calc(var(--dialog-height, 100dvh) - 24px));
   padding: 24px;
+}
+.dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.dialog-heading,
+.dialog-footer {
+  flex-shrink: 0;
+}
+.dialog-heading h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dialog-heading {
   display: flex;

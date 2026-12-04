@@ -18,6 +18,7 @@ import {
   scopeForRecord,
   text,
 } from '@t-box/baby-diary-contracts'
+import { accountDisplayName, deactivatedAccounts } from '@t-box/server-foundation/persistence/account-status'
 import {
   Between,
   IsNull,
@@ -48,7 +49,7 @@ export const recordColumns = {
   updatedAt: true,
   deletedAt: true,
 } as const
-export function recordDto(r: StoredBabyRecord): BabyRecord {
+export function recordDto(r: StoredBabyRecord, deactivated = false): BabyRecord {
   const measurement =
     r.kind === 'measurement'
       ? {
@@ -70,7 +71,7 @@ export function recordDto(r: StoredBabyRecord): BabyRecord {
     visibility: r.visibility,
     measurement,
     author: r.author,
-    authorName: r.authorName,
+    authorName: accountDisplayName(r.authorName, deactivated),
     revision: r.revision,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
@@ -176,8 +177,9 @@ export class BabyRecords {
       .getMany()
     const visible = rows.slice(0, limit)
     const last = visible.at(-1)
+    const stopped = await deactivatedAccounts(this.domain.source.manager, visible.map((row) => row.author), 'baby-diary')
     return {
-      records: visible.map(recordDto),
+      records: visible.map((row) => recordDto(row, stopped.has(row.author))),
       next:
         rows.length > limit && last
           ? {
@@ -315,7 +317,8 @@ export class BabyRecords {
             updatedAt: new Date(),
           },
         )
-        return recordDto(await this.row(db, babyId, recordId))
+        const updated = await this.row(db, babyId, recordId)
+        return recordDto(updated, (await deactivatedAccounts(db, [updated.author], 'baby-diary')).has(updated.author))
       },
       async (db) => {
         const row = await this.row(db, babyId, recordId)

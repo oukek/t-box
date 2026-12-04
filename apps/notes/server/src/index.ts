@@ -18,3 +18,5 @@ export { applicationRelease } from './release.js'
 export { notesSchema } from './schema.js'
 
 export { NotesService } from './workspace.js'
+
+export { accountLifecycle } from './account-lifecycle.js'
