@@ -479,7 +479,7 @@ input[type='checkbox'] {
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    padding: max(16px, var(--tbox-content-safe-top, env(safe-area-inset-top))) 16px max(16px, env(safe-area-inset-bottom));
   }
   .long-editor .edit-body {
     flex: 1;

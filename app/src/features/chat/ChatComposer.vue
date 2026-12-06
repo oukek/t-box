@@ -5,6 +5,7 @@ import {
   CHAT_LIMITS,
 } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import {
   computed,
   nextTick,
@@ -15,6 +16,7 @@ import {
   watch,
 } from 'vue'
 import ResourceImage from '../../components/ResourceImage.vue'
+import { selectHostFiles } from '../../core/app-runtime/fileSelection'
 import { aiApplications, getApplication } from '../../core/applications'
 import { mentionAt, mentionCandidates } from './mentions'
 
@@ -36,10 +38,11 @@ const emit = defineEmits<{
   'send': []
   'stop': []
   'files': [files: File[]]
+  'fileError': [message: string]
   'removeAttachment': [id: string]
 }>()
 const input = ref<HTMLTextAreaElement>()
-const fileInput = ref<HTMLInputElement>()
+const fileInput = ref<InstanceType<typeof FileTrigger>>()
 const root = ref<HTMLElement>()
 const menu = ref<'applications' | 'add' | null>(null)
 const mention = ref<MentionQuery | null>(null)
@@ -158,10 +161,8 @@ function keydown(event: KeyboardEvent) {
     send()
   }
 }
-function chooseFiles(event: Event) {
-  const target = event.target as HTMLInputElement
-  emit('files', [...(target.files || [])])
-  target.value = ''
+function chooseFiles(files: File[]) {
+  emit('files', files)
   closeMenus()
 }
 function pick() {
@@ -407,15 +408,15 @@ defineExpose({ focus: () => input.value?.focus(), closeMenus })
         </button>
       </div>
     </div>
-    <input
+    <FileTrigger
       ref="fileInput"
-      class="sr-only"
-      type="file"
+      :sources="['photos', 'camera', 'files']"
+      :select="selectHostFiles"
       accept="image/png,image/jpeg,image/webp,.pdf,.txt,.md"
       multiple
-      tabindex="-1"
       aria-label="选择会话附件"
-      @change="chooseFiles"
-    >
+      @error="emit('fileError', $event)"
+      @files="chooseFiles"
+    />
   </form>
 </template>

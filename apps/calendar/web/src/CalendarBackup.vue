@@ -3,10 +3,11 @@ import { calendarObject, parseCalendarEvent } from '@t-box/calendar-contracts'
 import { syncDeviceReminders } from '@t-box/device-reminders/client'
 import { timeSnapshot } from '@t-box/time-contracts'
 import { Modal } from '@t-box/ui-kit'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { onBeforeUnmount, ref } from 'vue'
 import { calendarApi } from './api'
 import { ErrorCode } from './error-codes.js'
-import { identity } from './runtime'
+import { application, identity } from './runtime'
 
 const emit = defineEmits<{ changed: [] }>()
 let disposed = false
@@ -18,7 +19,7 @@ const timezone =
 const today = () => timeSnapshot(timezone).date
 const error = ref('')
 const mutationBusy = ref(false)
-const importInput = ref<HTMLInputElement>()
+const importInput = ref<InstanceType<typeof FileTrigger>>()
 const importOpen = ref(false)
 const importEvents = ref<unknown[]>([])
 const importProgress = ref(0)
@@ -41,20 +42,12 @@ async function exportBackup() {
       ],
       { type: 'application/json' },
     )
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `日历备份-${today()}.json`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    await application.client.files.save(new File([blob], `日历备份-${today()}.json`, { type: blob.type }))
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '导出失败'
   }
 }
-async function readImport(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
+async function readImport([file]: File[]) {
   if (!file) {
     return
   }
@@ -125,13 +118,14 @@ async function importBackup() {
         JSON
         备份包含事件、备注和提醒设置，不含单次完成／跳过状态。导入为新增事件，不覆盖现有数据。
       </p>
-      <button class="temporal-text-button" @click="exportBackup"> 导出日历备份</button><button class="temporal-text-button" @click="importInput?.click()"> 导入备份</button><input
+      <button class="temporal-text-button" @click="exportBackup"> 导出日历备份</button><button class="temporal-text-button" @click="importInput?.click()"> 导入备份</button><FileTrigger
         ref="importInput"
-        type="file"
+        source="files"
+        :select="application.client.files.selectLocal"
         accept="application/json,.json"
-        hidden
-        @change="readImport"
-      >
+        @error="error = $event"
+        @files="readImport"
+      />
     </details>
     <Modal
       :open="importOpen"

@@ -442,3 +442,58 @@ test('bounded app invocation accommodates large project frame sets without expan
     15 * 1024 * 1024,
   )
 })
+
+test('system notifications are requested explicitly and scoped by the host', async () => {
+  const f = fixture(async () => ({ status: 'submitted' }))
+  assert.equal(f.calls.length, 0)
+  const message = { title: '导出完成', body: '备份文件已经准备好' }
+  assert.deepEqual(await f.client.device.notifications.post(message), { status: 'submitted' })
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].method, 'device.invoke')
+  assert.deepEqual(f.calls[0].args, { capability: 'notifications.post', arguments: message })
+  f.client.dispose()
+})
+
+test('draft sync retries on recovery, retires only the uploaded revision, and stops on account change', async () => {
+  const rows = new Map()
+  let sequence = 0
+  let online = false
+  const fixtureClient = fixture(async (method, args) => {
+    if (method === 'workspace.state') {
+      return { network: 'offline', visibility: 'active' }
+    }
+    if (method === 'drafts.list') {
+      return [...rows.values()]
+    }
+    if (method === 'drafts.save') {
+      const row = { key: args.key, revision: String(++sequence), value: args.value }
+      rows.set(row.key, row)
+      return row
+    }
+    if (method === 'drafts.remove' && rows.get(args.key)?.revision === args.revision) {
+      return rows.delete(args.key)
+    }
+  })
+  const sent = []
+  const failures = []
+  const sync = fixtureClient.client.drafts.synchronize(async (row) => {
+    if (!online) {
+      throw new Error('offline')
+    }
+    sent.push(row)
+  }, (e) => failures.push(e.message))
+  await fixtureClient.client.drafts.save('note', 'draft', null)
+  await sync.flush()
+  assert.deepEqual(failures, ['offline'])
+  assert.equal(rows.size, 1)
+  online = true
+  fixtureClient.emit('runtime.state', { network: 'reachable', visibility: 'active' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(rows.size, 0)
+  assert.equal(sent[0].revision, '1')
+  fixtureClient.emit('auth.changed', { status: 'signed_out', subject: null })
+  await fixtureClient.client.drafts.save('new', 'other account', null)
+  await sync.flush()
+  assert.equal(sent.length, 1)
+  fixtureClient.client.dispose()
+})

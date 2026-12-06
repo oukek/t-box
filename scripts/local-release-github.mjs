@@ -2,6 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { promisify } from 'node:util'
+import { createJobReader, denied, readRetryDelays, retryRead } from './local-release-github-read.mjs'
 
 const execute = promisify(execFile)
 export async function github(args) {
@@ -17,7 +18,7 @@ export function jobDetails(run) {
     id: j.databaseId,
     status: j.status,
     conclusion: j.conclusion,
-    steps: j.steps.map(({ name, number, status, conclusion, startedAt, completedAt }) => ({ name, number, status, conclusion, startedAt, completedAt })),
+    steps: (j.steps || []).map(({ name, number, status, conclusion, startedAt, completedAt }) => ({ name, number, status, conclusion, startedAt, completedAt })),
   }))
 }
 
@@ -33,6 +34,7 @@ export function command(binary, args, inherit = false) {
 }
 
 export async function waitForWorkflow({ step, record, sha, repo, branch, save, retry, confirm, gh = github, sleep = delay }) {
+  const hydrateJobs = createJobReader(gh)
   const call = (args) => gh([...args, '--repo', repo])
   const json = async (args) => JSON.parse(await call(args))
   async function dispatch() {
@@ -85,19 +87,31 @@ export async function waitForWorkflow({ step, record, sha, repo, branch, save, r
       run = await json(['run', 'view', String(record.id), '--json', 'headSha,displayTitle,status,conclusion,attempt,jobs'])
       misses = 0
       delete record.syncError
-    } catch {
+    } catch (error) {
+      if (denied(error)) {
+        throw new Error('无权读取 GitHub 运行，请检查 gh 登录与 Actions 读取权限')
+      }
       record.syncError = '暂时无法同步 GitHub，保留上次进度'
       save()
       if (++misses >= 6) {
         throw new Error(record.syncError + '，请续跑以重新连接现有运行')
       }
-      await sleep(10000)
+      await sleep(readRetryDelays[misses - 1])
       continue
     }
     if (run.headSha !== sha || run.displayTitle !== record.key) {
       throw new Error('运行与本次提交不匹配')
     }
     record.jobs = jobDetails(run)
+    try {
+      await retryRead(() => hydrateJobs(repo, record), { sleep, notify: console.info })
+    } catch (error) {
+      if (error.permanent) {
+        throw error
+      }
+      // Step metadata is optional for receipt recovery: job logs can still prove the build.
+      record.syncError = '步骤详情暂不可用，将继续读取现有任务日志核验构建'
+    }
     record.status = run.status
     record.conclusion = run.conclusion
     record.attempt = run.attempt
@@ -161,12 +175,14 @@ export function readReceipt(log, step) {
     }
   }
   if (ids.size !== 1) {
-    throw new Error('运行日志缺少唯一的目标构建回执：' + step.label)
+    const error = new Error('运行日志缺少唯一的目标构建回执：' + step.label)
+    error.permanent = ids.size > 1
+    throw error
   }
   return [...ids][0]
 }
 
-export async function workflowReceipt(repo, record, step, gh = github) {
+async function readWorkflowReceipt(repo, record, step, gh) {
   // Reusable workflows can have an empty CLI run log. Read the producing job directly.
   const marker = step.kind === 'ios' ? '输出 iOS 发布回执' : step.kind === 'ui' ? '获取线上基线并预留版本' : 'Upload to OSS and register submitted version (never publish)'
   const job = record.jobs?.find((j) => j.steps.some((s) => s.name === marker && s.conclusion === 'success'))
@@ -174,5 +190,13 @@ export async function workflowReceipt(repo, record, step, gh = github) {
     const log = await gh(['api', 'repos/' + repo + '/actions/jobs/' + job.id + '/logs'])
     return readReceipt(log, step)
   }
+  if (record.jobs?.length) {
+    const logs = await Promise.all(record.jobs.map((j) => gh(['api', `repos/${repo}/actions/jobs/${j.id}/logs`])))
+    return readReceipt(logs.join('\n'), step)
+  }
   return readReceipt(await gh(['run', 'view', String(record.id), '--repo', repo, '--log']), step)
+}
+
+export function workflowReceipt(repo, record, step, gh = github, options = {}) {
+  return retryRead(() => readWorkflowReceipt(repo, record, step, gh), { notify: console.info, ...options })
 }

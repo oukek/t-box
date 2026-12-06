@@ -34,6 +34,7 @@ export type HostMethod =
   'updates.openMarket' |
   'updates.presentation' |
   'updates.respond' |
+  'workspace.state' | 'workspace.check' | 'drafts.list' | 'drafts.save' | 'drafts.remove' | 'files.present' | 'clipboard.access' | 'shares.take' | 'shares.ack' | 'files.selectLocal' |
   'files.pick' |
   'files.upload' |
   'files.read' |
@@ -58,11 +59,17 @@ export interface ApplicationBridgeError {
   message: string
   status?: number
 }
+export type SafeAreaInsets = Readonly<Record<'top' | 'right' | 'bottom' | 'left', number>>
+export interface ApplicationLayout {
+  readonly safeArea: SafeAreaInsets
+  readonly contentSafeArea: SafeAreaInsets
+}
 export interface ApplicationBridgeEvent {
   type: 'event'
   name:
     | 'auth.changed' |
     'runtime.closed' |
+    'runtime.layout' | 'runtime.state' |
     'runtime.navigation' |
     'runtime.interactions.cancelled' |
     'app.event' |
@@ -74,14 +81,16 @@ export interface ApplicationBridgeEvent {
 export const APP_HTTP_MAX_BYTES = 15 * 1024 * 1024
 export const APP_INVOKE_MAX_BYTES = 1024 * 1024
 export const applicationPayloadLimit = (method: string) =>
-  method === 'api.invoke'
-    ? APP_INVOKE_MAX_BYTES
-    : [
-        'api.request',
-        'files.upload',
-        'files.read',
-        'files.private.upload',
-        'files.private.read',
-      ].includes(method)
-        ? APP_HTTP_MAX_BYTES
-        : 64000
+  method === 'drafts.save'
+    ? 2000000
+    : method === 'api.invoke'
+      ? APP_INVOKE_MAX_BYTES
+      : [
+          'api.request',
+          'files.upload',
+          'files.read',
+          'files.private.upload',
+          'files.private.read',
+        ].includes(method)
+          ? APP_HTTP_MAX_BYTES
+          : 64000

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import ReminderHost from '@t-box/device-reminders/ReminderHost.vue'
 import AccountSettingsPage from '@t-box/settings-web/pages/AccountSettingsPage.vue'
 import { AppIcon, BrandMark, UserAvatar } from '@t-box/ui-kit'
@@ -18,6 +19,7 @@ import { startCatalogSync } from './core/app-runtime/catalogSync'
 import { shellVersionCompatible } from './core/app-runtime/compatibility'
 import { localApplications } from './core/app-runtime/localApplications'
 import { clearApplicationBindings } from './core/app-runtime/resourceBindings'
+import WorkspaceTools from './core/app-runtime/WorkspaceTools.vue'
 import { getApplication } from './core/applications'
 import { online } from './core/connectivity'
 import DevelopmentFallbackNotice from './core/native-runtime/DevelopmentFallbackNotice.vue'
@@ -37,6 +39,7 @@ import {
 } from './core/navigation'
 import { isNativeIos } from './core/platform'
 import { identity } from './core/session'
+import { defaultStatusColor, needsLightContent, windowStatusColors } from './core/statusBar'
 import { hasWindowBar, observeViewport } from './core/viewport'
 import InstallDesktop from './core/web-release/InstallDesktop.vue'
 import WebReleaseDialog from './core/web-release/WebReleaseDialog.vue'
@@ -191,6 +194,19 @@ async function closeWindow(id: string) {
   }
 }
 const assistantFullscreen = ref(false)
+if (isNativeIos()) {
+  watch(() => {
+    if (assistantFullscreen.value) {
+      return false
+    }
+    if (activeId.value) {
+      return needsLightContent(windowStatusColors.get(activeId.value) || defaultStatusColor)
+    }
+    return navigation.screen === 'applications'
+  }, (lightContent) => {
+    void SystemBars.setStyle({ style: lightContent ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
+  }, { immediate: true })
+}
 const loginRequired = computed(() => !identity.user && !['devicePermissions', 'shortcuts', 'paymentHandoff'].includes(navigation.screen) && (navigation.screen !== 'applications' && (navigation.screen !== 'application' || !localApplications.releases.some((release) => release.appId === navigation.application?.appId))))
 const loginPrompt = computed(() => {
   const pages: Record<string, [string, string]> = {
@@ -264,6 +280,7 @@ onBeforeUnmount(() => {
 
 <template>
   <DevelopmentFallbackNotice v-if="navigation.screen === 'applications' && !assistantFullscreen" />
+  <WorkspaceTools />
   <DeviceConsentDialog />
   <NativeDownloadDialog />
   <MemoryConfirmationDialog v-if="identity.user" />
@@ -389,7 +406,7 @@ onBeforeUnmount(() => {
           class="app-window"
           :data-window-bar="hasWindowBar ? 'shown' : 'hidden'"
           :class="{ 'expanded': item.expanded, 'native-desktop-window': desktopShell }"
-          :style="{ '--offset-x': item.x + 'px', '--offset-y': item.y + 'px' }"
+          :style="{ '--offset-x': item.x + 'px', '--offset-y': item.y + 'px', '--tbox-status-background': windowStatusColors.get(item.destination.appId) }"
           :aria-label="getApplication(item.destination.appId)?.name"
         >
           <header

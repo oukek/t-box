@@ -8,6 +8,8 @@ PODS:
     - Capacitor
   - TBoxCapacitorDeviceRuntime (0.1.0):
     - Capacitor
+  - TBoxCapacitorFilePicker (0.0.1):
+    - Capacitor
   - TBoxCapacitorNativeScanner (0.0.1):
     - Capacitor
   - TBoxCapacitorWechatPay (0.0.1):
@@ -21,6 +23,7 @@ DEPENDENCIES:
   - "CapacitorLocalNotifications (from `../../../node_modules/.pnpm/@capacitor+local-notifications@8.3.1_@capacitor+core@8.5.2/node_modules/@capacitor/local-notifications`)"
   - TBoxCapacitorAppResources (from `../../../capacitor-plugins/capacitor-app-resources`)
   - TBoxCapacitorDeviceRuntime (from `../../../capacitor-plugins/capacitor-device-runtime`)
+  - TBoxCapacitorFilePicker (from `../../../capacitor-plugins/capacitor-file-picker`)
   - TBoxCapacitorNativeScanner (from `../../../capacitor-plugins/capacitor-native-scanner`)
   - TBoxCapacitorWechatPay (from `../../../capacitor-plugins/capacitor-wechat-pay`)
 
@@ -39,6 +42,8 @@ EXTERNAL SOURCES:
     :path: "../../../capacitor-plugins/capacitor-app-resources"
   TBoxCapacitorDeviceRuntime:
     :path: "../../../capacitor-plugins/capacitor-device-runtime"
+  TBoxCapacitorFilePicker:
+    :path: "../../../capacitor-plugins/capacitor-file-picker"
   TBoxCapacitorNativeScanner:
     :path: "../../../capacitor-plugins/capacitor-native-scanner"
   TBoxCapacitorWechatPay:
@@ -50,10 +55,11 @@ SPEC CHECKSUMS:
   CapacitorLocalNotifications: e0747a329ddde3074d52dc74a003688af90e42be
   TBoxCapacitorAppResources: 724150891913815925c0d9c8057274d6a05a38e0
   TBoxCapacitorDeviceRuntime: 4080a777de22259b467913d597bef0c337356d18
+  TBoxCapacitorFilePicker: 5b933a4565c2fa7a7c74f201be1ec19c54cbd330
   TBoxCapacitorNativeScanner: 923a7c0fc4908507971b93f6fd6911af8237a938
   TBoxCapacitorWechatPay: 299589926f1216cc5b570a7f2d61cb89e5606b99
   WechatOpenSDK-XCFramework: 996f8fe4f5ca9d75529546f7246da459ef31aa0d
 
-PODFILE CHECKSUM: 8e02d6bfba50c4b6105bd6b5dd2ce28894376a3b
+PODFILE CHECKSUM: a4a1231240ffc36731f26f624d9523f6b8b2ad98
 
 COCOAPODS: 1.16.2

@@ -166,10 +166,7 @@ function removeImage() {
   replaceUrl(sourceUrl, '')
   selected.value = selected.value.filter((field) => field !== 'image')
 }
-async function upload(event: Event) {
-  const el = event.target as HTMLInputElement
-  const file = el.files?.[0]
-  el.value = ''
+async function upload([file]: File[]) {
   if (!file) {
     return
   }
@@ -246,21 +243,21 @@ async function generate() {
           /></label>
         </div>
         <div class="attachment">
-          <label class="upload">
-            <FileTrigger
-              accept="image/png,image/jpeg,image/webp"
-              aria-label="商品原图"
-              :disabled="busy"
-              @change="upload"
-            />
-            <img
-              v-if="sourceUrl"
-              :src="sourceUrl"
-              alt="待优化商品图片"
-            >
+          <FileTrigger
+            :sources="['photos', 'camera', 'files']"
+            class="upload"
+            :select="client.files.selectLocal"
+            accept="image/png,image/jpeg,image/webp"
+            :disabled="busy"
+            @error="error = $event"
+            @files="upload"
+          ><img
+             v-if="sourceUrl"
+             :src="sourceUrl"
+             alt="待优化商品图片"
+           >
             <span v-else class="image-mark"><AppIcon name="image" :size="22" /></span>
-            <span><strong>{{ sourceUrl ? '更换商品原图' : '添加商品原图' }}</strong><small>JPG、PNG 或 WebP</small></span>
-          </label>
+            <span><strong>{{ sourceUrl ? '更换商品原图' : '添加商品原图' }}</strong><small>JPG、PNG 或 WebP</small></span></FileTrigger>
           <button v-if="sourceUrl" @click="removeImage">移除</button>
         </div>
       </section>

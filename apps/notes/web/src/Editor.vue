@@ -1,13 +1,13 @@
 <script setup lang="ts">
+import type { AppClient } from '@t-box/app-sdk'
 import type { Block, Note, TextKind } from '@t-box/notes-contracts'
 import { validate } from '@t-box/notes-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
-import { preparePhoto } from './photo'
 
-const props = defineProps<{ note: Note, status: string, updated: string, purgeDisabled: boolean }>()
+const props = defineProps<{ client: AppClient, note: Note, status: string, updated: string, purgeDisabled: boolean }>()
 const emit = defineEmits<{ change: [Note], back: [], move: [], remove: [], purge: [] }>()
 const body = ref<HTMLElement>()
 const current = ref('')
@@ -142,7 +142,7 @@ async function insertPhotos(files: File[], anchor: string) {
         message.value = '请选择图片文件'
         return
       }
-      images.push({ ...block('image'), src: await preparePhoto(f) })
+      images.push({ ...block('image'), src: await props.client.images.dataUrl(f, { maxWidth: 1280, maxHeight: 1280, quality: 0.72 }) })
     }
     if (!alive || props.note.deleted) {
       return
@@ -171,7 +171,6 @@ async function insertPhotos(files: File[], anchor: string) {
     message.value = e instanceof Error ? e.message : '图片无法读取'
   } finally {
     processing.value = false
-    picker.value?.reset()
   }
 }
 function paste(e: ClipboardEvent) {
@@ -340,9 +339,12 @@ function toggleMenu(value: 'more' | 'format') {
     </Modal>
     <FileTrigger
       ref="picker"
+      :sources="['photos', 'camera', 'files']"
+      :select="client.files.selectLocal"
       accept="image/*"
       multiple
-      @change="insertPhotos(Array.from(($event.target as HTMLInputElement).files || []), current)"
+      @error="message = $event"
+      @files="insertPhotos($event, current)"
     />
   </section>
 </template>

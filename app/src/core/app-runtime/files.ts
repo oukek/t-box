@@ -8,77 +8,23 @@ import {
   APPLICATION_FILE_MAX_COUNT,
 } from '@t-box/app-contracts'
 import { SdkErrorCode } from '@t-box/app-sdk'
+import { pickerOptions, validateLocalSelection } from '@t-box/app-sdk/browser-picker'
 import { request } from '../network'
 
-let choosing = false
-/** Shared host picker: isolated apps never receive an OS file path or host login. */
-export function chooseApplicationFiles(
-  options: FilePickOptions,
-  signal?: AbortSignal,
-): Promise<File[]> {
-  if (choosing) {
-    throw SdkErrorCode.FILE_PICKER_BUSY()
-  }
-  if (
-    Object.keys(options).some((key) => !['accept', 'multiple'].includes(key)) ||
-    (options.accept !== undefined &&
-      (typeof options.accept !== 'string' || options.accept.length > 500)) ||
-      (options.multiple !== undefined && typeof options.multiple !== 'boolean')
-  ) {
-    throw SdkErrorCode.INVALID_ARGUMENTS('文件选择参数无效')
+import { selectLocalFiles } from './fileSelection'
+
+export async function chooseApplicationFiles(input: FilePickOptions & { browserSelection?: File[] }, signal?: AbortSignal) {
+  const { browserSelection, ...options } = input
+  const normalized = pickerOptions(options)
+  if (browserSelection !== undefined && (!Array.isArray(browserSelection) || browserSelection.length > APPLICATION_FILE_MAX_COUNT || browserSelection.some((file) => !(file instanceof File)))) {
+    throw SdkErrorCode.INVALID_ARGUMENTS('无效的文件选择结果')
   }
   signal?.throwIfAborted()
-  choosing = true
-  return new Promise((resolve, reject) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = options.accept || ''
-    input.multiple = options.multiple || false
-    input.style.display = 'none'
-    const cleanup = () => {
-      choosing = false
-      // eslint-disable-next-line ts/no-use-before-define -- Cleanup runs after both handlers are initialized.
-      signal?.removeEventListener('abort', abort)
-      input.remove()
-    }
-    const abort = () => {
-      cleanup()
-      reject(SdkErrorCode.REQUEST_CANCELLED('已取消文件选择'))
-    }
-    input.addEventListener(
-      'change',
-      () => {
-        const files = Array.from(input.files || [])
-        cleanup()
-        if (
-          files.length > APPLICATION_FILE_MAX_COUNT ||
-          files.some(
-            (file) => !file.size || file.size > APPLICATION_FILE_MAX_BYTES,
-          )
-        ) {
-          reject(
-            SdkErrorCode.FILE_SIZE(
-              '每次最多 10 个文件，每个文件需为 1 字节至 10 MB',
-            ),
-          )
-        } else {
-          resolve(files)
-        }
-      },
-      { once: true },
-    )
-    input.addEventListener(
-      'cancel',
-      () => {
-        cleanup()
-        resolve([])
-      },
-      { once: true },
-    )
-    signal?.addEventListener('abort', abort, { once: true })
-    document.body.append(input)
-    input.click()
-  })
+  const files = browserSelection ? validateLocalSelection(browserSelection, normalized) : await selectLocalFiles(normalized, signal, true)
+  if (files.length > APPLICATION_FILE_MAX_COUNT || files.some((file) => !file.size || file.size > APPLICATION_FILE_MAX_BYTES)) {
+    throw SdkErrorCode.FILE_SIZE('每次最多 10 个文件，每个文件需为 1 字节至 10 MB')
+  }
+  return files
 }
 export async function uploadApplicationFile(
   appId: string,

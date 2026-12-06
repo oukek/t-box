@@ -8,6 +8,6 @@ export const profileManifest: ApplicationManifest = {
   icon: 'user',
   iconAsset: applicationIcon,
   color: 'violet',
-  version: '1.2.4',
+  version: '1.2.5',
   skillIds: [],
 }

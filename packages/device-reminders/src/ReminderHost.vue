@@ -18,6 +18,22 @@ function readReminder(key: string) {
     void request('/notifications/reminders/read', { method: 'PATCH', body: JSON.stringify({ key }) }).catch(() => {})
   }
 }
+let pending: { owner?: string | null, key?: string, destination: Parameters<typeof openApplication>[0] } | undefined
+function openPendingNotification() {
+  if (!identity.ready || !pending) {
+    return
+  }
+  const item = pending
+  pending = undefined
+  if ((item.owner ?? null) !== (identity.user?.id ?? null)) {
+    return
+  }
+  if (typeof item.key === 'string') {
+    readReminder(item.key)
+  }
+  void openApplication(item.destination)
+}
+watch(() => identity.ready, openPendingNotification)
 function openDueReminder() {
   const item = dueReminder.value
   if (item) {
@@ -55,11 +71,9 @@ onMounted(async () => {
       'localNotificationActionPerformed',
       (event) => {
         const extra = event.notification.extra
-        if (extra?.owner === identity.user?.id && extra.destination) {
-          if (typeof extra.key === 'string') {
-            readReminder(extra.key)
-          }
-          void openApplication(extra.destination)
+        if (extra?.destination) {
+          pending = extra
+          openPendingNotification()
         }
       },
     )
@@ -104,7 +118,7 @@ onBeforeUnmount(() => {
   z-index: 20;
   left: 50%;
   transform: translateX(-50%);
-  top: calc(12px + env(safe-area-inset-top));
+  top: calc(12px + var(--tbox-content-safe-top, env(safe-area-inset-top)));
   width: min(440px, calc(100% - 24px));
   display: flex;
   gap: 12px;

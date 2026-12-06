@@ -3,6 +3,7 @@ import type { NotificationAction, SystemNotification } from '@t-box/app-contract
 import { AppIcon, Modal, SidePanel } from '@t-box/ui-kit'
 import { computed, ref, watch } from 'vue'
 import { getApplication } from '../../core/applications'
+import { macNotificationPermission } from '../../core/native-runtime/notifications'
 import { identity } from '../../core/session'
 import { openNotificationTarget } from './navigation'
 import NotificationImage from './NotificationImage.vue'
@@ -26,6 +27,22 @@ watch(() => notifications.open, (open) => {
     selected.value = null
   }
 })
+const macPermission = ref<'prompt' | 'denied' | 'granted' | undefined>()
+watch(() => notifications.open, async (open) => {
+  if (open && window.__TBOX_DESKTOP_KEY__) {
+    macPermission.value = await macNotificationPermission().catch(() => undefined)
+  }
+})
+async function enableSystemNotifications() {
+  busy.value = true
+  try {
+    macPermission.value = await macNotificationPermission(true)
+  } catch {
+    error.value = '无法开启系统通知，请检查系统设置'
+  } finally {
+    busy.value = false
+  }
+}
 function filter(value: 'all' | 'unread') {
   if (notifications.filter !== value) {
     notifications.filter = value
@@ -112,6 +129,13 @@ async function act(action: NotificationAction) {
         @click="read()"
       >全部已读</button>
     </div>
+    <button
+      v-if="macPermission === 'prompt'"
+      class="notification-text-button"
+      :disabled="busy"
+      @click="enableSystemNotifications"
+    >开启 Mac 系统通知</button>
+    <p v-if="macPermission === 'denied'" class="muted">可在 Mac 系统设置的「通知」中允许方舟发送通知。</p>
     <p
       v-if="notifications.error || (error && !selected)"
       class="form-error"

@@ -604,6 +604,7 @@ watch(
         @send="submit"
         @stop="cancelRun"
         @files="pickFiles"
+        @file-error="uploadError = $event"
         @remove-attachment="
           (id) =>
             (attachments = attachments.filter((resource) => resource.id !== id))

@@ -9,6 +9,47 @@
 
 业务页面的输入、日期时间选择、文件选择和弹窗遵循仓库的[方舟界面开发约定](../AGENTS.md)。
 
+## 安全区与状态栏
+
+内置应用和独立应用都通过 `client.layout` 读取宿主布局。数值单位为 CSS 像素。宿主依据当前窗口的系统安全区计算，转屏和窗口尺寸变化时自动同步。
+
+```ts
+const current = client.layout.getSnapshot()
+const unsubscribe = client.layout.subscribe((layout) => {
+  if (!layout) {
+    return
+  }
+  // safeArea 是系统的原始边距；contentSafeArea 是应用还需要预留的边距。
+  drawCanvas(layout.contentSafeArea)
+})
+// 页面卸载时
+unsubscribe()
+```
+
+订阅会立即收到当前只读快照，随后仅在安全区变化时通知。宿主尚未完成测量或版本较旧时，快照为 `null`。两组边距都包含 `top`、`right`、`bottom`、`left`。宿主已经处理顶部安全区时，`contentSafeArea.top` 为零。
+
+普通页面可直接使用 CSS，例如 `padding-top: max(8px, var(--tbox-content-safe-top, env(safe-area-inset-top)))`。原始边距变量为 `--tbox-safe-top`，其余三个方向按同一规则命名。
+
+iOS 状态栏背景随前台子应用的页面底色变化，宿主根据亮度切换系统时间和图标颜色。独立应用顶部使用独立色块或图片时，可在自己的 HTML 中声明 `<meta name="theme-color" content="#284960">` 指定状态栏底色。切换主题时可更新此标签的六位十六进制颜色。
+
+## 选取本地图片与文件
+
+业务应用在用户点击按钮时调用 `client.files.selectLocal(options, request?)`，或把它传给 `FileTrigger` 的 `select` 属性。返回值是有文件名、类型、大小和内容的标准 `File[]`。取消选择返回空数组，主动中止则拒绝 Promise。只选取不会调用方舟后端或创建服务器文件；iCloud 或第三方文件提供商可能需要先下载用户选中的原件。需要先压缩、加密、裁切或导入时，可先在本地处理。选完立即存入资源库用 `client.files.pick()`，受业务范围约束的附件用 `client.files.private.pick()`，保留原有权限、配额和返回值。
+
+```ts
+const photos = await client.files.selectLocal({ sources: ['photos', 'camera', 'files'], accept: 'image/*', multiple: true })
+const [shot] = await client.files.selectLocal({ sources: ['camera'], accept: 'image/jpeg' })
+const [backup] = await client.files.selectLocal({ source: 'files', accept: '.json,application/json' })
+```
+
+- `accept` 接受逗号分隔的扩展名或 MIME 类型。省略 `multiple` 为单选。iOS 的 `source: 'photos'` 打开照片图库，`'files'` 打开「文件」。省略来源时按类型选择，支持图片和文档的入口可在两者之间选择。
+- iOS 用 `sources` 指定本次允许的入口和排列顺序。仅有一个可用来源时直接打开，多个来源时显示菜单。可选值为 `photos`（图库）、`camera`（拍照）、`files`（浏览文件）。`source` 保留用于原有单来源调用，两种参数择一传入。`FileTrigger`、公开上传和私有附件选择也支持这组选项。
+- 用户点「拍照」时才请求相机权限，每次返回一张临时照片，不写入系统相册。相机默认输出 JPEG，限定 PNG 时输出 PNG。设备没有相机或允许的类型不支持相机输出时略去拍照入口。如果没有可用入口或相机未获授权，调用返回错误。
+- Web/PWA 的可见来源由浏览器决定，单独指定相机时 SDK 会请求使用后置摄像头。桌面继续使用系统文件选择窗口。
+- iOS 宿主使用 `TBoxFilePicker`。图库与文档都由系统授权用户本次选择的内容。原生临时副本仅在当前读取会话内有效；宿主分块读取后清理，子应用只能拿到文件内容。
+- Web/PWA 保留用户点击时的浏览器文件选择器，macOS 桌面壳由 WKWebView 打开系统 NSOpenPanel。旧版 iOS 壳缺少插件时使用网页选择。各应用共用参数与结果。
+- 本地选择每次最多 20 个，每个最多 32 MB，合计最多 100 MB。选完即上传仍为每次最多 10 个、每个最多 10 MB；各应用可设置更小的业务限制。组件卸载时取消还未完成的选择。
+
 ## 独立应用入口
 
 ```ts
@@ -205,3 +246,36 @@ import '@t-box/ui-kit/application.css'
 ## 原生设备能力与系统快捷指令
 
 统一 SDK 已增加 `client.device` 和 `client.automation`。应用不引用 Capacitor，也不持有原生凭据；通过宿主完成能力发现、按应用授权、系统权限和动作执行。新接口、声明方式、动作版本、离线边界和 iOS 构建参见 [原生能力与快捷指令](native-capabilities-and-shortcuts.md)。
+
+### 即时系统通知（iOS、macOS）
+
+子应用声明权限 `device.notifications.post`，内置模块也可通过 `sdk.deviceCapabilities` 声明 `notifications.post`。在用户开启或使用相关功能时发送。能力查询只读取状态，初始化应用时无需申请权限。
+
+```ts
+const environment = await client.device.getCapabilities()
+const permission = environment.capabilities.find((item) => item.capability === 'notifications.post')
+if (permission?.supported && permission.declared) {
+  await client.device.notifications.post({ title: '导出完成', body: '你的备份文件已经准备好。' })
+}
+```
+
+返回 `{ status: 'submitted' }` 表示已向本机通知服务提交。首次使用按当前账号和应用确认授权，系统尚未决定时再申请方舟的通知权限。设备能力的 `authorized` 表示子应用授权，系统设置仍可单独关闭通知。应用授权可在方舟「设置 → 设备权限」撤销。标题最多 100 个 UTF-16 单元，正文最多 1000，均需包含可见文字。专注模式和系统通知设置决定实际展示。这是运行中主动提交的即时通知，宿主退出后的新消息需要单独建设远程推送。
+
+发布时更新宿主 UI、iOS 包和 Mac 核心。旧壳以能力查询结果为准；应用只在实际使用通知时接入此方法并声明权限。Mac 通知中心的「开启 Mac 系统通知」也可主动申请系统授权，后台收件箱同步只检查已有授权。
+
+### 文件、分享和运行状态
+
+| 调用 | 约定 |
+| --- | --- |
+| `client.files.save(file)`、`client.files.share(file)` | 传标准 File，单个最多 32 MiB。iOS 使用文件导出面板或活动面板，Mac 使用另存为或系统分享。支持的浏览器使用保存选择器或文件分享，其他浏览器保存时使用下载。用户取消返回 false。 |
+| `client.files.preview(file)` | 宿主显示图片、PDF 或文本。图片支持放大，PDF 支持翻页和缩放，文本最多预览前 500 KiB，保留原文件供保存。 |
+| `client.clipboard.read()`、`client.clipboard.write(value)` | 在业务按钮点击后调用，宿主显示发起应用并请用户确认。支持文字和 PNG，取消读取返回 null，取消写入返回 false。是否允许系统读取由平台决定。 |
+| `client.images.process(blob, options)`、`client.images.dataUrl(blob, options)` | 分别返回 Blob 或数据 URL。支持按原图定向后裁切、最大宽高、编码格式和压缩质量；重新编码会丢弃原 EXIF。 |
+| `client.lifecycle.subscribe(fn)` | 发布当前快照以及应用切换、最小化和宿主退至后台的变化。状态为 active、inactive、background，返回退订函数。 |
+| `client.network.subscribe(fn)`、`client.network.check()` | 区分 offline、unknown、reachable、unreachable。宿主共享服务健康探测，首次订阅不阻塞首屏。 |
+| `client.drafts.save(key, value, previousRevision)` | 本机按账号、应用隔离。首次传 null，后续传返回的 revision。冲突时重新读取，用户修改不会被另一窗口旧版本覆盖。 |
+| `client.drafts.list()`、`client.drafts.remove(key, revision)` | 列出待同步草稿，或只移除一个指定版本。每个应用最多 100 条，单条编码后最多 190 万字符，还受设备存储上限影响。 |
+| `client.drafts.synchronize(write, onError)` | 网络恢复后逐条交给业务写入；客户端用 draft.revision 做幂等键。成功后删除对应版本，失败保留。返回 flush 和 stop，关闭页面时调用 stop。 |
+| `client.device.notifications.schedule({ key, at, title, body, params })` | at 为带时区的未来时间。同账号同应用同 key 替换这次提醒，cancel(key) 取消。即时通知 post 也可带 params，点击只打开来源应用的内部参数。 |
+
+具备入站分享能力的应用在 release.permissions 声明 `shares.receive.text`、`shares.receive.images` 或 `shares.receive.files`。宿主按已安装版本过滤，用户选中后才交付。在首次挂载及 runtime.onNavigate 回调中调用 `client.incomingShares.take()`，保存成功后调用 `acknowledge(id)`。接收前只处理当前账号和目标应用的份额。iOS 分享扩展先暂存文件，下次打开方舟时选择应用；Mac 使用系统「服务 → 发送到方舟」，支持 Web Share Target 的已安装 PWA 使用系统分享菜单。单次最多 10 个文件、总计 16 MiB。

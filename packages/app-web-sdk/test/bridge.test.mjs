@@ -60,7 +60,7 @@ function host(handler, sdkContext = context, referrer = 'https://host.example/ap
     prepareUpdate(id) {
       channel.port1.postMessage({ type: 'prepareSystemUpdate', id })
     },
-    async connect(tools = {}) {
+    async connect(tools = {}, layout = {}) {
       const promise = connectAppClient(tools)
       // Same data from a sibling or a different origin cannot take ownership of the channel.
       for (const accept of handlers) {
@@ -87,6 +87,7 @@ function host(handler, sdkContext = context, referrer = 'https://host.example/ap
             protocol: 1,
             nonce: 'nonce',
             context: sdkContext,
+            ...layout,
           },
           ports: [channel.port2],
         })
@@ -276,5 +277,75 @@ test('system update waits for the app to save; a rejected or cancelled save keep
       connection?.client.dispose()
       h.close()
     }
+  }
+})
+
+test('only a host that consumed the top inset suppresses it in the app viewport', async () => {
+  for (const layout of [{}, { hostHandlesTopInset: false }, { hostHandlesTopInset: true }]) {
+    const h = host()
+    const properties = new Map()
+    document.documentElement = { style: { setProperty: (key, value) => properties.set(key, value) } }
+    try {
+      const connection = await h.connect({}, layout)
+      assert.equal(properties.get('--tbox-content-safe-top'), layout.hostHandlesTopInset ? '0px' : undefined)
+      connection.client.dispose()
+    } finally {
+      h.close()
+    }
+  }
+})
+
+test('layout subscribers receive the initial snapshot, rotations and no updates after unsubscribe', async () => {
+  const h = host()
+  const properties = new Map()
+  document.documentElement = { style: { setProperty: (key, value) => properties.set(key, value) } }
+  const portrait = { safeArea: { top: 62, left: 0, right: 0, bottom: 34 }, contentSafeArea: { top: 0, left: 0, right: 0, bottom: 34 } }
+  const landscape = { safeArea: { top: 0, left: 62, right: 62, bottom: 21 }, contentSafeArea: { top: 0, left: 62, right: 62, bottom: 21 } }
+  const connection = await h.connect({}, { layout: portrait, hostHandlesTopInset: true })
+  try {
+    const { layout } = connection.client
+    const seen = []
+    const stop = layout.subscribe((value) => seen.push(value))
+    assert.deepEqual(seen, [portrait])
+    assert.ok(Object.isFrozen(layout.getSnapshot().safeArea))
+    const publish = async (value) => {
+      h.send({ type: 'event', name: 'runtime.layout', data: value })
+      // A subsequent request round-trip drains prior messages on this channel.
+      await connection.client.runtime.getContext()
+    }
+    await publish(landscape)
+    assert.deepEqual(seen, [portrait, landscape])
+    assert.equal(properties.get('--tbox-safe-left'), '62px')
+    stop()
+    await publish(portrait)
+    assert.deepEqual(seen, [portrait, landscape])
+    assert.deepEqual(layout.getSnapshot(), portrait)
+    assert.equal(properties.get('--tbox-content-safe-top'), '0px')
+  } finally {
+    connection.client.dispose()
+    h.close()
+  }
+})
+
+test('native local selection is separate from upload and cancellation reaches the host', async () => {
+  const h = host((request, port) => {
+    if (request.id && request.args.accept === '.txt') {
+      port.postMessage({ id: request.id, type: 'response', ok: true, data: [] })
+    }
+  })
+  const connection = await h.connect({}, { nativeFilePicker: true })
+  try {
+    assert.deepEqual(await connection.client.files.selectLocal({ source: 'files', accept: '.txt' }), [])
+    const controller = new AbortController()
+    const pending = connection.client.files.selectLocal({ source: 'photos' }, { signal: controller.signal })
+    controller.abort()
+    await assert.rejects(pending, { code: 'REQUEST_CANCELLED' })
+    await connection.client.runtime.getContext()
+    const pick = h.messages.find((m) => m.method === 'files.selectLocal' && m.args.source === 'photos')
+    assert.ok(h.messages.some((m) => m.type === 'cancelLocalPick' && m.id === pick.id))
+    assert.ok(!h.messages.some((m) => m.method?.includes('upload')))
+  } finally {
+    connection.client.dispose()
+    h.close()
   }
 })

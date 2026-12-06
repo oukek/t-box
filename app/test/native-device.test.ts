@@ -95,3 +95,83 @@ test('bundled local UI configures matching action contracts; online runtimes als
   assert.equal(selectShortcutAction({ ...context, access: 'online' }, 'convert', 1, [action]), undefined)
   assert.equal(selectShortcutAction({ ...context, access: 'online', releaseId: action.releaseId, generation: action.generation }, 'convert', 1, [action]), action)
 })
+
+test('notification capabilities can be discovered silently and a denied Mac authorization never posts', async () => {
+  const { canPostSystemNotifications, postSystemNotification } = await import('../src/core/native-runtime/notifications.js')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const calls: string[] = []
+  let permitted = false
+  let legacy = false
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { __TBOX_DESKTOP_KEY__: 'host', __TAURI_INTERNALS__: { invoke: async (command: string, args: Record<string, unknown>) => {
+    assert.equal(args.key, 'host')
+    if (command === 'notification_permission') {
+      if (legacy) {
+        throw new Error('unknown command')
+      }
+      calls.push(args.request ? 'request' : 'check')
+      return permitted ? 'granted' : 'denied'
+    }
+    calls.push(command)
+    assert.equal(args.title, '完成')
+    assert.equal(args.body, '文件已导出')
+  } } } })
+  try {
+    assert.equal(await canPostSystemNotifications(), true)
+    assert.deepEqual(calls, ['check'])
+    await assert.rejects(postSystemNotification('完成', '文件已导出'), { code: 'DEVICE_PERMISSION_DENIED' })
+    permitted = true
+    await assert.rejects(postSystemNotification('完成', '文件已导出', () => {
+      throw new Error('账号已切换')
+    }), /账号已切换/)
+    assert.deepEqual(await postSystemNotification('完成', '文件已导出'), { status: 'submitted' })
+    assert.deepEqual(calls, ['check', 'request', 'request', 'request', 'post_notification'])
+    legacy = true
+    assert.equal(await canPostSystemNotifications(), false)
+    assert.throws(() => parseDeviceInput('notifications.post', { title: ' ', body: '正文' }))
+    assert.throws(() => parseDeviceInput('notifications.post', { title: '完成', body: '正文', appId: 'other' }))
+  } finally {
+    if (previous) {
+      Object.defineProperty(globalThis, 'window', previous)
+    } else {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
+  }
+})
+
+test('Mac scheduled notifications replace and cancel only the originating account and app reminder', async () => {
+  const { postSystemNotification } = await import('../src/core/native-runtime/notifications.js')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const pending = new Map<string, Record<string, unknown>>()
+  async function invoke(command: string, args: Record<string, unknown>) {
+    if (command === 'notification_permission') {
+      return 'granted'
+    }
+    if (command === 'post_notification') {
+      pending.set(String(args.id), args)
+    }
+    if (command === 'cancel_notification') {
+      pending.delete(String(args.id))
+    }
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { __TBOX_DESKTOP_KEY__: 'host', __TAURI_INTERNALS__: { invoke } } })
+  try {
+    const at = new Date(Date.now() + 60000).toISOString()
+    const send = (scope: string, title: string) => postSystemNotification(title, '提醒', undefined, { scope, args: { operation: 'schedule', key: 'same', at, params: { note: '42' } } })
+    await send('alice:notes', '旧标题')
+    await send('alice:notes', '新标题')
+    await send('bob:notes', '另一账号')
+    await send('alice:todo', '另一应用')
+    assert.equal(pending.size, 3)
+    const note = [...pending.values()].find((entry) => entry.title === '新标题')!
+    assert.deepEqual(JSON.parse(String(note.route)), { owner: 'alice', destination: { appId: 'notes', params: { note: '42' } } })
+    assert.equal(note.at, Date.parse(at) / 1000)
+    await postSystemNotification('', '', undefined, { scope: 'alice:notes', args: { operation: 'cancel', key: 'same' } })
+    assert.deepEqual([...pending.values()].map((entry) => entry.title), ['另一账号', '另一应用'])
+  } finally {
+    if (previous) {
+      Object.defineProperty(globalThis, 'window', previous)
+    } else {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
+  }
+})

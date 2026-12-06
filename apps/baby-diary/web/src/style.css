@@ -231,7 +231,7 @@ small {
 .baby-app {
   width: 100%;
   margin: auto;
-  padding: max(10px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+  padding: max(10px, var(--tbox-content-safe-top, env(safe-area-inset-top))) max(24px, env(safe-area-inset-right))
     max(28px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
 }
 .app-header {

@@ -7,12 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-        C80200000000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C80200000000000000000002 /* InfoPlist.strings */; };
-        C80100000000000000000004 /* NativeBridgePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000006 /* NativeBridgePolicy.swift */; };
-        C80100000000000000000003 /* TBoxBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000005 /* TBoxBridgeViewController.swift */; };
-        C80100000000000000000001 /* TBoxIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000002 /* TBoxIntents.swift */; };
-        B70100000000000000000001 /* tbox-packages in Resources */ = {isa = PBXBuildFile; fileRef = B70100000000000000000002 /* tbox-packages */; };
+		03CE6F6B9DC8BF05AF116CDD /* ArkShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = DBE4A83C8271E58C5BB3BFD8 /* ArkShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
+		349519292586D783BF993806 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 98DAB03396ADD9E0C797007B /* Foundation.framework */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -21,17 +18,41 @@
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9582B6852FE996820072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6842FE996800072D4E8 /* SceneDelegate.swift */; };
 		A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */; };
+		B70100000000000000000001 /* tbox-packages in Resources */ = {isa = PBXBuildFile; fileRef = B70100000000000000000002 /* tbox-packages */; };
+		C80100000000000000000001 /* TBoxIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000002 /* TBoxIntents.swift */; };
+		C80100000000000000000003 /* TBoxBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000005 /* TBoxBridgeViewController.swift */; };
+		C80100000000000000000004 /* NativeBridgePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000006 /* NativeBridgePolicy.swift */; };
+		C80200000000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C80200000000000000000002 /* InfoPlist.strings */; };
+		E9E121BBDBA4BFDF1A6943B1 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE5301406DEB0B9B60528106 /* ShareViewController.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		68771D91B9AC5E22113FD41E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F94E451928342DB187AFC84D;
+			remoteInfo = ArkShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2ABAD12BD160C7A0490E3BCB /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				03CE6F6B9DC8BF05AF116CDD /* ArkShare.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
-        C80200000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-        C80200000000000000000004 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
-        C80200000000000000000005 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
-        C80100000000000000000006 /* NativeBridgePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridgePolicy.swift; sourceTree = "<group>"; };
-        C80100000000000000000005 /* TBoxBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxBridgeViewController.swift; sourceTree = "<group>"; };
-        C80100000000000000000002 /* TBoxIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxIntents.swift; sourceTree = "<group>"; };
-        B70100000000000000000002 /* tbox-packages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "tbox-packages"; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
+		2FDC46A0C471DD69E0FF7D5D /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -40,13 +61,32 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+		7863494E1712B1F04B08DCA1 /* Share.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
 		9582B6842FE996800072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		98DAB03396ADD9E0C797007B /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_App.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF51FD2D460BCFE21FA515B2 /* Pods-App.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.release.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.release.xcconfig"; sourceTree = "<group>"; };
+		B70100000000000000000002 /* tbox-packages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "tbox-packages"; sourceTree = "<group>"; };
+		C80100000000000000000002 /* TBoxIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxIntents.swift; sourceTree = "<group>"; };
+		C80100000000000000000005 /* TBoxBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxBridgeViewController.swift; sourceTree = "<group>"; };
+		C80100000000000000000006 /* NativeBridgePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridgePolicy.swift; sourceTree = "<group>"; };
+		C80200000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		C80200000000000000000004 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C80200000000000000000005 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		CE5301406DEB0B9B60528106 /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		DBE4A83C8271E58C5BB3BFD8 /* ArkShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ArkShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.debug.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.debug.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		074EA2178FB812A9F6CD5350 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				349519292586D783BF993806 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3011FED79650016851F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -58,12 +98,32 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		1129A8A8C5EECBDA25E49A1A /* Share */ = {
+			isa = PBXGroup;
+			children = (
+				CE5301406DEB0B9B60528106 /* ShareViewController.swift */,
+				2FDC46A0C471DD69E0FF7D5D /* Info.plist */,
+				7863494E1712B1F04B08DCA1 /* Share.entitlements */,
+			);
+			name = Share;
+			path = Share;
+			sourceTree = "<group>";
+		};
 		27E2DDA53C4D2A4D1A88CE4A /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
 				AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */,
+				44F608BD10F69F9DBDE26CA0 /* iOS */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		44F608BD10F69F9DBDE26CA0 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				98DAB03396ADD9E0C797007B /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 		504EC2FB1FED79650016851F = {
@@ -73,6 +133,7 @@
 				504EC3051FED79650016851F /* Products */,
 				7F8756D8B27F46E3366F6CEA /* Pods */,
 				27E2DDA53C4D2A4D1A88CE4A /* Frameworks */,
+				1129A8A8C5EECBDA25E49A1A /* Share */,
 			);
 			sourceTree = "<group>";
 		};
@@ -80,6 +141,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				DBE4A83C8271E58C5BB3BFD8 /* ArkShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -90,14 +152,14 @@
 				9582B6842FE996800072D4E8 /* SceneDelegate.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
-                C80100000000000000000002 /* TBoxIntents.swift */,
-                C80100000000000000000006 /* NativeBridgePolicy.swift */,
-                C80100000000000000000005 /* TBoxBridgeViewController.swift */,
+				C80100000000000000000002 /* TBoxIntents.swift */,
+				C80100000000000000000006 /* NativeBridgePolicy.swift */,
+				C80100000000000000000005 /* TBoxBridgeViewController.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
-                C80200000000000000000002 /* InfoPlist.strings */,
+				C80200000000000000000002 /* InfoPlist.strings */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 				B70100000000000000000002 /* tbox-packages */,
@@ -126,15 +188,34 @@
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
 				EFD1057EFA3AF835D6A38255 /* [CP] Copy Pods Resources */,
+				2ABAD12BD160C7A0490E3BCB /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				082790186FD01FE70346C241 /* PBXTargetDependency */,
 			);
 			name = App;
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		F94E451928342DB187AFC84D /* ArkShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B287532412466C3AE3A31021 /* Build configuration list for PBXNativeTarget "ArkShare" */;
+			buildPhases = (
+				F70112C2861DDDE0E575763C /* Sources */,
+				074EA2178FB812A9F6CD5350 /* Frameworks */,
+				12FD2CC5B18AC85200A13465 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ArkShare;
+			productName = ArkShare;
+			productReference = DBE4A83C8271E58C5BB3BFD8 /* ArkShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -158,8 +239,8 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
-                "zh-Hans",
-                "zh-Hant",
+				"zh-Hans",
+				"zh-Hant",
 				Base,
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
@@ -168,17 +249,25 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				F94E451928342DB187AFC84D /* ArkShare */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		12FD2CC5B18AC85200A13465 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3021FED79650016851F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
-                C80200000000000000000001 /* InfoPlist.strings in Resources */,
+				C80200000000000000000001 /* InfoPlist.strings in Resources */,
 				B70100000000000000000001 /* tbox-packages in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
@@ -232,26 +321,33 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
-                C80100000000000000000001 /* TBoxIntents.swift in Sources */,
-                C80100000000000000000004 /* NativeBridgePolicy.swift in Sources */,
-                C80100000000000000000003 /* TBoxBridgeViewController.swift in Sources */,
+				C80100000000000000000001 /* TBoxIntents.swift in Sources */,
+				C80100000000000000000004 /* NativeBridgePolicy.swift in Sources */,
+				C80100000000000000000003 /* TBoxBridgeViewController.swift in Sources */,
 				9582B6852FE996820072D4E8 /* SceneDelegate.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F70112C2861DDDE0E575763C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E9E121BBDBA4BFDF1A6943B1 /* ShareViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		082790186FD01FE70346C241 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ArkShare;
+			target = F94E451928342DB187AFC84D /* ArkShare */;
+			targetProxy = 68771D91B9AC5E22113FD41E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin PBXVariantGroup section */
-        C80200000000000000000002 /* InfoPlist.strings */ = {
-            isa = PBXVariantGroup;
-            children = (
-                C80200000000000000000003 /* en */,
-                C80200000000000000000004 /* zh-Hans */,
-                C80200000000000000000005 /* zh-Hant */,
-            );
-            name = InfoPlist.strings;
-            sourceTree = "<group>";
-        };
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
 			isa = PBXVariantGroup;
 			children = (
@@ -266,6 +362,16 @@
 				504EC3111FED79650016851F /* Base */,
 			);
 			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+		C80200000000000000000002 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C80200000000000000000003 /* en */,
+				C80200000000000000000004 /* zh-Hans */,
+				C80200000000000000000005 /* zh-Hant */,
+			);
+			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */
@@ -419,6 +525,47 @@
 			};
 			name = Release;
 		};
+		5583332328A3831F17098D8F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Share/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.tboxos.ark.share;
+				PRODUCT_NAME = ArkShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		9115B25EDAAE35FD431AAA49 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Share/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.tboxos.ark.share;
+				PRODUCT_NAME = ArkShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -436,6 +583,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B287532412466C3AE3A31021 /* Build configuration list for PBXNativeTarget "ArkShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5583332328A3831F17098D8F /* Release */,
+				9115B25EDAAE35FD431AAA49 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

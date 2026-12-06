@@ -67,7 +67,7 @@ async function pick() {
   try {
     const assets = await host().files.private.pick(
       scope('creative', draft.value.visibility),
-      { accept: 'image/*', multiple: true },
+      { accept: 'image/*', multiple: true, sources: ['photos', 'camera', 'files'] },
     )
     if (frames.value.length + assets.length > 1000) {
       error.value = '每个项目最多 1000 张照片'

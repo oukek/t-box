@@ -51,7 +51,7 @@ const { dialog: panel, closed } = useDialog(() => props.open)
   border: 0;
   border-right: 1px solid #e6edee;
   border-radius: 0;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  padding: var(--tbox-content-safe-top, env(safe-area-inset-top)) 0 env(safe-area-inset-bottom);
   color: var(--ink);
   background: #fbfcfc;
   box-shadow: 12px 0 45px #2034470d;

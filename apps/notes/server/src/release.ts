@@ -14,7 +14,7 @@ export const applicationRelease: AppRelease = {
     integrity: 'sha256-' + '0'.repeat(64),
   },
   backend: { type: 'local', binding: 'notes' },
-  permissions: ['notes.list', 'notes.save', 'notes.purge'],
+  permissions: ['notes.list', 'notes.save', 'notes.purge', 'shares.receive.text', 'shares.receive.images'],
   clientTools: [],
   defaultInstalled: false,
 }

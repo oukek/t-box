@@ -10,9 +10,11 @@ import type { FormValues, LedgerFormField } from './form'
 import { parseCsv } from '@t-box/ledger-contracts'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { computed, onMounted, ref } from 'vue'
 import { localDate } from '../bills/format'
 import { ErrorCode } from '../error-codes.js'
+import { application } from '../runtime'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
 
@@ -104,9 +106,7 @@ const exportFields = computed<LedgerFormField[]>(() => [
     ],
   },
 ])
-async function file(e: Event) {
-  const input = e.target as HTMLInputElement
-  const f = input.files?.[0]
+async function file([f]: File[]) {
   if (!f) {
     return
   }
@@ -131,7 +131,6 @@ async function file(e: Event) {
   } catch (e) {
     action.error.value = (e as Error).message
   }
-  input.value = ''
 }
 async function preview() {
   const body = { csv: csv.value, mapping: mapping.value }
@@ -196,14 +195,7 @@ async function commit() {
   }
 }
 function download(name: string, text: string) {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: 'text/csv;charset=utf-8' }),
-  )
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return application.client.files.save(new File([text], name, { type: 'text/csv;charset=utf-8' }))
 }
 async function exportCsv() {
   try {
@@ -213,7 +205,7 @@ async function exportCsv() {
         .map(([k, v]) => [k, String(v)]),
     )
     const result = await api.get<LedgerExport>('/export?' + params)
-    download(result.filename, result.csv)
+    await download(result.filename, result.csv)
     exportOpen.value = false
   } catch (e) {
     action.error.value = (e as Error).message
@@ -249,15 +241,15 @@ onMounted(async () => {
         条。上传后先映射字段，再核对金额、分类和重复记录，确认后才入账。
       </p>
       <div class="feature-inline">
-        <label
+        <FileTrigger
           v-if="canWrite"
+          source="files"
           class="button button-primary"
-        >选择 CSV<input
-          type="file"
-          class="sr-only"
+          :select="application.client.files.selectLocal"
           accept=".csv,text/csv"
-          @change="file"
-        ></label><button
+          @error="action.error.value = $event"
+          @files="file"
+        >选择 CSV</FileTrigger><button
           class="button button-secondary"
           @click="
             download(

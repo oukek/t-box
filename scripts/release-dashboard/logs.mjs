@@ -53,6 +53,9 @@ export function createLogReader(gh = github, now = Date.now) {
         }
         const endpoint = `repos/${repo}/actions/jobs/${job.id}${step ? `/steps/${number}` : ''}/logs`
         const raw = await gh(['api', endpoint, '-H', 'X-GitHub-Api-Version: 2026-03-10'])
+        if (!raw.trim()) {
+          throw new Error('日志尚未归档')
+        }
         value = { state: 'ready', ...logText(raw), message: job.status === 'completed' ? '任务日志已读取。' : '已读取当前可用日志，任务仍在运行。', updatedAt: new Date(now()).toISOString() }
       } catch (error) {
         const diagnostic = String(error?.stderr || error?.message || '')
@@ -62,7 +65,7 @@ export function createLogReader(gh = github, now = Date.now) {
       if (cache.size >= 64) {
         cache.delete(cache.keys().next().value)
       }
-      cache.set(key, { value, until: now() + (value.state === 'ready' && job.status === 'completed' ? 300000 : 10000) })
+      cache.set(key, { value, until: now() + (value.state === 'ready' && job.status === 'completed' ? 300000 : value.state === 'waiting' ? 1000 : 10000) })
       return value
     })()
     pending.set(key, task)

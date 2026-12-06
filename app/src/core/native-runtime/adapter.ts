@@ -2,9 +2,10 @@ import type { DeviceCapability } from '@t-box/app-contracts'
 import { Capacitor } from '@capacitor/core'
 import { SdkErrorCode } from '@t-box/app-sdk'
 import { promptNativeDownload } from './downloads'
+import { canPostSystemNotifications, postSystemNotification } from './notifications'
 
 const native = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios'
-export const devicePlatform = () => Capacitor.getPlatform() as 'web' | 'ios' | 'android'
+export const devicePlatform = () => window.__TBOX_DESKTOP_KEY__ ? 'macos' : Capacitor.getPlatform() as 'web' | 'ios' | 'android'
 export async function nativeDevice() {
   if (!native()) {
     promptNativeDownload('本机设备功能', 'ios')
@@ -14,13 +15,15 @@ export async function nativeDevice() {
 }
 const grantKey = (scope: string) => `tbox.device-grants.v1.${scope}`
 export async function supportedDeviceCapabilities(): Promise<string[]> {
+  const notifications = await canPostSystemNotifications() ? ['notifications.post'] : []
   if (native()) {
-    return (await (await nativeDevice()).environment()).capabilities
+    const { capabilities } = await (await nativeDevice()).environment()
+    return capabilities.filter((value) => value !== 'notifications.post' || notifications.length > 0)
   }
-  if (devicePlatform() !== 'web') {
+  if (devicePlatform() === 'android') {
     return []
   }
-  return [...(/iPhone|Android/i.test(navigator.userAgent) ? ['phone.dial'] : []), ...(typeof navigator.share === 'function' ? ['share.present'] : [])]
+  return [...notifications, ...(/iPhone|Android/i.test(navigator.userAgent) ? ['phone.dial'] : []), ...(typeof navigator.share === 'function' ? ['share.present'] : [])]
 }
 export async function deviceGrants(scope: string): Promise<string[]> {
   if (native()) {
@@ -49,7 +52,10 @@ export async function changeDeviceGrant(scope: string, capabilities: DeviceCapab
   }
   localStorage.setItem(grantKey(scope), JSON.stringify([...values]))
 }
-export async function invokeDevice(scope: string, capability: DeviceCapability, args: Record<string, unknown>, requestId: string): Promise<unknown> {
+export async function invokeDevice(scope: string, capability: DeviceCapability, args: Record<string, unknown>, requestId: string, assertCurrent?: () => void): Promise<unknown> {
+  if (capability === 'notifications.post') {
+    return postSystemNotification(String(args.title), String(args.body), assertCurrent, { args, scope })
+  }
   if (native()) {
     return (await nativeDevice()).invoke({ scope, capability, arguments: args, requestId })
   }

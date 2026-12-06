@@ -2,6 +2,7 @@ import type {
   ApplicationBridgeEvent,
   ApplicationContext,
   ApplicationSession,
+  FilePickOptions,
   HostMethod,
 } from '@t-box/app-contracts'
 import type { AppTransport, RequestOptions } from '@t-box/app-sdk'
@@ -21,6 +22,7 @@ import {
 } from '../navigation'
 import { chatWebSocketUrl, request } from '../network'
 import { identity } from '../session'
+import { applicationLayout, safeArea } from '../viewport'
 import { appCatalog } from './catalog'
 import { deviceApplicationScope } from './deviceStorage'
 import {
@@ -32,6 +34,7 @@ import {
   uploadApplicationFile,
   uploadPrivateApplicationFile,
 } from './files'
+import { selectLocalFiles } from './fileSelection'
 import { localBaselineContext } from './localApplications'
 import { isLocalMethod, resolveLocalLaunch } from './localLaunch'
 import { setApplicationBindings } from './resourceBindings'
@@ -39,9 +42,14 @@ import {
   parseApplicationHttpRequest,
   validateApplicationRestPath,
 } from './trustedPath'
+
 import { availableUpdate, updatePrompts } from './updatePrompts'
 
+import { ackIncomingShare, presentFileAction, takeIncomingShare } from './workspacePanel'
+import { draftOperation, networkState, observeNetwork, probeNetwork } from './workspaceServices'
+
 interface HostOptions {
+  hostHandlesTop?: boolean
   appId: string
   trusted?: boolean
   expected?: Pick<
@@ -81,6 +89,21 @@ export function createHostTransport(options: HostOptions): AppTransport {
       listener(event)
     }
   }
+  const getLayout = () => applicationLayout(options.hostHandlesTop ?? !!options.trusted)
+  const stateSnapshot = () => ({ visibility: document.hidden ? 'background' : isApplicationActive(options.appId) ? 'active' : 'inactive', network: networkState.value })
+  let observing = false
+  const emitState = () => emit({ type: 'event', name: 'runtime.state', data: stateSnapshot() })
+  function startObserving() {
+    if (observing) {
+      return
+    }
+    observing = true
+    observeNetwork(lifetime.signal)
+    const stop = watch([() => isApplicationActive(options.appId), networkState], emitState, { flush: 'sync' })
+    document.addEventListener('visibilitychange', emitState, { signal: lifetime.signal })
+    lifetime.signal.addEventListener('abort', stop, { once: true })
+  }
+  const stopLayout = watch(safeArea, () => emit({ type: 'event', name: 'runtime.layout', data: getLayout() }))
   const session = (): ApplicationSession => ({
     status: !identity.ready
       ? 'restoring'
@@ -115,6 +138,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
       })
     }
     closed = true
+    stopLayout()
     lifetime.abort()
     epoch++
     stopSubscriptions()
@@ -254,6 +278,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
       capabilities: [
         ...new Set([
           ...context.capabilities,
+          ...(['workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove', 'files.present', 'clipboard.access', 'shares.take', 'shares.ack'] as const),
+          'files.selectLocal' as const,
           ...deviceHostMethods,
           'automation.actions' as const,
           ...(platform() === 'ios' ? ['automation.saveShortcut' as const] : []),
@@ -481,6 +507,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
     return { subscribed: true }
   }
   return {
+    getLayout,
     listen(listener) {
       listeners.add(listener)
       return () => {
@@ -498,6 +525,16 @@ export function createHostTransport(options: HostOptions): AppTransport {
       const timeoutMs = callOptions.timeoutMs ?? 15000
       if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) {
         throw SdkErrorCode.INVALID_TIMEOUT()
+      }
+      if (method === 'files.selectLocal') {
+        if (!options.trusted && !isApplicationActive(options.appId)) {
+          throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以选择文件')
+        }
+        const signal = callOptions.signal ? AbortSignal.any([lifetime.signal, callOptions.signal]) : lifetime.signal
+        const files = await selectLocalFiles(args as FilePickOptions, signal)
+        signal.throwIfAborted()
+        assertEpoch(started)
+        return files as T
       }
       if (method === 'auth.session' && !identity.user) {
         return session() as T
@@ -527,7 +564,29 @@ export function createHostTransport(options: HostOptions): AppTransport {
       }
       const a = object(args)
       let value: unknown
-      if (deviceHostMethods.includes(method)) {
+      if (method === 'workspace.state' || method === 'workspace.check') {
+        startObserving()
+        if (method === 'workspace.check') {
+          await probeNetwork()
+        }
+        value = stateSnapshot()
+      } else if (method.startsWith('drafts.')) {
+        value = await draftOperation(options.appId + '.' + deviceApplicationScope(options.appId, identity.user?.id, context.subject), method, a, () => assertEpoch(started))
+      } else if (method === 'files.present' || method === 'clipboard.access' || method === 'shares.take' || method === 'shares.ack') {
+        if (!isApplicationActive(options.appId)) {
+          throw SdkErrorCode.NAVIGATION_DENIED()
+        }
+        value = method === 'shares.ack'
+          ? await ackIncomingShare(options.appId, identity.user?.id, a.id)
+          : method === 'shares.take'
+            ? takeIncomingShare(options.appId, identity.user?.id)
+            : await presentFileAction(method, a, module?.manifest.name ?? options.appId, callOptions.signal ? AbortSignal.any([callOptions.signal, lifetime.signal]) : lifetime.signal, () => {
+                assertEpoch(started)
+                if (!isApplicationActive(options.appId)) {
+                  throw SdkErrorCode.APP_CLOSED()
+                }
+              })
+      } else if (deviceHostMethods.includes(method)) {
         value = await handleDeviceCall({ method, args, context, owner: identity.user?.id, name: module?.manifest.name || options.appId, bundled: module?.sdk?.deviceCapabilities, requestId: callOptions.idempotencyKey || createRequestId(), signal: AbortSignal.any([lifetime.signal, ...(callOptions.signal ? [callOptions.signal] : [])]), assertCurrent: () => assertEpoch(started) })
       } else if (method === 'automation.actions') {
         if (Object.keys(a).length) {
@@ -626,7 +685,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
         const files =
           method === 'files.private.pick'
             ? await chooseApplicationFiles(
-                (a.options || {}) as { accept?: string, multiple?: boolean },
+                (a.options || {}) as FilePickOptions,
                 signal,
               )
             : [decodeApplicationFile(a.file as Record<string, unknown>)]

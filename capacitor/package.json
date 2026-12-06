@@ -24,6 +24,7 @@
     "@capacitor/local-notifications": "^8.3.1",
     "@t-box/capacitor-app-resources": "workspace:*",
     "@t-box/capacitor-device-runtime": "workspace:*",
+    "@t-box/capacitor-file-picker": "workspace:*",
     "@t-box/capacitor-native-scanner": "workspace:*",
     "@t-box/capacitor-wechat-pay": "workspace:*"
   },

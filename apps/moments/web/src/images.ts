@@ -7,23 +7,6 @@ async function image(url: string) {
   await img.decode()
   return img
 }
-export async function preparePhoto(file: File) {
-  const url = URL.createObjectURL(file)
-  try {
-    const img = await image(url)
-    const canvas = document.createElement('canvas')
-    const ratio = Math.min(1, 960 / Math.max(img.width, img.height))
-    canvas.width = Math.max(1, Math.round(img.width * ratio))
-    canvas.height = Math.max(1, Math.round(img.height * ratio))
-    const ctx = canvas.getContext('2d')!
-    ctx.fillStyle = 'white'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.74)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
 export async function poster(title: string, notes: Note[]) {
   const measure = document.createElement('canvas').getContext('2d')!
   const width = 720

@@ -425,8 +425,7 @@ async function showLogs() {
 const fileInput = ref<InstanceType<typeof FileTrigger>>()
 const pending = ref<Sheet[]>([])
 const importOpen = ref(false)
-async function importFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
+async function importFile([file]: File[]) {
   if (!file) {
     return
   }
@@ -446,9 +445,6 @@ async function importFile(event: Event) {
     importOpen.value = true
   })
   busy.value = false
-  if (fileInput.value) {
-    fileInput.value.reset()
-  }
 }
 function confirmImport() {
   book.value.sheets.push(...pending.value)
@@ -764,10 +760,12 @@ function refreshAll() {
             >
               导出工作簿</button><FileTrigger
               ref="fileInput"
-
+              source="files"
+              :select="client.files.selectLocal"
               accept=".xlsx"
-              hidden
-              @change="importFile"
+
+              @error="error = $event"
+              @files="importFile"
             />
           </div>
         </div>

@@ -76,7 +76,7 @@ function open(id: string, focus = true) {
   }
 }
 function create() {
-  if (loading.value || loadError.value) {
+  if (loading.value) {
     return
   }
   if (folder.value === 'trash') {
@@ -189,9 +189,40 @@ function guard(e: BeforeUnloadEvent) {
     e.returnValue = ''
   }
 }
+async function receiveShare() {
+  const share = await props.client.incomingShares.take()
+  if (!share) {
+    return
+  }
+  const blocks: Note['blocks'] = [{ id: crypto.randomUUID(), kind: 'paragraph', text: share.text, checked: false }]
+  for (const file of share.files) {
+    blocks.push({ id: crypto.randomUUID(), kind: 'image', text: '', checked: false, src: await props.client.images.dataUrl(file, { maxWidth: 1280, maxHeight: 1280, quality: 0.72 }) })
+  }
+  const note: Note = { id: share.id, kind: 'note', title: '', folder: '', pinned: false, deleted: false, blocks }
+  if (!records.has(note.id)) {
+    await store.edit(note)
+  }
+  await props.client.incomingShares.acknowledge(share.id)
+  open(note.id)
+}
+let stopLifecycle: (() => void) | undefined
+let stopNavigate: (() => void) | undefined
+function acceptIncoming() {
+  void receiveShare().catch((cause) => {
+    if (cause?.code !== 'CAPABILITY_UNAVAILABLE') {
+      loadError.value = cause instanceof Error ? cause.message : '分享导入失败'
+    }
+  })
+}
 onMounted(() => {
   phone.addEventListener('change', closeDrawer)
-  void store.load()
+  void store.load().then(acceptIncoming)
+  stopNavigate = props.client.runtime.onNavigate(acceptIncoming)
+  stopLifecycle = props.client.lifecycle.subscribe((state) => {
+    if (state.visibility !== 'active' || state.network === 'reachable') {
+      store.flushAll()
+    }
+  })
   viewport()
   window.visualViewport?.addEventListener('resize', viewport)
   window.addEventListener('keydown', hotkey)
@@ -199,6 +230,8 @@ onMounted(() => {
   window.addEventListener('pagehide', store.flushAll)
 })
 onBeforeUnmount(() => {
+  stopNavigate?.()
+  stopLifecycle?.()
   phone.removeEventListener('change', closeDrawer)
   store.flushAll()
   window.visualViewport?.removeEventListener('resize', viewport)
@@ -257,7 +290,7 @@ onBeforeUnmount(() => {
         <button
           class="compose"
           aria-label="新建备忘录"
-          :disabled="loading || !!loadError"
+          :disabled="loading"
           @click="create"
         ><AppIcon name="edit" :size="19" /></button>
       </header>
@@ -300,6 +333,7 @@ onBeforeUnmount(() => {
       v-if="active"
       :key="active.item.id"
       ref="editor"
+      :client="client"
       :note="active.item"
       :updated="active.updated"
       :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : '已保存'"

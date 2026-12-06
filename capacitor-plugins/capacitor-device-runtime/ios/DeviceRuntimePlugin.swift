@@ -11,6 +11,8 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
   private let store = DeviceRuntimeStore.shared
   private let events = EKEventStore()
   private let supported = ["phone.dial", "calendar.presentCreate", "calendar.create", "calendar.list", "calendar.update", "calendar.remove", "share.present", "system.openSettings"]
+  // Notifications use LocalNotifications for delivery and the same native grant store as other capabilities.
+  private var grantable: [String] { supported + ["notifications.post"] }
   public override func load() {
     NotificationCenter.default.addObserver(self, selector: #selector(openRequest), name: NSNotification.Name("TBoxOpenRequest"), object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(openRequest), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -43,14 +45,14 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
     guard let id = call.getString("id") else { call.reject("动作标识无效", "INVALID_ARGUMENTS"); return }
     do { try store.removeTemplate(id); call.resolve() } catch { reject(call, error) }
   }
-  @objc public func environment(_ call: CAPPluginCall) { call.resolve(["platform": "ios", "capabilities": supported]) }
+  @objc public func environment(_ call: CAPPluginCall) { call.resolve(["platform": "ios", "capabilities": grantable]) }
   @objc public func permissions(_ call: CAPPluginCall) {
     guard let scope = call.getString("scope"), !scope.isEmpty, scope.count <= 200 else { call.reject("权限范围无效", "INVALID_ARGUMENTS"); return }
     call.resolve(["capabilities": store.permissions(scope)])
   }
   private func change(_ call: CAPPluginCall, allow: Bool) {
     guard let scope = call.getString("scope"), let capabilities = call.getArray("capabilities", String.self), !capabilities.isEmpty,
-      Set(capabilities).count == capabilities.count, capabilities.allSatisfy({ supported.contains($0) }) else { call.reject("权限参数无效", "INVALID_ARGUMENTS"); return }
+      Set(capabilities).count == capabilities.count, capabilities.allSatisfy({ grantable.contains($0) }) else { call.reject("权限参数无效", "INVALID_ARGUMENTS"); return }
     do { try store.changeGrant(scope, capabilities, allow: allow); call.resolve() } catch { reject(call, error) }
   }
   @objc public func grant(_ call: CAPPluginCall) { change(call, allow: true) }

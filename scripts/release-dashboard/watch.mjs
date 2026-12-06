@@ -2,7 +2,7 @@ import { existsSync, watch } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** Watch inputs, never build output or dependency trees. Rename events cover atomic saves. */
-export function watchWorkbench(root, statePath, { release, environment, error }) {
+export function watchWorkbench(root, statePath, { release, environment, guide, error }) {
   const watchers = []
   function add(path, recursive, notify) {
     if (!existsSync(path)) {
@@ -19,6 +19,9 @@ export function watchWorkbench(root, statePath, { release, environment, error })
     watchers.push(watcher)
   }
   add(root, false, (name) => {
+    if (name === '更新与发布清单.md') {
+      guide()
+    }
     if (/\.(?:json|mjs|yaml|yml)$/.test(name)) {
       release()
     }

@@ -13,8 +13,9 @@ test('file events pick up atomic environment/state replacement and ignore genera
   }
   let releases = 0
   let environments = 0
+  let guides = 0
   const errors = []
-  const stop = watchWorkbench(root, join(root, '.git/tbox-local-release.json'), { release: () => releases++, environment: () => environments++, error: (error) => errors.push(error) })
+  const stop = watchWorkbench(root, join(root, '.git/tbox-local-release.json'), { release: () => releases++, guide: () => guides++, environment: () => environments++, error: (error) => errors.push(error) })
   t.after(() => {
     stop()
     rmSync(root, { recursive: true, force: true })
@@ -24,14 +25,17 @@ test('file events pick up atomic environment/state replacement and ignore genera
   renameSync(join(root, 'api/.env.tmp'), join(root, 'api/.env'))
   writeFileSync(join(root, '.git/tbox-local-release.json.tmp'), '{}')
   renameSync(join(root, '.git/tbox-local-release.json.tmp'), join(root, '.git/tbox-local-release.json'))
+  writeFileSync(join(root, 'guide.tmp'), '# 操作单')
+  renameSync(join(root, 'guide.tmp'), join(root, '更新与发布清单.md'))
   for (let tries = 0; tries < 100; tries++) {
-    if (releases && environments) {
+    if (releases && environments && guides) {
       break
     }
     await setTimeout(20)
   }
   assert.ok(releases > 0)
   assert.ok(environments > 0)
+  assert.ok(guides > 0)
   await setTimeout(100)
   const before = releases
   writeFileSync(join(root, 'apps/demo/dist/bundle.js'), 'ignored')

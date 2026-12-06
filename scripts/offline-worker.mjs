@@ -48,6 +48,31 @@ export function createOfflineWorker(manifest) {
     globalThis.addEventListener('fetch', (event) => {
       const request = event.request
       const target = new URL(request.url)
+      if (!manifest.application && request.method === 'POST' && target.href === url('receive-share')) {
+        event.respondWith((async () => {
+          const data = await request.formData()
+          const files = data.getAll('files')
+          if (Array.from(data.keys()).some((key) => !['files', 'title', 'text', 'url'].includes(key)) || files.some((file) => typeof file === 'string') || ['text', 'title', 'url'].some((key) => data.getAll(key).length > 1 || (data.has(key) && typeof data.get(key) !== 'string')) || files.length > 10 || files.reduce((sum, file) => sum + (file.size || 0), 0) > 16 * 1024 * 1024 ||
+            ['title', 'text', 'url'].some((key) => String(data.get(key) || '').length > 60000)) {
+            return new Response('分享内容过大', { status: 413 })
+          }
+          const cache = await caches.open('tbox-incoming-share-v1')
+          const previous = await cache.keys()
+          for (const entry of previous) {
+            const item = await cache.match(entry)
+            if (Date.now() - Number(item?.headers.get('x-received')) > 600000) {
+              await cache.delete(entry)
+            }
+          }
+          if ((await cache.keys()).length >= 8) {
+            return new Response('请先处理待接收的分享', { status: 429 })
+          }
+          const id = crypto.randomUUID()
+          await cache.put(url('__incoming/' + id), new Response(data, { headers: { 'x-received': String(Date.now()) } }))
+          return Response.redirect(url('#receive-share=' + id), 303)
+        })())
+        return
+      }
       if (request.method !== 'GET' || target.origin !== scope.origin) {
         return
       }

@@ -93,7 +93,7 @@ onBeforeUnmount(clearTimers)
   background: #f4f6f8;
   display: grid;
   place-items: center;
-  padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+  padding: var(--tbox-content-safe-top, env(safe-area-inset-top)) 24px env(safe-area-inset-bottom);
 }
 .application-launch-identity {
   --icon-size: 88px;

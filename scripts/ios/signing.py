@@ -43,14 +43,25 @@ if not identity:
 settings = project.read_text()
 if 'CODE_SIGN_STYLE = Automatic;' not in settings:
     sys.exit('找不到 App 的自动签名配置，请检查 Xcode 工程')
-settings = settings.replace('CODE_SIGN_STYLE = Automatic;', f'''CODE_SIGN_STYLE = Manual;
-                DEVELOPMENT_TEAM = {team};
-                CODE_SIGN_IDENTITY = "Apple Distribution";
-                PROVISIONING_PROFILE_SPECIFIER = "{profile['UUID']}";''')
+share = plistlib.loads((work / 'share.plist').read_bytes())
+group = 'group.cn.tboxos.ark'
+for candidate, app_id in [(profile, bundle), (share, bundle + '.share')]:
+    grants = candidate['Entitlements']
+    if (team not in candidate['TeamIdentifier'] or grants['application-identifier'] != f'{prefix}.{app_id}'
+            or group not in grants.get('com.apple.security.application-groups', [])
+            or grants.get('get-task-allow') or 'ProvisionedDevices' in candidate or candidate.get('ProvisionsAllDevices')
+            or candidate['ExpirationDate'] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+            or identity not in [hashlib.sha1(c).hexdigest().upper() for c in candidate['DeveloperCertificates']]):
+        sys.exit(f'请更新 {app_id} 的 App Store 描述文件，核对 App Group、团队、有效期和分发证书')
+def sign_target(match):
+    section = match.group()
+    target = share if 'PRODUCT_BUNDLE_IDENTIFIER = cn.tboxos.ark.share;' in section else profile
+    return section.replace('CODE_SIGN_STYLE = Automatic;', f'CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = {team}; CODE_SIGN_IDENTITY = "Apple Distribution"; PROVISIONING_PROFILE_SPECIFIER = "{target["UUID"]}";')
+settings = re.sub(r'buildSettings = \{[^}]*\};', sign_target, settings)
 settings = re.sub(r'MARKETING_VERSION = [^;]+;', 'MARKETING_VERSION = ' + os.environ['IOS_MARKETING_VERSION'] + ';', settings)
 project.write_text(settings)
 (work / 'export.plist').write_bytes(plistlib.dumps(dict(
     method='app-store-connect', destination='export', signingStyle='manual',
-    teamID=team, signingCertificate=identity, provisioningProfiles={bundle: profile['UUID']},
+    teamID=team, signingCertificate=identity, provisioningProfiles={bundle: profile['UUID'], bundle+'.share': share['UUID']},
     manageAppVersionAndBuildNumber=False,
 )))

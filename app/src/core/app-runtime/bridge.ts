@@ -13,10 +13,14 @@ import {
 import { AppSdkError, SdkErrorCode } from '@t-box/app-sdk'
 import { watch } from 'vue'
 import { ErrorCode } from '../../error-codes.js'
+import { isApplicationActive } from '../navigation'
 import { request } from '../network'
+import { isNativeIos } from '../platform'
 import { identity } from '../session'
+import { windowStatusColors } from '../statusBar'
 import { hasWindowBar } from '../viewport'
 import { appCatalog } from './catalog'
+import { hasNativeFilePicker } from './fileSelection'
 import { localBaselineLaunch } from './localApplications'
 import { resolveLocalLaunch } from './localLaunch'
 import { createHostTransport } from './sdkHost'
@@ -114,6 +118,7 @@ export function connectFrame(
     }
   })
   let closed = false
+  const pickRequests = new Map<string, AbortController>()
   let ready = false
   let resolveReady!: (connection: AppConnection) => void
   let rejectReady!: (error: Error) => void
@@ -127,6 +132,7 @@ export function connectFrame(
   const transport = createHostTransport({
     appId: runtime.appId,
     expected: runtime,
+    hostHandlesTop: embeddedWindow,
     params: currentParams,
   })
   const stopEvents = transport.listen((event) => {
@@ -143,6 +149,10 @@ export function connectFrame(
       return
     }
     closed = true
+    for (const controller of pickRequests.values()) {
+      controller.abort()
+    }
+    pickRequests.clear()
     stopWatchingBar()
     clearTimeout(timer)
     channel.port1.postMessage({
@@ -161,6 +171,7 @@ export function connectFrame(
     }
     pending.clear()
     if (connections.get(runtime.appId)?.promise === promise) {
+      windowStatusColors.delete(runtime.appId)
       connections.delete(runtime.appId)
     }
   }
@@ -186,6 +197,12 @@ export function connectFrame(
   channel.port1.onmessage = async (event: MessageEvent) => {
     const data = event.data
     if (closed || !data || identity.user?.id !== userId) {
+      return
+    }
+    if (data.type === 'statusBackground') {
+      if (ready && embeddedWindow && typeof data.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) {
+        windowStatusColors.set(runtime.appId, data.color)
+      }
       return
     }
     if (data.type === 'ready') {
@@ -251,6 +268,10 @@ export function connectFrame(
     if (!ready && data.type !== 'request') {
       return
     }
+    if (data.type === 'cancelLocalPick') {
+      pickRequests.get(data.id)?.abort()
+      return
+    }
     if (data.type === 'response') {
       const p = pending.get(data.id)
       if (!p) {
@@ -297,9 +318,26 @@ export function connectFrame(
           return
         }
       }
+      const controller = ['files.present', 'clipboard.access', 'files.selectLocal', 'files.pick', 'files.private.pick'].includes(r.method) ? new AbortController() : undefined
+      let stopPickerWatch: (() => void) | undefined
+      if (controller) {
+        if (!isApplicationActive(runtime.appId)) {
+          throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以选择文件')
+        }
+        pickRequests.set(r.id, controller)
+        stopPickerWatch = watch(() => isApplicationActive(runtime.appId), (active) => {
+          if (!active) {
+            controller.abort()
+          }
+        }, { flush: 'sync' })
+      }
       const value = await transport.call(r.method as HostMethod, r.args, {
         idempotencyKey: r.options?.idempotencyKey ?? r.id,
         timeoutMs: r.options?.timeoutMs,
+        signal: controller?.signal,
+      }).finally(() => {
+        stopPickerWatch?.()
+        pickRequests.delete(r.id)
       })
       if (!closed) {
         channel.port1.postMessage({
@@ -331,6 +369,11 @@ export function connectFrame(
     {
       type: 'tbox.connect',
       windowBar: embeddedWindow && hasWindowBar.value,
+      acceptBrowserSelection: true,
+      nativeFilePicker: hasNativeFilePicker(),
+      hostHandlesTopInset: embeddedWindow,
+      layout: transport.getLayout?.(),
+      requestStatusBackground: embeddedWindow && isNativeIos(),
       protocol: APP_PROTOCOL,
       sdkVersion: APP_SDK_VERSION,
       nonce,

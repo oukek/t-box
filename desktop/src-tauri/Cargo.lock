@@ -4374,6 +4374,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "tiny_http",
+ "tokio",
  "uuid",
 ]
 

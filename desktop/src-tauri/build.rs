@@ -1,8 +1,10 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/notification.m");
+        println!("cargo:rerun-if-changed=src/workspace.m");
         cc::Build::new()
             .file("src/notification.m")
+            .file("src/workspace.m")
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("ark_notifications");
@@ -14,6 +16,10 @@ fn main() {
             "desktop_login_identity",
             "desktop_version",
             "post_notification",
+            "export_file",
+            "cancel_notification",
+            "take_workspace_event",
+            "notification_permission",
             "check_system",
             "apply_system",
             "desktop_transfer",

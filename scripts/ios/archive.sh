@@ -16,6 +16,8 @@ trap cleanup EXIT
 printf '%s' "$IOS_P12_BASE64" | base64 -D > "$work/dist.p12"
 printf '%s' "$IOS_PROFILE_BASE64" | base64 -D > "$work/profile.mobileprovision"
 security cms -D -i "$work/profile.mobileprovision" > "$work/profile.plist"
+printf '%s' "${IOS_SHARE_PROFILE_BASE64:?缺少 cn.tboxos.ark.share 描述文件}" | base64 -D > "$work/share.mobileprovision"
+security cms -D -i "$work/share.mobileprovision" > "$work/share.plist"
 password=$(openssl rand -hex 24)
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 7200 "$keychain"
@@ -29,8 +31,9 @@ profile_id=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$work/profile.plist")
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$profiles"
 cp "$work/profile.mobileprovision" "$profiles/$profile_id.mobileprovision"
+cp "$work/share.mobileprovision" "$profiles/$(/usr/libexec/PlistBuddy -c 'Print UUID' "$work/share.plist").mobileprovision"
 xcodebuild -workspace capacitor/ios/App/App.xcworkspace -scheme App -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath "$work/App.xcarchive" archive
+  CURRENT_PROJECT_VERSION="$APP_BUILD_NUMBER" -destination 'generic/platform=iOS' -archivePath "$work/App.xcarchive" archive
 xcodebuild -exportArchive -archivePath "$work/App.xcarchive" -exportPath "$work/export" -exportOptionsPlist "$work/export.plist"
 ipa=("$work/export/"*.ipa)
 test "${#ipa[@]}" -eq 1
@@ -42,5 +45,9 @@ plist="${app[0]}/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")" = cn.tboxos.ark
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "$IOS_MARKETING_VERSION"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist")" = "$APP_BUILD_NUMBER"
+share="${app[0]}/PlugIns/ArkShare.appex"
+codesign --verify --strict "$share"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$share/Info.plist")" = cn.tboxos.ark.share
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$share/Info.plist")" = "$APP_BUILD_NUMBER"
 test -s "${app[0]}/public/index.html"
 mv "${ipa[0]}" output/ios/Tbox.ipa

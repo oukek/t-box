@@ -150,12 +150,12 @@ const code = ref('')
 const url = ref('')
 const imageFile = shallowRef<File>()
 const nativeShare = computed(
-  () => !!imageFile.value && navigator.canShare?.({ files: [imageFile.value] }),
+  () => !!imageFile.value,
 )
 async function sendImage() {
   try {
     if (imageFile.value) {
-      await navigator.share({ files: [imageFile.value] })
+      await client.files.share(imageFile.value)
     }
   } catch (e) {
     if (!(e instanceof DOMException && e.name === 'AbortError')) {
@@ -493,7 +493,9 @@ async function share(action: 'image' | 'code' | 'revoke') {
 }
 async function copy(onlyCode = false) {
   try {
-    await navigator.clipboard.writeText(onlyCode ? code.value : shareLink.value)
+    if (!await client.clipboard.write(onlyCode ? code.value : shareLink.value)) {
+      return
+    }
     notice.value = onlyCode ? '分享码已复制' : '链接已复制'
   } catch {
     notice.value = '请长按或选中链接复制'
@@ -663,6 +665,7 @@ onBeforeUnmount(() => {
     <Editor
       v-if="editor"
       ref="editorView"
+      :client="client"
       v-bind="editor"
       :choices="choices"
       :busy="busy"
@@ -765,7 +768,7 @@ onBeforeUnmount(() => {
           alt="分享长图预览"
         >
         <button v-if="nativeShare" @click="sendImage">分享长图</button>
-        <a :href="url" download="片刻.png">保存长图</a>
+        <button @click="imageFile && client.files.save(imageFile).catch(e => error = e.message)">保存长图</button>
       </template>
       <p role="status">{{ busy ? '正在处理…' : error || notice }}</p>
     </Modal>

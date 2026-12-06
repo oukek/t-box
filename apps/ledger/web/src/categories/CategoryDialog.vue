@@ -2,9 +2,10 @@
 import type { BillCategory } from '@t-box/ledger-contracts'
 import { ledgerCategoryIcons as defaultCategoryIcons } from '@t-box/ledger-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { featureApi, useFeatureAction } from '../features/api'
-import { createRequestId } from '../runtime'
+import { application, createRequestId } from '../runtime'
 import CategoryIcon from './CategoryIcon.vue'
 import { categoryThumbnail } from './image'
 
@@ -87,10 +88,7 @@ function choose(icon: string) {
   form.iconId = null
   preview.value = ''
 }
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
+async function upload([file]: File[]) {
   if (!file || busy.value) {
     return
   }
@@ -224,19 +222,20 @@ async function save() {
             }}</span>
           </button>
         </div>
-        <label class="upload-icon"><AppIcon name="image" :size="17" /><span>{{
+        <FileTrigger
+          :sources="['photos', 'camera', 'files']"
+          class="upload-icon"
+          :select="application.client.files.selectLocal"
+          accept="image/png,image/jpeg,image/webp"
+          @error="action.error.value = $event"
+          @files="upload"
+        ><AppIcon name="image" :size="17" /><span>{{
           uploading
             ? "正在处理图片…"
             : form.iconId || preview
               ? "更换上传图片"
               : "上传图片作为图标"
-        }}</span><input
-          class="sr-only"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          aria-label="上传分类图标"
-          @change="upload"
-        ></label>
+        }}</span></FileTrigger>
         <p class="icon-hint">PNG、JPEG、WebP，最大 10 MB，自动压缩为图标。</p>
         <div v-if="category" class="category-options">
           <label class="form-field"><span class="field-label">排序（越小越靠前）</span><input

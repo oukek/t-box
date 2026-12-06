@@ -95,7 +95,7 @@ async function pick(images: boolean) {
   try {
     const files = await host().files.private.pick(
       scope(scopeForRecord(draft.kind), draft.visibility),
-      { multiple: true, ...(images ? { accept: 'image/*' } : {}) },
+      { multiple: true, sources: ['photos', 'camera', 'files'], ...(images ? { accept: 'image/*' } : {}) },
     )
     if (draft.assetIds.length + files.length > 20) {
       error.value = '每条记录最多添加 20 个附件'

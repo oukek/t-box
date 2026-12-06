@@ -6,6 +6,8 @@
 
 网页和 Mac 已经完成本次发布的话，直接从 **第 2 步** 开始。iOS 的目标是一次运行完成签名、打包和上传，在 Apple 后台看到 `1.0.0`。
 
+当前 iOS 包包含分享扩展。运行 iOS Action 前，先按[分享扩展签名步骤](ios-share-extension.md)配置 App Group、主应用及扩展的描述文件，并填写两个 GitHub Secrets。
+
 ## 这次照着勾
 
 - [ ] **提交**：把本次代码推到 GitHub 的 `main`，核对上面的三个版本。

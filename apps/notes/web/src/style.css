@@ -505,7 +505,7 @@ button.note-row.selected {
     background: #faf9f3;
   }
   .library-drawer .dialog-content {
-    padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    padding: max(20px, var(--tbox-content-safe-top, env(safe-area-inset-top))) 16px max(20px, env(safe-area-inset-bottom));
   }
   .library-drawer .dialog-heading {
     margin-bottom: 24px;

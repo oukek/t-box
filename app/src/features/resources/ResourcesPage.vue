@@ -2,9 +2,11 @@
 import type { Resource } from '@t-box/shared'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { onMounted, ref } from 'vue'
 import ImageViewer from '../../components/ImageViewer.vue'
 import ResourceImage from '../../components/ResourceImage.vue'
+import { selectHostFiles } from '../../core/app-runtime/fileSelection'
 import { backFromApplication } from '../../core/navigation'
 import { request } from '../../core/network'
 import { downloadResource, fileSize, uploadResource } from './resourcesApi'
@@ -22,7 +24,7 @@ const filter = ref('')
 const loading = ref(false)
 const error = ref('')
 const uploading = ref(false)
-const fileInput = ref<HTMLInputElement>()
+const fileInput = ref<InstanceType<typeof FileTrigger>>()
 const preview = ref<Resource | null>(null)
 const previewImage = ref<Resource | null>(null)
 let revision = 0
@@ -57,9 +59,7 @@ function choose(value: string) {
   filter.value = value
   void load()
 }
-async function upload(event: Event) {
-  const files = [...((event.target as HTMLInputElement).files || [])]
-  ;(event.target as HTMLInputElement).value = ''
+async function upload(files: File[]) {
   uploading.value = true
   error.value = ''
   try {
@@ -113,16 +113,16 @@ onMounted(() => load())
         </button>
       </template>
     </ApplicationHeader>
-    <input
+    <FileTrigger
       ref="fileInput"
-      class="sr-only"
-      type="file"
+      :sources="['photos', 'camera', 'files']"
+      :select="selectHostFiles"
       accept="image/png,image/jpeg,image/webp,.pdf,.txt,.md"
       multiple
-      tabindex="-1"
       aria-label="上传资源文件"
-      @change="upload"
-    >
+      @error="error = $event"
+      @files="upload"
+    />
     <div class="resources-filter" aria-label="资源来源">
       <button
         v-for="item in filters"

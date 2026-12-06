@@ -6,6 +6,7 @@ import type {
 } from '@t-box/ledger-contracts'
 import { AppIcon, BottomSheet } from '@t-box/ui-kit'
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { application } from '../runtime'
 import { featureApi, useFeatureAction } from './api'
 import AttachmentPicker from './AttachmentPicker.vue'
 
@@ -20,7 +21,6 @@ const files = ref<LedgerAttachment[]>([])
 const pending = ref<string[]>([])
 const uploading = ref(false)
 const urls = ref<Record<string, string>>({})
-const selected = ref<LedgerAttachment | null>(null)
 const removing = ref<LedgerAttachment | null>(null)
 let generation = 0
 const image = (f: LedgerAttachment) =>
@@ -29,7 +29,6 @@ const path = () => `/records/${props.kind}/${props.recordId}/attachments`
 function cleanup() {
   Object.values(urls.value).forEach(URL.revokeObjectURL)
   urls.value = {}
-  selected.value = null
 }
 async function content(file: LedgerAttachment) {
   if (urls.value[file.id]) {
@@ -89,8 +88,10 @@ async function attach() {
 }
 async function view(file: LedgerAttachment) {
   try {
-    await content(file)
-    selected.value = file
+    const url = await content(file)
+    if (url) {
+      await application.client.files.preview(new File([await (await fetch(url)).blob()], file.name, { type: file.mimeType }))
+    }
   } catch (e) {
     action.error.value = (e as Error).message
   }
@@ -193,29 +194,6 @@ onBeforeUnmount(() => {
       {{ action.error.value }}
     </p>
   </section>
-  <BottomSheet
-    :open="!!selected"
-    :title="selected?.name ?? '查看附件'"
-    full-height
-    compact
-    @close="selected = null"
-  >
-    <img
-      v-if="selected && image(selected)"
-      :src="urls[selected.id]"
-      :alt="selected.name"
-      style="display: block; width: 100%; height: auto; border-radius: 8px"
-    >
-    <p v-else class="feature-hint">此类型文件请下载后查看。</p>
-    <template #footer>
-      <a
-        v-if="selected"
-        class="button button-primary"
-        :href="urls[selected.id]"
-        :download="selected.name"
-      >下载文件</a>
-    </template>
-  </BottomSheet>
   <BottomSheet
     :open="!!removing"
     title="移除附件？"

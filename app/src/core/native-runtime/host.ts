@@ -20,7 +20,9 @@ interface DeviceAdapter {
   unavailable?: (capabilities: DeviceCapability[]) => void
 }
 export const deviceAdapter: DeviceAdapter = { platform: devicePlatform, supported: supportedDeviceCapabilities, grants: deviceGrants, changeGrant: changeDeviceGrant, invoke: invokeDevice, unavailable: (capabilities) => {
-  promptNativeDownload(deviceCapabilityLabels[capabilities[0]!], 'ios')
+  if (!capabilities.includes('notifications.post')) {
+    promptNativeDownload(deviceCapabilityLabels[capabilities[0]!], 'ios')
+  }
 } }
 export async function deviceEnvironment(scope: string, declared: readonly DeviceCapability[], adapter = deviceAdapter): Promise<DeviceEnvironment> {
   const [supported, grants] = await Promise.all([adapter.supported(), adapter.grants(scope)])
@@ -111,5 +113,8 @@ export async function handleDeviceCall(input: {
   if (input.signal.aborted) {
     throw SdkErrorCode.APP_CLOSED()
   }
-  return adapter.invoke(scope, capability, value, input.requestId)
+  return adapter.invoke(scope, capability, value, input.requestId, () => {
+    input.assertCurrent()
+    input.signal.throwIfAborted()
+  })
 }

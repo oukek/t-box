@@ -70,6 +70,27 @@ export function parseCalendarDraft(value: unknown): DeviceCalendarDraft {
 }
 export function parseDeviceInput(capability: DeviceCapability, value: unknown): Record<string, unknown> {
   const input = deviceObject(value)
+  if (capability === 'notifications.post') {
+    const key = input.key
+    if (input.operation !== undefined && (typeof key !== 'string' || !/^[\w.-]{1,80}$/.test(key))) {
+      return fail()
+    }
+    if (input.operation === 'cancel') {
+      keys(input, ['operation', 'key'])
+      return { operation: 'cancel', key }
+    }
+    const scheduling = input.operation === 'schedule'
+    keys(input, scheduling ? ['operation', 'key', 'at', 'title', 'body', 'params'] : ['title', 'body', 'params'])
+    const at = scheduling ? instant(input.at) : undefined
+    if (at && Date.parse(at) <= Date.now()) {
+      return fail()
+    }
+    const params = input.params === undefined ? {} : deviceObject(input.params)
+    if (Object.keys(params).length > 20 || Object.entries(params).some(([k, v]) => !/^[\w-]{1,40}$/.test(k) || ['__proto__', 'prototype', 'constructor'].includes(k) || typeof v !== 'string' || v.length > 500)) {
+      return fail()
+    }
+    return { title: text(input.title, 100), body: text(input.body, 1000), ...(input.params ? { params } : {}), ...(scheduling ? { operation: 'schedule', key, at } : {}) }
+  }
   if (['calendar.create', 'calendar.presentCreate'].includes(capability)) {
     return { ...parseCalendarDraft(input) }
   }

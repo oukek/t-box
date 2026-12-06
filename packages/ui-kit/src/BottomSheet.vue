@@ -60,7 +60,7 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
   box-sizing: border-box;
   width: min(560px, calc(100% - 32px));
   max-width: 100%;
-  max-height: calc(var(--dialog-height, 100dvh) - max(24px, env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+  max-height: calc(var(--dialog-height, 100dvh) - max(24px, var(--tbox-content-safe-top, env(safe-area-inset-top))) - env(safe-area-inset-bottom));
   padding: 0;
   border: 0;
   border-radius: 14px;
@@ -116,7 +116,7 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
     width: 100%;
     height: var(--dialog-height, 100dvh);
     max-height: var(--dialog-height, 100dvh);
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding: var(--tbox-content-safe-top, env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-radius: 0;
   }
 }

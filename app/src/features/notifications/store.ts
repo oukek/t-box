@@ -1,5 +1,6 @@
 import type { NotificationInbox, SystemNotification } from '@t-box/app-contracts'
 import { reactive, watch } from 'vue'
+import { macNotificationPermission } from '../../core/native-runtime/notifications'
 import { chatWebSocketUrl, request } from '../../core/network'
 import { identity } from '../../core/session'
 
@@ -18,9 +19,15 @@ let epoch = 0
 let revision = 0
 const known = new Set<string>()
 let newestSeen = ''
-async function postNativeNotification(item: SystemNotification) {
+async function postNativeNotification(item: SystemNotification, account: number) {
   try {
+    if (await macNotificationPermission() !== 'granted') {
+      return
+    }
     const { invoke } = await import('@tauri-apps/api/core')
+    if (account !== epoch) {
+      return
+    }
     await invoke('post_notification', { key: window.__TBOX_DESKTOP_KEY__, id: item.id, title: item.title, body: item.body ?? '' })
   } catch {
     // Older desktop cores still receive the inbox and the in-app toast.
@@ -72,7 +79,7 @@ export async function loadNotifications(append = false, announce = false) {
     if (window.__TBOX_DESKTOP_KEY__ && notifications.ready && !append) {
       for (const item of [...items].reverse()) {
         if (!item.read && !known.has(item.id) && item.createdAt >= newestSeen) {
-          void postNativeNotification(item)
+          void postNativeNotification(item, account)
         }
       }
     }

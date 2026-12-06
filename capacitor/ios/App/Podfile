@@ -14,6 +14,7 @@ def capacitor_pods
   pod 'CapacitorLocalNotifications', :path => '../../../node_modules/.pnpm/@capacitor+local-notifications@8.3.1_@capacitor+core@8.5.2/node_modules/@capacitor/local-notifications'
   pod 'TBoxCapacitorAppResources', :path => '../../../capacitor-plugins/capacitor-app-resources'
   pod 'TBoxCapacitorDeviceRuntime', :path => '../../../capacitor-plugins/capacitor-device-runtime'
+  pod 'TBoxCapacitorFilePicker', :path => '../../../capacitor-plugins/capacitor-file-picker'
   pod 'TBoxCapacitorNativeScanner', :path => '../../../capacitor-plugins/capacitor-native-scanner'
   pod 'TBoxCapacitorWechatPay', :path => '../../../capacitor-plugins/capacitor-wechat-pay'
 end

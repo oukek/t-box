@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AppClient } from '@t-box/app-sdk'
 import type {
   Content,
   Note,
@@ -12,17 +13,8 @@ import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
-import { preparePhoto } from './images'
 
-const props = defineProps<{
-  mode: 'note' | 'story' | 'later'
-  value: Content
-  locked: boolean
-  choices: { row: Saved, label: string }[]
-  busy: boolean
-  revision: number
-  error: string
-}>()
+const props = defineProps<{ client: AppClient, mode: 'note' | 'story' | 'later', value: Content, locked: boolean, choices: { row: Saved, label: string }[], busy: boolean, revision: number, error: string }>()
 const emit = defineEmits<{
   discard: []
   draft: [Note, boolean, string]
@@ -60,24 +52,22 @@ watch(
   },
   { deep: true, flush: 'sync' },
 )
-async function photos(event: Event) {
+async function photos(files: File[]) {
   photosBusy.value = true
   message.value = ''
   try {
-    const files = Array.from((event.target as HTMLInputElement).files || [])
     if (files.length + passage.value.photos.length > 6) {
       throw MomentsError.MOMENTS_INVALID('每次最多放 6 张照片')
     }
     const urls = []
     for (const f of files) {
-      urls.push(await preparePhoto(f))
+      urls.push(await props.client.images.dataUrl(f, { maxWidth: 960, maxHeight: 960, quality: 0.74 }))
     }
     passage.value.photos.push(...urls)
   } catch (e) {
     message.value = e instanceof Error ? e.message : '图片无法读取'
   } finally {
     photosBusy.value = false
-    picker.value?.reset()
   }
 }
 function submit() {
@@ -196,9 +186,12 @@ function select(id: string, checked: boolean) {
           </div>
           <FileTrigger
             ref="picker"
+            :sources="['photos', 'camera', 'files']"
+            :select="client.files.selectLocal"
             accept="image/*"
             multiple
-            @change="photos"
+            @error="message = $event"
+            @files="photos"
           />
           <button
             class="photo-tool"

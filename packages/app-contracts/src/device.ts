@@ -1,5 +1,5 @@
 export const DEVICE_PROTOCOL_VERSION = 1 as const
-export const deviceCapabilities = ['phone.dial', 'calendar.presentCreate', 'calendar.create', 'calendar.list', 'calendar.update', 'calendar.remove', 'share.present', 'system.openSettings'] as const
+export const deviceCapabilities = ['phone.dial', 'calendar.presentCreate', 'calendar.create', 'calendar.list', 'calendar.update', 'calendar.remove', 'share.present', 'system.openSettings', 'notifications.post'] as const
 export type DeviceCapability = typeof deviceCapabilities[number]
 export type DevicePermission = 'prompt' | 'granted' | 'denied' | 'restricted' | 'unavailable'
 export interface DeviceCapabilityStatus {
@@ -10,7 +10,7 @@ export interface DeviceCapabilityStatus {
 }
 export interface DeviceEnvironment {
   protocol: typeof DEVICE_PROTOCOL_VERSION
-  platform: 'web' | 'ios' | 'android'
+  platform: 'web' | 'ios' | 'android' | 'macos'
   capabilities: DeviceCapabilityStatus[]
 }
 export interface DeviceCalendarDraft {
@@ -25,6 +25,7 @@ export interface DeviceCalendarDraft {
 }
 export interface DeviceCalendarEvent extends DeviceCalendarDraft { id: string }
 export interface DeviceInputs {
+  'notifications.post': { title: string, body: string, params?: Record<string, string>, operation?: 'schedule', key?: string, at?: string } | { operation: 'cancel', key: string }
   'phone.dial': { number: string }
   'calendar.presentCreate': DeviceCalendarDraft
   'calendar.create': DeviceCalendarDraft
@@ -35,6 +36,7 @@ export interface DeviceInputs {
   'system.openSettings': Record<string, never>
 }
 export interface DeviceResults {
+  'notifications.post': { status: 'submitted' }
   'phone.dial': { status: 'handed_off' }
   'calendar.presentCreate': { status: 'saved' | 'cancelled', id?: string }
   'calendar.create': { status: 'saved', id: string }
@@ -45,6 +47,7 @@ export interface DeviceResults {
   'system.openSettings': { status: 'handed_off' }
 }
 export const deviceCapabilityLabels: Readonly<Record<DeviceCapability, string>> = {
+  'notifications.post': '发送系统通知',
   'phone.dial': '调起拨号',
   'calendar.presentCreate': '添加到系统日历',
   'calendar.create': '直接添加系统日历事件',

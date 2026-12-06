@@ -3,8 +3,10 @@ import { identity, logout, openProfile, updateAvatar, updateNickname } from '@t-
 import { legalDocuments } from '@t-box/shared'
 import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { computed, ref } from 'vue'
+import { application } from '../sdk'
 import AccountDeactivationPanel from './AccountDeactivationPanel.vue'
 import AccountLinksPanel from './AccountLinksPanel.vue'
 import AccountSecurityPanel from './AccountSecurityPanel.vue'
@@ -16,12 +18,10 @@ const nickname = ref('')
 const nicknameError = ref('')
 const nicknameBusy = ref(false)
 const nicknameInput = ref<HTMLInputElement>()
-const avatarInput = ref<HTMLInputElement>()
+const avatarInput = ref<InstanceType<typeof FileTrigger>>()
 const avatarBusy = ref(false)
 const avatarError = ref('')
-async function changeAvatar(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
+async function changeAvatar([file]: File[]) {
   if (!file || avatarBusy.value) {
     return
   }
@@ -32,7 +32,6 @@ async function changeAvatar(event: Event) {
   } catch (cause) {
     avatarError.value = cause instanceof Error ? cause.message : '头像上传失败'
   } finally {
-    input.value = ''
     avatarBusy.value = false
   }
 }
@@ -123,15 +122,16 @@ async function signOut() {
             class="text-button"
             :disabled="avatarBusy"
             @click="resetAvatar"
-          >恢复默认</button><input
+          >恢复默认</button><FileTrigger
             ref="avatarInput"
-            class="sr-only"
-            type="file"
+            :sources="['photos', 'camera', 'files']"
+            :select="application.client.files.selectLocal"
             accept="image/jpeg,image/png,image/webp"
             :disabled="avatarBusy"
             aria-label="选择头像图片"
-            @change="changeAvatar"
-          ></dd>
+            @error="avatarError = $event"
+            @files="changeAvatar"
+          /></dd>
         </div>
         <div>
           <dt>昵称</dt>

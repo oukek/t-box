@@ -1,28 +1,49 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 
-const input = ref<HTMLInputElement>()
-defineExpose({ click: () => input.value?.click(), reset: () => {
-  if (input.value) {
-    input.value.value = ''
+type PickerSource = 'photos' | 'camera' | 'files'
+
+const props = defineProps<{
+  select: (options: { accept?: string, multiple?: boolean, source?: 'photos' | 'files', sources?: PickerSource[] }, request: { signal: AbortSignal }) => Promise<File[]>
+  accept?: string
+  source?: 'photos' | 'files'
+  sources?: PickerSource[]
+  multiple?: boolean
+  disabled?: boolean
+}>()
+const emit = defineEmits<{ files: [File[]], error: [string] }>()
+const busy = ref(false)
+let pending: AbortController | undefined
+async function click() {
+  if (props.disabled || busy.value) {
+    return
   }
-} })
+  const controller = new AbortController()
+  pending = controller
+  busy.value = true
+  try {
+    const files = await props.select({ accept: props.accept, multiple: props.multiple, source: props.source, ...(props.sources && { sources: props.sources }) }, { signal: controller.signal })
+    if (!controller.signal.aborted && files.length) {
+      emit('files', files)
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      emit('error', error instanceof Error ? error.message : '无法读取所选文件')
+    }
+  } finally {
+    busy.value = false
+    pending = undefined
+  }
+}
+onBeforeUnmount(() => pending?.abort())
+defineExpose({ click })
 </script>
 
 <template>
-  <input
-    ref="input"
-    type="file"
-    class="ark-file-trigger"
-  >
+  <button
+    v-if="$slots.default"
+    type="button"
+    :disabled="disabled || busy"
+    @click="click"
+  ><slot /></button>
 </template>
-
-<style scoped>
-.ark-file-trigger {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-</style>

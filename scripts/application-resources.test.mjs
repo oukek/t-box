@@ -117,7 +117,7 @@ test('a missing package offline fails immediately with an actionable message and
   assert.match(messages.at(-1).message, /联网/)
   assert.equal(f.fetched, 0)
 })
-test('a hanging host navigation falls back to its cached shell within a bounded network attempt', async () => {
+test('cached shell opens immediately while other cached host pages bound a hanging navigation', async () => {
   const events = new Map()
   let deadline = 0
   const context = vm.createContext({
@@ -138,9 +138,14 @@ test('a hanging host navigation falls back to its cached shell within a bounded 
     } },
     fetch: (_request, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })),
   })
-  vm.runInContext(createOfflineWorker({ version: 'host-fixture', files: [{ path: 'index.html', sha256: sha('cached host') }] }), context)
+  vm.runInContext(createOfflineWorker({ version: 'host-fixture', files: ['index.html', 'support.html'].map((path) => ({ path, sha256: sha('cached host') })) }), context)
   let response
   events.get('fetch')({ request: { url: 'https://host.test/', method: 'GET', mode: 'navigate' }, respondWith: (value) => {
+    response = value
+  } })
+  assert.equal(await (await response).text(), 'cached host')
+  assert.equal(deadline, 0)
+  events.get('fetch')({ request: { url: 'https://host.test/support.html', method: 'GET', mode: 'navigate' }, respondWith: (value) => {
     response = value
   } })
   assert.equal(await (await response).text(), 'cached host')
@@ -178,4 +183,39 @@ test('immutable application HTML uses cache first even on a hanging network; API
     intercepted = true
   } })
   assert.equal(intercepted, false)
+})
+
+test('PWA share target preserves text and file bytes, rejects oversized input and leaves application workers isolated', async () => {
+  const events = new Map()
+  const shares = new Map()
+  const cache = {
+    keys: async () => [...shares.keys()],
+    match: async (key) => shares.get(key)?.clone(),
+    put: async (key, value) => {
+      shares.set(key, value)
+    },
+  }
+  const context = vm.createContext({ registration: { scope: 'https://host.test/' }, URL, Response, crypto: webcrypto, addEventListener: (name, fn) => events.set(name, fn), caches: { open: async () => cache } })
+  const build = (application) => vm.runInContext(createOfflineWorker({ version: 'fixture', files: [], application }), context)
+  const receive = (data) => {
+    let handled
+    events.get('fetch')({ request: new Request('https://host.test/receive-share', { method: 'POST', body: data }), respondWith(value) {
+      handled = value
+    } })
+    return handled
+  }
+  const data = new FormData()
+  data.append('text', '分享的文字')
+  data.append('files', new File(['文件内容'], '示例.txt', { type: 'text/plain' }))
+  build(false)
+  const redirect = await receive(data)
+  assert.equal(redirect.status, 303)
+  const id = new URL(redirect.headers.get('location')).hash.slice('#receive-share='.length)
+  const saved = await (await cache.match('https://host.test/__incoming/' + id)).formData()
+  assert.equal(saved.get('text'), '分享的文字')
+  assert.equal(await saved.get('files').text(), '文件内容')
+  data.set('text', 'a'.repeat(60001))
+  assert.equal((await receive(data)).status, 413)
+  build(true)
+  assert.equal(receive(data), undefined)
 })

@@ -5,6 +5,8 @@ import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createJobReader, readRetryDelays } from '../local-release-github-read.mjs'
+import { github } from '../local-release-github.mjs'
 import { statePath } from '../local-release-plan.mjs'
 import { createDevelopment } from './development.mjs'
 import { createEnvironment } from './environment.mjs'
@@ -23,6 +25,7 @@ const environment = createEnvironment(root)
 const development = createDevelopment(root, environment, { onChange: scheduleDevelopment })
 const token = randomUUID()
 const readLog = createLogReader()
+const hydrateJobs = createJobReader(github)
 let worker
 let activeKey
 let activeNode
@@ -50,6 +53,9 @@ async function snapshot() {
     prompt = null
     activeNode = null
     activeKey = undefined
+  }
+  if (batch) {
+    await Promise.all(Object.values(batch.runs).filter((r) => r.id).map((r) => hydrateJobs(batch.repo, r).catch(() => {})))
   }
   const nodes = data.graph.map((n) => {
     const progress = batch?.progress?.[n.id]
@@ -234,9 +240,11 @@ async function pushLog(peer) {
     }
     const value = await readLog(resolved)
     if (target === peer.logTarget) {
-      peer.event('release-log', { subscription: target.subscription, ...value })
+      const exhausted = value.state === 'waiting' && (peer.logMisses || 0) >= 5
+      peer.event('release-log', { subscription: target.subscription, ...value, ...(exhausted && { message: value.message + ' 已重试 5 次，可点击重新读取。' }) })
     }
-    retry = value.state === 'waiting' || (value.state === 'ready' && resolved.job.status !== 'completed')
+    peer.logMisses = value.state === 'waiting' ? (peer.logMisses || 0) + 1 : 0
+    retry = (value.state === 'waiting' && peer.logMisses <= 5) || (value.state === 'ready' && resolved.job.status !== 'completed')
   } catch (error) {
     if (target === peer.logTarget) {
       peer.event('release-log', { subscription: target.subscription, state: 'error', message: error.message })
@@ -248,15 +256,27 @@ async function pushLog(peer) {
       if (target !== peer.logTarget) {
         void pushLog(peer)
       } else if (retry) {
-        peer.logTimer = setTimeout(pushLog, 10000, peer)
+        peer.logTimer = setTimeout(pushLog, peer.logMisses ? readRetryDelays[peer.logMisses - 1] : 10000, peer)
       }
     }
+  }
+}
+function sendGuide(peers) {
+  let guide
+  try {
+    guide = { markdown: readFileSync(join(root, '更新与发布清单.md'), 'utf8') }
+  } catch (error) {
+    guide = { error: '读取更新与发布清单.md 失败：' + error.message }
+  }
+  for (const peer of peers) {
+    peer.event('release-guide', guide)
   }
 }
 sockets = createSocketServer(server, {
   origin: () => origin,
   token,
   connect(peer) {
+    sendGuide([peer])
     try {
       developmentState(peer, true)
       peer.event('environment', environment.snapshot())
@@ -309,6 +329,7 @@ sockets = createSocketServer(server, {
       if (typeof input.subscription !== 'string' || input.subscription.length > 100) {
         throw new Error('日志订阅无效')
       }
+      peer.logMisses = 0
       peer.logTarget = input
       void pushLog(peer)
       return {}
@@ -335,6 +356,7 @@ sockets = createSocketServer(server, {
 })
 const unwatch = watchWorkbench(root, statePath, {
   release: scheduleRelease,
+  guide: () => sendGuide(sockets.peers),
   environment() {
     scheduleDevelopment()
     try {

@@ -1,10 +1,14 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { createMarkdownRenderer } from '../../app/src/core/markdown'
 import Modal from '../../packages/ui-kit/src/Modal.vue'
 import { connected, onEvent, request } from './connection.js'
 import { drawGraph } from './graph.js'
 
 const props = defineProps({ visible: Boolean })
+const renderMarkdown = createMarkdownRenderer(window)
+const guide = ref({})
+const guideHtml = computed(() => renderMarkdown(guide.value.markdown || ''))
 const state = ref()
 const error = ref('')
 const selected = ref('')
@@ -14,6 +18,7 @@ const flow = ref()
 const log = ref()
 const logSelection = ref()
 const logContent = ref()
+const manualLog = ref(false)
 let disposeGraph
 let seenPrompt
 const labels = { done: '已完成', running: '执行中', confirm: '待确认', pending: '待执行', failed: '失败', blocked: '等待依赖', paused: '已中断' }
@@ -75,6 +80,7 @@ function clearLog() {
 }
 function closeInspector() {
   selected.value = ''
+  manualLog.value = false
   clearLog()
 }
 async function subscribeLog() {
@@ -87,13 +93,25 @@ async function subscribeLog() {
     log.value = { state: 'error', message: cause.message }
   }
 }
-function showLog(job, stepIndex) {
+function showLog(job, stepIndex, manual = true) {
+  if (manual) {
+    manualLog.value = true
+  }
+  if (logSelection.value?.jobId === job.id && logSelection.value?.stepIndex === stepIndex) {
+    if (manual) {
+      clearLog()
+    }
+    return
+  }
   const n = node.value
   logSelection.value = { key: state.value.key, nodeId: n.id, jobId: job.id, stepIndex, attempt: n.attempt, subscription: crypto.randomUUID(), title: stepIndex === undefined ? job.name + ' · 完整任务日志' : job.steps[stepIndex].name, link: n.link + '/job/' + job.id + (stepIndex === undefined || !Number.isInteger(job.steps[stepIndex].number) ? '' : '#step:' + job.steps[stepIndex].number + ':1') }
   log.value = { state: 'waiting', message: '正在读取 GitHub 日志…' }
   void subscribeLog()
 }
 const unsubscribe = [
+  onEvent('release-guide', (value) => {
+    guide.value = value
+  }),
   onEvent('release', (value) => {
     state.value = value
     error.value = ''
@@ -109,6 +127,7 @@ const unsubscribe = [
   }),
   onEvent('release-error', (message) => {
     error.value = message
+    decision.value = undefined
   }),
   onEvent('release-log', async (value) => {
     if (value.subscription !== logSelection.value?.subscription) {
@@ -136,6 +155,7 @@ watch([() => state.value?.nodes, () => props.visible], async () => {
   flow.value.replaceChildren()
   disposeGraph = drawGraph(flow.value, state.value.nodes, (n) => {
     clearLog()
+    manualLog.value = false
     selected.value = n.id
   })
 }, { deep: true })
@@ -146,6 +166,23 @@ watch([() => state.value?.prompt, () => props.visible], () => {
     confirmPrompt()
   }
 })
+watch([node, () => props.visible], () => {
+  if (!props.visible) {
+    clearLog()
+    return
+  }
+  if (manualLog.value || !node.value) {
+    return
+  }
+  for (const job of node.value.jobs || []) {
+    const index = job.steps.findIndex((s) => s.status === 'in_progress')
+    if (index >= 0) {
+      showLog(job, index, false)
+      return
+    }
+  }
+  clearLog()
+}, { deep: true })
 onBeforeUnmount(() => {
   unsubscribe.forEach((stop) => stop())
   disposeGraph?.()
@@ -160,6 +197,7 @@ onBeforeUnmount(() => {
         <template v-if="state">
           <div class="branch">{{ [state.plan.branch, state.plan.ui && `UI ${state.plan.ui}`, state.plan.ios && `iOS ${state.plan.ios.version} (${state.plan.ios.buildNumber})`, state.sha?.slice(0, 7)].filter(Boolean).join(' / ') }}</div>
           <h1>发布计划</h1><p id="notes">{{ state.plan.notes }}</p>
+          <a href="#guide-title">查看发布前准备和验收步骤 ↓</a>
         </template>
         <section class="progress-card">
           <h2 role="status">{{ status }}</h2>
@@ -214,6 +252,12 @@ onBeforeUnmount(() => {
         >定位当前节点 ↓</button></div>
         <p class="flow-guide"><span class="flow-direction-desktop">从左向右 →（可横向滚动）</span><span class="flow-direction-mobile">从上向下 ↓</span> 箭头指向后续步骤；有多个前置步骤时，全部完成后才能继续。点击节点查看依赖。</p>
         <div class="board"><div id="flow" ref="flow" /></div>
+        <section class="operator-guide" aria-labelledby="guide-title">
+          <h2 id="guide-title">发布操作手册</h2>
+          <p class="tip">来自工作区的《更新与发布清单.md》，保存后实时更新。</p>
+          <p v-if="guide.error" role="alert">{{ guide.error }}</p>
+          <article v-else v-html="guideHtml" />
+        </section>
       </section>
     </main>
     <Modal
@@ -244,42 +288,62 @@ onBeforeUnmount(() => {
             :disabled="!connected"
             @click="showLog(job)"
           >完整任务日志</button></div>
+          <section v-if="logSelection?.jobId === job.id && logSelection.stepIndex === undefined" id="log-panel">
+            <div class="job-heading"><h3>{{ logSelection.title }}</h3><button
+              class="secondary"
+              :disabled="!connected"
+              @click="subscribeLog"
+            >重新读取</button></div>
+            <p id="log-message" role="status">{{ log?.message }}{{ log?.truncated ? ' 仅展示末尾 200,000 个字符，完整内容请到 GitHub 查看。' : '' }}</p>
+            <a
+              id="log-link"
+              :href="logSelection.link"
+              target="_blank"
+              rel="noreferrer"
+            >在 GitHub 查看实时或完整日志 ↗</a>
+            <pre
+              id="log-content"
+              :ref="el => logContent = el"
+              tabindex="0"
+              aria-label="GitHub Actions 日志"
+            >{{ log?.text || '' }}</pre>
+          </section>
           <div
             v-for="(step, index) in job.steps"
             :key="index"
             class="job-step"
             :class="step.conclusion || step.status"
           >
-            <span>{{ step.name }}</span><small>{{ gitLabels[step.conclusion || step.status] || step.status }}</small>
             <button
-              class="text step-logs"
+              class="step-heading"
               :disabled="!connected || ['queued', 'pending'].includes(step.status)"
-              :aria-label="`查看 ${step.name} 的日志`"
+              :aria-expanded="logSelection?.jobId === job.id && logSelection.stepIndex === index"
               @click="showLog(job, index)"
-            >日志</button>
+            ><span class="step-chevron">{{ logSelection?.jobId === job.id && logSelection.stepIndex === index ? '⌄' : '›' }}</span><span>{{ step.name }}</span><small>{{ gitLabels[step.conclusion || step.status] || step.status }}</small></button>
+            <section v-if="logSelection?.jobId === job.id && logSelection.stepIndex === index" id="log-panel">
+              <div class="job-heading"><h3>{{ logSelection.title }}</h3><button
+                class="secondary"
+                :disabled="!connected"
+                @click="subscribeLog"
+              >重新读取</button></div>
+              <p id="log-message" role="status">{{ log?.message }}{{ log?.truncated ? ' 仅展示末尾 200,000 个字符，完整内容请到 GitHub 查看。' : '' }}</p>
+              <a
+                id="log-link"
+                :href="logSelection.link"
+                target="_blank"
+                rel="noreferrer"
+              >在 GitHub 查看实时或完整日志 ↗</a>
+              <pre
+                id="log-content"
+                :ref="el => logContent = el"
+                tabindex="0"
+                aria-label="GitHub Actions 日志"
+              >{{ log?.text || '' }}</pre>
+            </section>
           </div>
         </section>
         <p v-if="!node.jobs?.length && node.id.startsWith('build-')" class="prereqs">GitHub 返回任务后在这里展示各步骤。</p>
-        <section v-if="logSelection" id="log-panel">
-          <div class="job-heading"><h3>{{ logSelection.title }}</h3><button
-            class="secondary"
-            :disabled="!connected"
-            @click="subscribeLog"
-          >重新读取</button></div>
-          <p id="log-message" role="status">{{ log?.message }}{{ log?.truncated ? ' 仅展示末尾 200,000 个字符，完整内容请到 GitHub 查看。' : '' }}</p>
-          <a
-            id="log-link"
-            :href="logSelection.link"
-            target="_blank"
-            rel="noreferrer"
-          >在 GitHub 查看实时或完整日志 ↗</a>
-          <pre
-            id="log-content"
-            ref="logContent"
-            tabindex="0"
-            aria-label="GitHub Actions 日志"
-          >{{ log?.text || '' }}</pre>
-        </section>
+
       </template>
     </Modal>
     <Modal
@@ -301,5 +365,45 @@ onBeforeUnmount(() => {
 <style>
 #workbench .release-inspector {
   width: min(960px, calc(100% - 32px));
+}
+</style>
+
+<style>
+#workbench .job-step {
+  display: block;
+  padding: 0;
+  margin: 6px 0;
+  border: 1px solid #dce4df;
+  border-radius: 8px;
+  overflow: hidden;
+}
+#workbench .step-heading {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  background: #f1f5f3;
+  color: #243c32;
+  border-radius: 0;
+  padding: 12px;
+}
+#workbench .step-heading small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+#workbench .step-chevron {
+  width: 14px;
+  flex-shrink: 0;
+}
+#workbench .job-step #log-panel {
+  margin: 0;
+  border: 0;
+  padding: 12px;
+}
+#workbench #log-content {
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre;
 }
 </style>

@@ -1,3 +1,13 @@
+:root {
+  --tbox-safe-top: env(safe-area-inset-top, 0px);
+  --tbox-safe-right: env(safe-area-inset-right, 0px);
+  --tbox-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tbox-safe-left: env(safe-area-inset-left, 0px);
+  --tbox-content-safe-top: var(--tbox-safe-top);
+  --tbox-content-safe-right: var(--tbox-safe-right);
+  --tbox-content-safe-bottom: var(--tbox-safe-bottom);
+  --tbox-content-safe-left: var(--tbox-safe-left);
+}
 .super-app,
 .super-app.super-app--detail {
   --navigation-space: 0px;
@@ -6,7 +16,7 @@
 .desktop-topbar {
   position: absolute;
   z-index: 4;
-  top: env(safe-area-inset-top);
+  top: var(--tbox-safe-top);
   left: max(20px, env(safe-area-inset-left));
   right: max(20px, env(safe-area-inset-right));
   display: flex;
@@ -65,13 +75,13 @@
 .super-app .os-desktop {
   max-width: 1200px;
   min-height: 100dvh;
-  padding: calc(88px + env(safe-area-inset-top)) 32px max(48px, env(safe-area-inset-bottom));
+  padding: calc(88px + var(--tbox-safe-top)) 32px max(48px, env(safe-area-inset-bottom));
 }
 .super-app .desktop-clock {
   margin: 24px 4px 32px;
 }
 .super-app .desktop-control {
-  top: calc(96px + env(safe-area-inset-top));
+  top: calc(96px + var(--tbox-safe-top));
   right: 32px;
 }
 @media (min-width: 768px) {
@@ -121,7 +131,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: max(78px, calc(70px + env(safe-area-inset-top))) max(20px, env(safe-area-inset-right))
+  padding: max(78px, calc(70px + var(--tbox-safe-top))) max(20px, env(safe-area-inset-right))
     max(8px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 .super-app .desktop-clock {
@@ -222,7 +232,7 @@
     height: 42px;
   }
   .super-app .os-desktop {
-    padding-top: calc(46px + env(safe-area-inset-top));
+    padding-top: calc(46px + var(--tbox-safe-top));
   }
   .super-app .desktop-clock {
     margin: 2px 0 8px;
@@ -239,7 +249,7 @@
   display: flex;
   flex-direction: column;
   background: var(--app-background, #f4f6f8);
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--tbox-safe-top);
 }
 .app-window-bar {
   flex: none;
@@ -291,6 +301,7 @@
   color: #174e2b;
 }
 .app-window-content {
+  --tbox-content-safe-top: 0px;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -414,16 +425,16 @@
   gap: 12px;
 }
 .super-app.super-app--menubar {
-  --shell-menu-height: calc(44px + env(safe-area-inset-top));
+  --shell-menu-height: calc(44px + var(--tbox-safe-top));
   --workspace-top: var(--shell-menu-height);
 }
 .desktop-topbar.desktop-topbar--menu {
   position: fixed;
   z-index: 30;
   inset: 0 0 auto;
-  height: calc(44px + env(safe-area-inset-top));
+  height: calc(44px + var(--tbox-safe-top));
   max-width: none;
-  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  padding: var(--tbox-safe-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   background: rgb(18 33 43 / 26%);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid #ffffff24;
@@ -485,4 +496,13 @@
 .desktop-topbar--menu .desktop-action:hover,
 .desktop-topbar--menu .desktop-account:hover {
   background: #ffffff24;
+}
+
+.app-window[data-window-bar='hidden']::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--tbox-safe-top);
+  background-color: var(--tbox-status-background, #f4f6f8);
+  pointer-events: none;
 }

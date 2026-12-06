@@ -1,11 +1,13 @@
 import type {
   ApplicationBridgeEvent,
   ApplicationContext,
+  ApplicationLayout,
   BridgeRequest,
   BridgeResponse,
+  FilePickOptions,
   HostMethod,
 } from '@t-box/app-contracts'
-import type { AppTransport, RequestOptions } from '@t-box/app-sdk'
+import type { AppClient, AppTransport, RequestOptions } from '@t-box/app-sdk'
 import {
   APP_PROTOCOL,
   APP_SDK_VERSION,
@@ -13,7 +15,9 @@ import {
   createApplicationRequestId,
 } from '@t-box/app-contracts'
 import { AppSdkError, createAppClient, SdkErrorCode } from '@t-box/app-sdk'
+import { selectBrowserFiles } from '@t-box/app-sdk/browser-picker'
 import { ErrorCode } from './error-codes.js'
+import { observeStatusBackground } from './statusBackground.js'
 
 export interface WebContext {
   subject: string
@@ -27,6 +31,7 @@ export function connectApplication(
   handlers: Record<string, (args: unknown) => unknown | Promise<unknown>>,
 ): Promise<{
   context: WebContext
+  getLayout(): ApplicationLayout | null
   call<T>(
     method: HostMethod,
     args: unknown,
@@ -81,8 +86,26 @@ export function connectApplication(
           document.documentElement.dataset.windowBar = visible ? 'shown' : 'hidden'
         }
       }
+      let layout: ApplicationLayout | null = null
+      function setLayout(next?: ApplicationLayout) {
+        const edges = ['top', 'right', 'bottom', 'left'] as const
+        if (!next || !edges.every((edge) => [next.safeArea?.[edge], next.contentSafeArea?.[edge]].every((n) => Number.isFinite(n) && n >= 0))) {
+          return
+        }
+        layout = Object.freeze({ safeArea: Object.freeze({ ...next.safeArea }), contentSafeArea: Object.freeze({ ...next.contentSafeArea }) })
+        for (const edge of edges) {
+          document.documentElement.style.setProperty('--tbox-safe-' + edge, layout.safeArea[edge] + 'px')
+          document.documentElement.style.setProperty('--tbox-content-safe-' + edge, layout.contentSafeArea[edge] + 'px')
+        }
+      }
+      setLayout(event.data.layout)
       setWindowBar(event.data.windowBar)
+      // WebKit exposes the device inset even inside an already inset iframe.
+      if (event.data.hostHandlesTopInset === true) {
+        document.documentElement.style.setProperty('--tbox-content-safe-top', '0px')
+      }
       const port = event.ports[0]!
+      let stopBackground: (() => void) | undefined
       let beforeSystemUpdate: (() => Promise<boolean> | boolean) | undefined
       const pending = new Map<
         string,
@@ -108,6 +131,9 @@ export function connectApplication(
           return
         }
         if (data.type === 'event') {
+          if (data.name === 'runtime.layout') {
+            setLayout(data.data as ApplicationLayout)
+          }
           for (const listener of listeners) {
             listener(data)
           }
@@ -170,6 +196,7 @@ export function connectApplication(
       }
       resolve({
         context: Object.freeze(event.data.context),
+        getLayout: () => layout,
         listen(listener) {
           listeners.add(listener)
           return () => {
@@ -188,9 +215,12 @@ export function connectApplication(
               nonce: event.data.nonce,
               tools: Object.keys(handlers),
             })
+            if (event.data.requestStatusBackground === true && !stopBackground) {
+              stopBackground = observeStatusBackground((color) => port.postMessage({ type: 'statusBackground', color }))
+            }
           }
         },
-        call<T>(
+        async call<T>(
           method: HostMethod,
           args: unknown,
           options: RequestOptions = {},
@@ -201,6 +231,21 @@ export function connectApplication(
           if (options.signal?.aborted) {
             return Promise.reject(SdkErrorCode.REQUEST_CANCELLED())
           }
+          // Keep the browser's transient user activation inside the clicking frame.
+          if (method === 'files.selectLocal' && !event.data.nativeFilePicker) {
+            return selectBrowserFiles(args as FilePickOptions, options.signal) as Promise<T>
+          }
+          // WKWebView and browsers require the chooser to open in the original
+          // user gesture. The host still authorizes and performs the upload.
+          let browserSelection: File[] | undefined
+          if (event.data.acceptBrowserSelection && !event.data.nativeFilePicker && (method === 'files.pick' || method === 'files.private.pick')) {
+            const pick = method === 'files.pick' ? args : (args as { options?: FilePickOptions }).options
+            browserSelection = await selectBrowserFiles((pick || {}) as FilePickOptions, options.signal)
+            options.signal?.throwIfAborted()
+            if (closed) {
+              throw SdkErrorCode.APP_CLOSED()
+            }
+          }
           return new Promise<T>((resolveCall, rejectCall) => {
             const serialized = JSON.stringify(args)
             if (
@@ -209,7 +254,11 @@ export function connectApplication(
             ) {
               throw ErrorCode.INTERNAL_INVALID_APPLICATION_REQUEST()
             }
-            const payload = JSON.parse(serialized)
+            const payload = method === 'files.present' || method === 'clipboard.access' ? args : JSON.parse(serialized)
+            if (browserSelection) {
+              const pick = method === 'files.pick' ? payload : (payload.options ??= {})
+              pick.browserSelection = browserSelection
+            }
             const id = createApplicationRequestId()
             const timer = setTimeout(() => {
               pending.get(id)?.cleanup()
@@ -217,6 +266,9 @@ export function connectApplication(
               rejectCall(SdkErrorCode.REQUEST_TIMEOUT('请求超时'))
             }, options.timeoutMs ?? 15000)
             const abort = () => {
+              if (['files.present', 'clipboard.access', 'files.selectLocal', 'files.pick', 'files.private.pick'].includes(method)) {
+                port.postMessage({ type: 'cancelLocalPick', id })
+              }
               clearTimeout(timer)
               pending.get(id)?.cleanup()
               pending.delete(id)
@@ -250,6 +302,7 @@ export function connectApplication(
           })
         },
         close() {
+          stopBackground?.()
           closed = true
           listeners.clear()
           port.close()
@@ -269,9 +322,9 @@ export function connectApplication(
 /** Recommended app entry point. The public client is identical to the embedded adapter. */
 export async function connectAppClient(
   handlers: Record<string, (args: unknown) => unknown | Promise<unknown>> = {},
-) {
+): Promise<{ client: AppClient, context: ApplicationContext, ready: Awaited<ReturnType<typeof connectApplication>>['ready'] }> {
   const connection = await connectApplication(handlers)
-  const client = createAppClient(connection satisfies AppTransport)
+  const client: AppClient = createAppClient(connection satisfies AppTransport)
   try {
     const context = await client.runtime.getContext()
     if (context.sdkVersion !== APP_SDK_VERSION) {

@@ -22,14 +22,27 @@ export function notebook(client: AppClient, subject: string) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const storageKey = 'notes.unsent.' + subject
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value))
-  function persist() {
-    try {
-      if (drafts.size) {
-        sessionStorage.setItem(storageKey, JSON.stringify([...drafts.values()]))
-      } else {
-        sessionStorage.removeItem(storageKey)
+  const storedVersions = new Map<string, string>()
+  const pendingWrites = new Map<string, Promise<void>>()
+  function persist(id: string) {
+    const snapshot = drafts.get(id) ? copy(drafts.get(id)!) : undefined
+    const write = (pendingWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const key = 'note.' + id
+      const revision = storedVersions.get(id) ?? null
+      if (snapshot) {
+        const result = await client.drafts.save(key, snapshot, revision)
+        storedVersions.set(id, result.revision)
+      } else if (revision && await client.drafts.remove(key, revision)) {
+        storedVersions.delete(id)
       }
-    } catch { /* Memory still holds the edit while the server is reachable. */ }
+    })
+    pendingWrites.set(id, write)
+    void write.catch((cause) => errors.set(id, cause instanceof Error ? cause.message : '本机草稿保存失败')).finally(() => {
+      if (pendingWrites.get(id) === write) {
+        pendingWrites.delete(id)
+      }
+    })
+    return write
   }
   async function flush(id: string) {
     if (saving.has(id)) {
@@ -45,7 +58,7 @@ export function notebook(client: AppClient, subject: string) {
         const attempt = draft.attempt ?? { item: copy(draft.item), key: crypto.randomUUID() }
         validate(attempt.item)
         draft.attempt = attempt
-        persist()
+        await persist(id)
         const result = await client.api.invoke<{ revision: number, updated: string }>('save', { item: attempt.item, revision: draft.revision }, { idempotencyKey: attempt.key })
         draft.revision = result.revision
         draft.attempt = undefined
@@ -56,7 +69,7 @@ export function notebook(client: AppClient, subject: string) {
         } else {
           records.get(id)!.revision = result.revision
         }
-        persist()
+        await persist(id)
         draft = drafts.get(id)
       }
     } catch (e) {
@@ -73,9 +86,10 @@ export function notebook(client: AppClient, subject: string) {
     drafts.set(id, draft)
     records.set(id, { item, revision, updated: new Date().toISOString() })
     dirty.add(id)
-    persist()
+    const saved = persist(id)
     clearTimeout(timers.get(id))
     timers.set(id, setTimeout(() => void flush(id), 450))
+    return saved
   }
   async function load() {
     if (loading.value || purging.value) {
@@ -84,6 +98,32 @@ export function notebook(client: AppClient, subject: string) {
     loading.value = true
     loadError.value = ''
     try {
+      if (!restored) {
+        const saved = await client.drafts.list<Draft>()
+        const pending = new Map<string, Draft>()
+        try {
+          for (const legacy of JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')) {
+            pending.set(legacy.item.id, legacy)
+          }
+        } catch { /* Ignore invalid legacy session drafts. */ }
+        for (const entry of saved.filter((row) => row.key.startsWith('note.'))) {
+          storedVersions.set(entry.value.item.id, entry.revision)
+          pending.set(entry.value.item.id, entry.value)
+        }
+        for (const [id, draft] of pending) {
+          drafts.set(id, draft)
+          records.set(id, { item: draft.item, revision: draft.revision, updated: new Date().toISOString() })
+          dirty.add(id)
+          if (!storedVersions.has(id)) {
+            await persist(id)
+          }
+        }
+        try {
+          sessionStorage.removeItem(storageKey)
+        } catch { /* Session storage can be disabled independently. */ }
+        restored = true
+        flushAll()
+      }
       const snapshot = new Map(records)
       const found: Saved[] = []
       let cursor: string | null = null
@@ -103,19 +143,6 @@ export function notebook(client: AppClient, subject: string) {
       for (const record of found) {
         if (!dirty.has(record.item.id)) {
           records.set(record.item.id, record)
-        }
-      }
-      if (!restored) {
-        restored = true
-        let pending: Draft[] = []
-        try {
-          pending = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')
-        } catch { /* No recoverable drafts. */ }
-        for (const draft of pending) {
-          drafts.set(draft.item.id, draft)
-          records.set(draft.item.id, { item: draft.item, revision: draft.revision, updated: new Date().toISOString() })
-          dirty.add(draft.item.id)
-          await flush(draft.item.id)
         }
       }
     } catch (e) {
@@ -140,7 +167,7 @@ export function notebook(client: AppClient, subject: string) {
     drafts.delete(id)
     dirty.delete(id)
     errors.delete(id)
-    persist()
+    void persist(id)
     await load()
   }
   async function purge(id: string, revision: number, key: string) {

@@ -3,6 +3,7 @@ import type {
   ApplicationContext,
   ApplicationFile,
   ApplicationFileContent,
+  ApplicationLayout,
   ApplicationSession,
   ApplicationUpdateInfo,
   FilePickOptions,
@@ -19,9 +20,12 @@ import { createDeviceClient } from './device.js'
 import { SdkErrorCode } from './error-codes.js'
 import { AppSdkError } from './sdk-error.js'
 
-export { SdkErrorCode } from './error-codes.js'
+import { imageDataUrl, processImage, workspaceClient } from './workspace.js'
 
+export { SdkErrorCode } from './error-codes.js'
 export { AppSdkError } from './sdk-error.js'
+
+export type { Draft, WorkspaceState } from './workspace.js'
 
 export interface RequestOptions {
   signal?: AbortSignal
@@ -31,6 +35,7 @@ export interface RequestOptions {
 }
 /** Implemented by the host adapter or the isolated MessageChannel adapter. No framework dependency. */
 export interface AppTransport {
+  getLayout?(): ApplicationLayout | null
   call<T>(
     method: HostMethod,
     args: unknown,
@@ -53,6 +58,8 @@ export function createAppClient(transport: AppTransport) {
     undefined
   let updateAbort: AbortController | undefined
   const requests = new Set<AbortController>()
+  const stateListeners = new Set<(event: ApplicationBridgeEvent) => void>()
+  const layoutListeners = new Set<(layout: ApplicationLayout | null) => void>()
   const authListeners = new Set<(session: ApplicationSession) => void>()
   const closeListeners = new Set<(reason: AppSdkError) => void>()
   const interactionListeners = new Set<() => void>()
@@ -81,6 +88,12 @@ export function createAppClient(transport: AppTransport) {
   }
   const stopListening = transport.listen((event) => {
     if (closed) {
+      return
+    }
+    if (event.name === 'runtime.state') {
+      for (const listener of stateListeners) {
+        report(() => listener(event))
+      }
       return
     }
     if (event.name === 'runtime.update') {
@@ -113,7 +126,14 @@ export function createAppClient(transport: AppTransport) {
           }
         })
         .catch(() => {})
+    } else if (event.name === 'runtime.layout') {
+      for (const listener of layoutListeners) {
+        report(() => listener(transport.getLayout?.() ?? null))
+      }
     } else if (event.name === 'auth.changed') {
+      for (const listener of stateListeners) {
+        report(() => listener(event))
+      }
       updateAbort?.abort()
       updateHandler = undefined
       const reason = SdkErrorCode.SESSION_CHANGED()
@@ -171,6 +191,11 @@ export function createAppClient(transport: AppTransport) {
     closeListeners.clear()
     interactionListeners.clear()
     navigationListeners.clear()
+    layoutListeners.clear()
+    for (const listener of stateListeners) {
+      report(() => listener({ type: 'event', name: 'runtime.closed', data: null }))
+    }
+    stateListeners.clear()
     for (const subscription of subscriptions.values()) {
       subscription.stop()
     }
@@ -267,6 +292,18 @@ export function createAppClient(transport: AppTransport) {
         return call<T>('api.invoke', { method, arguments: args }, options)
       },
     },
+    ...workspaceClient(call, (handler) => {
+      stateListeners.add(handler)
+      return () => {
+        stateListeners.delete(handler)
+      }
+    }),
+    images: { process: processImage, dataUrl: imageDataUrl },
+    incomingShares: { take: () => call<{ id: string, text: string, files: File[] } | null>('shares.take', {}), acknowledge: (id: string) => call<boolean>('shares.ack', { id }) },
+    clipboard: {
+      read: () => call<{ text: string, image?: Blob } | null>('clipboard.access', { action: 'read' }, { timeoutMs: 120000 }),
+      write: (value: string | Blob) => call<boolean>('clipboard.access', { action: 'write', value }, { timeoutMs: 120000 }),
+    },
     automation: {
       actions: () => call<InstalledApplicationAction[]>('automation.actions', {}),
       saveShortcut: (input: ShortcutTemplateInput) => call<{ id: string, title: string }>('automation.saveShortcut', input, { timeoutMs: 120_000 }),
@@ -285,6 +322,13 @@ export function createAppClient(transport: AppTransport) {
       },
     },
     files: {
+      save: (file: File) => call<boolean>('files.present', { action: 'save', file }, { timeoutMs: 120000 }),
+      share: (file: File) => call<boolean>('files.present', { action: 'share', file }, { timeoutMs: 120000 }),
+      preview: (file: File) => call<boolean>('files.present', { action: 'preview', file }, { timeoutMs: 120000 }),
+      /** A user-selected local File can be previewed or encrypted without any upload. */
+      selectLocal(options: FilePickOptions = {}, request: RequestOptions = {}) {
+        return call<File[]>('files.selectLocal', options, { timeoutMs: 120000, ...request })
+      },
       private: {
         pick(scope: PrivateFileScope, options: FilePickOptions = {}, request: RequestOptions = {}) {
           return call<ApplicationFile[]>('files.private.pick', { scope, options }, { timeoutMs: 120000, ...request })
@@ -470,6 +514,19 @@ export function createAppClient(transport: AppTransport) {
         }
       },
     },
+    layout: {
+      getSnapshot: () => transport.getLayout?.() ?? null,
+      subscribe(listener: (layout: ApplicationLayout | null) => void) {
+        if (closed) {
+          throw SdkErrorCode.APP_CLOSED()
+        }
+        layoutListeners.add(listener)
+        report(() => listener(transport.getLayout?.() ?? null))
+        return () => {
+          layoutListeners.delete(listener)
+        }
+      },
+    },
     runtime: {
       onNavigate(listener: (params: Record<string, string>) => void) {
         navigationListeners.add(listener)
@@ -501,10 +558,12 @@ export function createAppClient(transport: AppTransport) {
 
 export type {
   ApplicationContext,
+  ApplicationLayout,
   ApplicationSession,
   ApplicationUpdateInfo,
   ApplicationUpdatePrompt,
   HostMethod,
   InstalledApplicationAction,
+  SafeAreaInsets,
   ShortcutTemplateInput,
 } from '@t-box/app-contracts'

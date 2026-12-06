@@ -1,12 +1,16 @@
 {
   "name": "@t-box/app-sdk",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./browser-picker": {
+      "types": "./dist/browser-picker.d.ts",
+      "import": "./dist/browser-picker.js"
     }
   },
   "scripts": {

@@ -3,7 +3,9 @@ import type { DesktopWallpapers, WallpaperSource, WallpaperTarget } from '@t-box
 import { builtinWallpapers, builtinWallpaperUrl, defaultDesktopWallpapers } from '@t-box/app-contracts'
 import { desktopAppearance, identity, refreshDesktopAppearance, releaseWallpaperPreviews, RequestError, saveDesktopWallpapers, uploadDesktopWallpaper } from '@t-box/app-shell-sdk'
 import { AppIcon, BottomSheet } from '@t-box/ui-kit'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { application } from '../sdk'
 
 const targets: { value: WallpaperTarget, label: string }[] = [
   { value: 'common', label: '通用' },
@@ -16,7 +18,7 @@ const target = ref<WallpaperTarget>('common')
 const draft = ref<DesktopWallpapers>(defaultDesktopWallpapers())
 const uploading = ref(false)
 const error = ref('')
-const picker = ref<HTMLInputElement>()
+const picker = ref<InstanceType<typeof FileTrigger>>()
 const busy = computed(() => desktopAppearance.loading || desktopAppearance.saving || uploading.value)
 const cloneSaved = () => JSON.parse(JSON.stringify(desktopAppearance.wallpapers)) as DesktopWallpapers
 const selected = computed(() => draft.value[target.value])
@@ -52,10 +54,7 @@ function select(source: WallpaperSource | null) {
   }
   error.value = ''
 }
-async function uploaded(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
+async function uploaded([file]: File[]) {
   if (!file) {
     return
   }
@@ -177,14 +176,15 @@ onBeforeUnmount(releaseWallpaperPreviews)
       <span><strong>{{ uploading ? '正在上传…' : selected?.kind === 'resource' ? '更换这张照片' : '上传图片' }}</strong><small>PNG、JPEG、WebP，单张不超过 10MB</small></span>
       <AppIcon name="plus" :size="18" />
     </button>
-    <input
+    <FileTrigger
       ref="picker"
-      type="file"
+      :sources="['photos', 'camera', 'files']"
+      :select="application.client.files.selectLocal"
       accept="image/png,image/jpeg,image/webp"
-      hidden
       aria-label="上传桌面壁纸"
-      @change="uploaded"
-    >
+      @error="error = $event"
+      @files="uploaded"
+    />
     <p class="wallpaper-note">上传图片保存在“我的资源”中；未点击“应用壁纸”不会改变桌面。移除或更换壁纸不会删除原图。</p>
     <p
       v-if="error || desktopAppearance.error"

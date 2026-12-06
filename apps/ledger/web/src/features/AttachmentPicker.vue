@@ -5,7 +5,9 @@ import {
   LEDGER_ATTACHMENT_MAX_BYTES,
 } from '@t-box/ledger-contracts'
 import { AppIcon } from '@t-box/ui-kit'
+import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { ref, watch } from 'vue'
+import { application } from '../runtime'
 import { featureApi } from './api'
 
 const props = defineProps<{
@@ -38,10 +40,7 @@ watch(
   },
   { immediate: true },
 )
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
+async function upload(files: File[]) {
   if (uploading.value || props.disabled || !files.length) {
     return
   }
@@ -87,16 +86,16 @@ async function upload(event: Event) {
 <template>
   <section class="record-attachments">
     <div class="attachment-heading">
-      <strong>图片与文件 <small>{{ ids.length }}/{{ limit ?? 20 }}</small></strong><label
+      <strong>图片与文件 <small>{{ ids.length }}/{{ limit ?? 20 }}</small></strong><FileTrigger
+        :sources="['photos', 'camera', 'files']"
         class="attachment-upload"
         :class="{ disabled: disabled || uploading }"
-      ><AppIcon name="attach" :size="16" />添加<input
-        type="file"
+        :select="application.client.files.selectLocal"
         multiple
         :disabled="disabled || uploading"
-        class="sr-only"
-        @change="upload"
-      ></label>
+        @error="error = $event"
+        @files="upload"
+      ><AppIcon name="attach" :size="16" />添加</FileTrigger>
     </div>
     <p class="feature-hint">
       支持多选图片、任意类型文件，每个最大 10 MB。原文件保存在我的资源。
