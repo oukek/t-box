@@ -506,3 +506,34 @@
   background-color: var(--tbox-status-background, #f4f6f8);
   pointer-events: none;
 }
+
+.super-app--menubar .desktop-topbar--menu {
+  background: #f6f7f8;
+  color: #283548;
+  border-bottom-color: #dce1e6;
+}
+.desktop-topbar--menu .desktop-brand-mark {
+  color: #34566a;
+}
+.desktop-topbar--menu :is(.desktop-action, .desktop-account, .application-menu-trigger):hover {
+  background: #e8ecf1;
+}
+.super-app--menubar .os-desktop {
+  max-width: none;
+  padding-top: calc(var(--shell-menu-height) + clamp(64px, 15vh, 132px));
+}
+.super-app--menubar .desktop-control {
+  top: calc(var(--shell-menu-height) + 14px);
+  right: 28px;
+}
+.super-app--menubar .desktop-shelf {
+  width: min(810px, 100%);
+}
+@media (min-width: 1024px) {
+  .super-app--menubar .desktop-grid {
+    row-gap: 40px;
+  }
+  .super-app--menubar .desktop-app-launch {
+    gap: 10px;
+  }
+}

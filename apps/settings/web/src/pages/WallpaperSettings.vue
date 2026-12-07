@@ -96,6 +96,7 @@ onBeforeUnmount(releaseWallpaperPreviews)
       aria-hidden="true"
     />
     <span><strong>桌面壁纸</strong><small>内置壁纸 · 自定义上传 · 多设备适配</small></span>
+    <span class="wallpaper-wide-action">更换壁纸</span>
     <AppIcon name="right" :size="17" />
   </button>
   <BottomSheet
@@ -447,6 +448,50 @@ button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto;
+  }
+}
+@container settings (min-width: 720px) {
+  .wallpaper-entry {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    align-items: flex-end;
+    height: clamp(145px, 19cqw, 210px);
+    margin: 0 0 20px;
+    padding: 18px;
+    border: 0;
+    color: white;
+    background: #294354;
+  }
+  .wallpaper-entry-image {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    z-index: -2;
+    border-radius: 0;
+  }
+  .wallpaper-entry::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(transparent 35%, #122638b8);
+  }
+  .wallpaper-entry strong {
+    font-size: 16px;
+  }
+  .wallpaper-entry small,
+  .wallpaper-entry > svg {
+    display: none;
+  }
+  .wallpaper-wide-action {
+    display: block;
+    background: #fff;
+    color: #384759;
+    font-size: 12px;
+    padding: 6px 12px;
+    border-radius: 6px;
   }
 }
 </style>

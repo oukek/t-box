@@ -6,7 +6,6 @@ import { canFloatAssistant } from '../features/assistant/geometry'
 import { clearCheckoutTicket } from '../features/billing/checkoutLink'
 import { showDefaultLogin } from '../features/identity/loginEntry'
 import { parseOpenAppArguments } from './applications'
-import { promptNativeDownload } from './native-runtime/downloads'
 import { isNativeIos } from './platform'
 import { identity } from './session'
 
@@ -157,7 +156,7 @@ function readHash() {
     return
   }
   if (path === '/profile/shortcuts') {
-    if (path.endsWith('shortcuts') && promptNativeDownload('快捷指令', 'ios')) {
+    if (!isNativeIos()) {
       state.application = { appId: 'profile', params: {} }
       state.screen = 'application'
       state.backTo = 'applications'
@@ -334,7 +333,7 @@ export function openDevicePermissions() {
   permissionsDialog.open = isNativeIos()
 }
 export function openShortcuts() {
-  if (promptNativeDownload('快捷指令', 'ios')) {
+  if (!isNativeIos()) {
     return
   }
   state.screen = 'shortcuts'

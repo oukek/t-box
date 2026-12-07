@@ -372,23 +372,6 @@
   cursor: pointer;
 }
 
-@media (min-width: 800px) {
-  .account-settings-page {
-    display: grid;
-    align-content: start;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-    align-items: start;
-    gap: 20px clamp(16px, 2vw, 28px);
-  }
-  .account-settings-page > .application-page-header,
-  .account-settings-page > .settings-session-actions {
-    grid-column: 1 / -1;
-  }
-  .account-settings-page > .settings-group {
-    margin-top: 0;
-  }
-}
-
 @media (max-width: 760px) {
   .account-settings-page {
     padding-inline: clamp(14px, 4vw, 22px);
@@ -405,4 +388,185 @@
     justify-content: flex-end;
     gap: 8px;
   }
+}
+
+.settings-frame {
+  container: settings / inline-size;
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+.settings-sidebar,
+.settings-wide-title,
+.account-summary,
+.wallpaper-wide-action {
+  display: none;
+}
+.settings-session-actions .deactivate-entry {
+  margin-top: 12px;
+}
+@container settings (min-width: 720px) {
+  .settings-layout {
+    display: grid;
+    grid-template-columns: clamp(162px, 20cqw, 228px) minmax(0, 1fr);
+    min-height: 100%;
+    background: #fafbfc;
+  }
+  .settings-sidebar {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-self: stretch;
+    gap: 48px;
+    padding: 28px 14px 18px;
+    background: #eaf0f5;
+  }
+  .settings-sidebar nav {
+    display: grid;
+    gap: 4px;
+  }
+  .settings-sidebar nav button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #4a5b70;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+  }
+  .settings-sidebar nav button:hover {
+    background: #e1e9f1;
+  }
+  .settings-sidebar nav button[aria-current] {
+    background: #d3e1ef;
+    color: #254665;
+    font-weight: 600;
+  }
+  .settings-wide-title {
+    display: block;
+    font-size: 21px;
+    margin: 0 0 18px;
+    color: #283548;
+  }
+  .profile-page,
+  .account-settings-page {
+    padding: 28px clamp(20px, 3cqw, 42px) 32px;
+  }
+  .settings-layout .settings-identity,
+  .settings-layout section > .policy-links,
+  .settings-layout .settings-icon-preview,
+  .settings-layout .settings-icon-option small,
+  .settings-layout .settings-icon-hint,
+  .settings-layout .settings-device-note {
+    display: none;
+  }
+  .settings-layout .settings-group {
+    margin: 0 0 20px;
+    min-width: 0;
+  }
+  .settings-layout .settings-group h2,
+  .settings-session-actions h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #344457;
+    margin: 0 0 9px;
+  }
+  .settings-layout .profile-action {
+    min-height: 47px;
+    padding-block: 9px;
+  }
+  .settings-layout .profile-action-icon {
+    width: 27px;
+    height: 27px;
+    border-radius: 7px;
+  }
+  .settings-layout .settings-icon-size {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 9px 16px;
+  }
+  .settings-layout .settings-icon-size h3 {
+    margin: 0;
+  }
+  .settings-layout .settings-icon-options {
+    background: #eef1f4;
+    padding: 3px;
+    border-radius: 7px;
+    gap: 2px;
+  }
+  .settings-layout .settings-icon-option {
+    border: 0;
+    background: transparent;
+    padding: 4px 12px;
+  }
+  .settings-layout .settings-icon-option.selected {
+    background: white;
+    color: #30455a;
+    box-shadow: 0 1px 3px #25384a21;
+  }
+  .account-settings-page {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-content: start;
+    align-items: start;
+  }
+  .account-settings-page > :not(.settings-group) {
+    grid-column: 1/-1;
+  }
+  .account-settings-page .settings-wide-title,
+  .account-settings-page .settings-group {
+    margin: 0;
+  }
+  .account-summary {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    background: #ebf1f6;
+    border-radius: 11px;
+  }
+  .account-summary small {
+    display: block;
+    margin-top: 4px;
+    color: #667789;
+  }
+  .account-settings-page .settings-session-actions {
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+  .settings-session-actions h2.settings-wide-title {
+    margin-bottom: 9px;
+  }
+  .settings-session-actions .settings-logout,
+  .settings-session-actions .deactivate-entry {
+    justify-content: flex-start;
+    text-align: left;
+    width: 100%;
+    padding: 14px;
+    background: white;
+    border: 1px solid #e1e6eb;
+    border-radius: 10px;
+  }
+  .settings-session-actions .deactivate-entry {
+    margin-top: 6px;
+  }
+}
+@container settings (min-width: 720px) {
+  [data-window-bar='shown'] .account-settings-page > .application-page-header {
+    display: none;
+  }
+  [data-window-bar='hidden'] .account-settings-page > h1.settings-wide-title {
+    display: none;
+  }
+}
+.app-window-content > .application-workspace:has(> .settings-frame) {
+  min-height: 100%;
+  display: flex;
 }

@@ -1,27 +1,14 @@
 {
   "branch": "main",
-  "ui": "1.4.1",
+  "ui": "1.4.2",
   "deployApi": true,
-  "appsAfterApi": true,
-  "deployAdmin": true,
   "applications": {
-    "profile": "1.2.6",
-    "market": "1.1.5",
-    "ledger": "1.4.1",
-    "notes": "1.1.1",
-    "todo": "1.3.2",
-    "calendar": "1.3.2",
-    "moments": "1.1.1",
-    "shop-tools": "1.5.5",
-    "baby-diary": "1.2.7",
-    "calculator": "1.2.5",
-    "converter": "1.1.5",
-    "time": "1.1.8"
+    "profile": "1.2.7"
   },
   "ios": {
     "version": "1.0.0",
-    "buildNumber": 6,
+    "buildNumber": 7,
     "upload": true
   },
-  "notes": "电脑顶部状态栏可查看日期和时间，打开应用也能看到秒数。\n账号设置在设置窗口内打开，手机绑定手机号时可在验证码旁直接获取短信。\niOS 可在设置弹窗内管理设备权限。\n优化了弹窗和侧栏的键盘焦点，以及多个应用的加载显示。"
+  "notes": "电脑桌面上的应用直接排列在壁纸上，点击「整理应用」即可调整顺序。\n大屏设置新增侧栏，可在桌面外观和账号设置之间切换，直接预览壁纸。\n账号信息与登录安全并排展示，账号操作集中在页面下方。\n快捷指令和设备权限入口仅在 iPhone、iPad 的方舟应用中显示。"
 }

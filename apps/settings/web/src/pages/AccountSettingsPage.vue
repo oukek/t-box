@@ -107,6 +107,8 @@ async function signOut() {
       back-label="设置"
       @back="openProfile()"
     />
+    <h1 class="settings-wide-title">账号设置</h1>
+    <div class="account-summary"><UserAvatar :src="identity.user?.avatarUrl" :size="44" /><div><strong>{{ identity.user?.nickname }}</strong><small>已登录</small></div></div>
     <div class="settings-group">
       <h2>账号信息</h2>
       <dl class="account-details">
@@ -164,12 +166,14 @@ async function signOut() {
         <AccountSecurityPanel />
       </div>
     </div>
-    <AccountDeactivationPanel />
+
     <PolicyLinks :documents="legalDocuments" />
     <div class="settings-session-actions">
+      <h2 class="settings-wide-title">账号操作</h2>
       <button class="settings-logout" @click="logoutOpen = true">
         <AppIcon name="logout" :size="18" />退出登录
       </button>
+      <AccountDeactivationPanel />
     </div>
     <Modal
       :open="nicknameOpen"

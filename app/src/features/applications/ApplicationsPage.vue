@@ -75,7 +75,9 @@ const narrow = computed(() => viewportWidth.value <= 620)
 const capacity = computed(() => {
   const size = desktopIconSizes[preferences.iconSize].pixels
   const wide = viewportWidth.value >= 1024
-  const rows = Math.max(1, Math.min(narrow.value ? 4 : wide ? 3 : 2, Math.floor((shelfHeight.value + 12) / (size + 42))))
+  const gap = wide && hasWindowBar.value ? 40 : 12
+  const rowHeight = wide && hasWindowBar.value ? size + 38 + gap : size + 42
+  const rows = Math.max(1, Math.min(narrow.value ? 4 : wide ? 3 : 2, Math.floor((shelfHeight.value + gap) / rowHeight)))
   return (narrow.value ? 4 : wide ? 6 : 5) * rows
 })
 const page = ref(0)
@@ -198,10 +200,12 @@ const status = computed(() =>
     @click="desktopClick"
   >
     <button
-      v-if="editing"
-      class="desktop-control is-done"
-      @click="finish"
-    >完成</button>
+      v-if="editing || hasWindowBar"
+      class="desktop-control"
+      :class="{ 'is-done': editing }"
+      :disabled="!desktop.state.ready"
+      @click="editing ? finish() : beginEditing()"
+    >{{ editing ? '完成' : '整理应用' }}</button>
     <p id="desktop-launch-help" class="sr-only">长按图标进入整理后可拖动排序；使用键盘时按 F2 进入整理，按 Esc 退出。</p>
     <DesktopClock v-if="!hasWindowBar" />
     <div
