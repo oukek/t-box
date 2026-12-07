@@ -268,29 +268,36 @@ onUnmounted(() => clearInterval(timer))
       @submit.prevent="bindPhone"
     >
       <p class="muted">验证手机号后查看绑定或关联方案。手机号已有账号时，可共享登录入口，双方业务数据保持独立。</p>
-      <label>手机号（+86）<FormControl
+      <label for="bind-number">手机号</label>
+      <div class="binding-number"><span>+86</span><FormControl
+        id="bind-number"
         v-model="phone"
+        flat
+        placeholder="输入 11 位手机号"
         type="tel"
         inputmode="tel"
         autocomplete="tel-national"
         maxlength="11"
         :disabled="busy"
         required
-      /></label>
-      <label>短信验证码<FormControl
-        v-model="code"
-        inputmode="numeric"
-        autocomplete="one-time-code"
-        maxlength="6"
-        :disabled="busy"
-        required
-      /></label>
-      <button
-        type="button"
-        class="button button-secondary"
-        :disabled="busy || remaining > 0 || !/^1[3-9]\d{9}$/.test(phone)"
-        @click="send"
-      >{{ remaining ? `${remaining} 秒后重发` : '获取验证码' }}</button>
+      /></div>
+      <label for="bind-code">短信验证码</label>
+      <div class="binding-code"><FormControl
+                                  id="bind-code"
+                                  v-model="code"
+                                  placeholder="6 位验证码"
+                                  inputmode="numeric"
+                                  autocomplete="one-time-code"
+                                  maxlength="6"
+                                  :disabled="busy"
+                                  required
+                                />
+        <button
+          type="button"
+          class="button button-secondary"
+          :disabled="busy || remaining > 0 || !/^1[3-9]\d{9}$/.test(phone)"
+          @click="send"
+        >{{ remaining ? `${remaining} 秒后重发` : '获取验证码' }}</button></div>
       <p
         v-if="error"
         class="form-error"
@@ -354,5 +361,54 @@ onUnmounted(() => clearInterval(timer))
 }
 .phone-binding-fields {
   gap: 16px;
+}
+#bind-phone-form {
+  gap: 8px;
+}
+#bind-phone-form > p {
+  margin: 0 0 8px;
+  line-height: 1.65;
+}
+#bind-phone-form label {
+  font-size: 13px;
+  font-weight: 550;
+}
+.binding-number,
+.binding-code {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.binding-number {
+  align-items: center;
+  padding-inline: 12px;
+  height: 40px;
+  margin-bottom: 8px;
+  border: 1px solid #cfd6dd;
+  border-radius: 8px;
+}
+.binding-number:focus-within {
+  border-color: #50677b;
+}
+.binding-number span {
+  font-size: 13px;
+  padding-right: 10px;
+  border-right: 1px solid #dfe4ea;
+}
+.binding-number :deep(input) {
+  flex: 1;
+  width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+}
+.binding-code :deep(input) {
+  flex: 1;
+  width: 0;
+}
+.binding-code button {
+  flex-shrink: 0;
 }
 </style>

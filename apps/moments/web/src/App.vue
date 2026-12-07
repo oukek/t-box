@@ -10,6 +10,7 @@ import type {
 import { MomentsError, validateItem } from '@t-box/moments-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { enterMobilePage } from '@t-box/ui-kit/mobileNavigation'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
@@ -559,7 +560,7 @@ onBeforeUnmount(() => {
           placeholder="搜索文字、人物或地点"
           @update:model-value="selected = ''"
         />
-        <p v-if="loading" role="status">正在读取…</p>
+        <ContentSkeleton v-if="loading" label="正在读取片段" />
         <p v-if="error && !editor && !dialog" role="alert">
           {{ error }}
           <button @click="load">重新读取</button>

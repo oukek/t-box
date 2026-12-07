@@ -3,6 +3,7 @@ import type { AppClient } from '@t-box/app-sdk'
 import type { Folder, Note, Saved } from '@t-box/notes-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { enterMobilePage } from '@t-box/ui-kit/mobileNavigation'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -302,11 +303,7 @@ onBeforeUnmount(() => {
         placeholder="搜索备忘录"
         @update:model-value="selected = ''"
       /></label>
-      <p
-        v-if="loading"
-        class="hint"
-        role="status"
-      >正在读取笔记…</p>
+      <ContentSkeleton v-if="loading" label="正在读取笔记" />
       <div
         v-else-if="loadError"
         class="hint"

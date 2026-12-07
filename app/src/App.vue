@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import ReminderHost from '@t-box/device-reminders/ReminderHost.vue'
-import AccountSettingsPage from '@t-box/settings-web/pages/AccountSettingsPage.vue'
-import { AppIcon, BrandMark, UserAvatar } from '@t-box/ui-kit'
+import { AppIcon, BrandMark, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -35,6 +34,7 @@ import {
   openApplication,
   openDevicePermissions,
   openProfile,
+  permissionsDialog,
   startNavigation,
 } from './core/navigation'
 import { isNativeIos } from './core/platform'
@@ -45,6 +45,7 @@ import InstallDesktop from './core/web-release/InstallDesktop.vue'
 import WebReleaseDialog from './core/web-release/WebReleaseDialog.vue'
 import ApplicationCapabilitiesPage from './features/applications/ApplicationCapabilitiesPage.vue'
 import ApplicationsPage from './features/applications/ApplicationsPage.vue'
+import DesktopClock from './features/applications/DesktopClock.vue'
 import { useDesktopWallpaper } from './features/applications/useDesktopWallpaper'
 import AssistantHost from './features/assistant/AssistantHost.vue'
 import PaymentHandoffPage from './features/billing/PaymentHandoffPage.vue'
@@ -339,6 +340,7 @@ onBeforeUnmount(() => {
           <ApplicationMenu v-if="hasWindowBar && activeId" :app-id="activeId" />
         </div>
         <div class="desktop-topbar__actions">
+          <DesktopClock v-if="hasWindowBar" compact />
           <button
             v-if="hasWindowBar && navigation.screen !== 'applications'"
             class="desktop-action"
@@ -347,7 +349,7 @@ onBeforeUnmount(() => {
           <InstallDesktop v-if="isWebHost && !desktopShell" />
           <NotificationBell v-if="identity.user" />
           <button
-            v-if="!identity.user"
+            v-if="isNativeIos() && !identity.user"
             class="desktop-action"
             aria-label="设备权限"
             @click="openDevicePermissions"
@@ -376,7 +378,13 @@ onBeforeUnmount(() => {
       </section>
       <ShortcutsPage v-if="navigation.screen === 'shortcuts'" />
       <PaymentHandoffPage v-if="navigation.screen === 'paymentHandoff'" :key="navigation.revision" />
-      <DevicePermissionsPage v-if="navigation.screen === 'devicePermissions'" />
+      <Modal
+        :open="permissionsDialog.open"
+        title="设备权限"
+        @close="permissionsDialog.open = false"
+      >
+        <DevicePermissionsPage v-if="permissionsDialog.open" />
+      </Modal>
       <ApplicationsPage v-show="onDesktop" :inert="activeId ? true : undefined" />
       <ApplicationCapabilitiesPage
         v-if="
@@ -389,7 +397,6 @@ onBeforeUnmount(() => {
       <PricingPage v-if="identity.user && navigation.screen === 'pricing'" />
       <ResourcesPage v-if="identity.user && navigation.screen === 'resources'" />
       <MemoryPage v-if="identity.user && navigation.screen === 'memory'" :key="identity.user.id" />
-      <AccountSettingsPage v-if="identity.user && navigation.screen === 'account'" />
       <Transition
         v-for="item in windows"
         :key="item.destination.appId"

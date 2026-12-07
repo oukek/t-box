@@ -26,6 +26,7 @@ import {
   tabLabel,
 } from '../core/navigation'
 import { request } from '../core/network'
+import { isNativeIos } from '../core/platform'
 import { preferences, setPreference } from '../core/preferences'
 import { enterAccountSession, identity, setSession } from '../core/session'
 import { openSystemVersion } from '../core/web-release/systemVersion'
@@ -86,7 +87,7 @@ export function initializeApplicationShell() {
         navigation: { backTo: navigation.backTo },
         preferences,
         desktopAppearance,
-        appInfo,
+        appInfo: { ...appInfo, hasDevicePermissions: isNativeIos() },
         appCatalog: { ...appCatalog, resources: { ...deviceResources } },
       })
     },

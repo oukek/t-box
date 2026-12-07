@@ -2,6 +2,7 @@
 import type { LedgerAccount, LedgerMember } from '@t-box/ledger-contracts'
 import type { FormValues, LedgerFormField } from '../features/form'
 import { AppIcon, BottomSheet, SheetSelect } from '@t-box/ui-kit'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import CategoryDialog from '../categories/CategoryDialog.vue'
@@ -366,14 +367,7 @@ onMounted(async () => {
             ></label>
           </div>
 
-          <div
-            v-if="loading"
-            class="state-panel loading-state"
-            role="status"
-          >
-            <span class="spinner" />
-            <p>正在读取账单…</p>
-          </div>
+          <ContentSkeleton v-if="loading" label="正在读取账单" />
           <div
             v-else-if="error"
             class="state-panel error-state"
@@ -774,7 +768,11 @@ onMounted(async () => {
   >
     <div class="dialog-content">
       <span class="delete-symbol"><AppIcon name="trash" :size="24" /></span>
-      <h2 id="delete-title">删除这笔账单？</h2>
+      <h2
+        id="delete-title"
+        autofocus
+        tabindex="-1"
+      >删除这笔账单？</h2>
       <p
         v-if="deletingBill"
         id="delete-description"
@@ -795,7 +793,6 @@ onMounted(async () => {
       <div class="dialog-footer">
         <button
           class="button button-secondary"
-          autofocus
           :disabled="deleting"
           @click="closeDelete"
         > 保留账单</button><button

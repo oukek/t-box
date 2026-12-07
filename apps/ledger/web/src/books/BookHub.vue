@@ -2,6 +2,7 @@
 import type { LedgerInput } from '@t-box/ledger-contracts'
 import { AppIcon, BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { requestApplicationAuthorization } from '../applicationAuthorization'
 import LedgerPage from '../bills/LedgerPage.vue'
@@ -291,7 +292,7 @@ watch(
         {{ bookState.error }}
         <button class="text-button" @click="loadBooks">重试</button>
       </p>
-      <p v-if="bookState.loading && !bookState.books.length">正在读取账本…</p>
+      <ContentSkeleton v-if="bookState.loading && !bookState.books.length" label="正在读取账本" />
       <div class="book-grid">
         <button
           v-for="item in bookState.books"

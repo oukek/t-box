@@ -3,7 +3,6 @@ import type { DesktopApplication } from '@t-box/shared'
 import { desktopIconSizes } from '@t-box/app-contracts'
 import { moveDesktopApp } from '@t-box/shared'
 import { AppIcon, Modal } from '@t-box/ui-kit'
-import { useLauncherClock } from '@t-box/ui-kit/launcherClock'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { appCatalog, repairInstallation } from '../../core/app-runtime/catalog'
@@ -14,6 +13,8 @@ import {
 } from '../../core/navigation'
 import { preferences } from '../../core/preferences'
 import { identity } from '../../core/session'
+import { hasWindowBar } from '../../core/viewport'
+import DesktopClock from './DesktopClock.vue'
 import { useAppDrag } from './useAppDrag'
 import { useDesktop } from './useDesktop'
 
@@ -42,23 +43,6 @@ async function repair(appId: string) {
     repairing.value = false
   }
 }
-const now = useLauncherClock(() => true)
-const time = computed(() =>
-  now.value.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }),
-)
-const seconds = computed(() => String(now.value.getSeconds()).padStart(2, '0'))
-const fullTime = computed(() => `${time.value}:${seconds.value}`)
-const date = computed(() =>
-  now.value.toLocaleDateString('zh-CN', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long',
-  }),
-)
 const apps = computed(() =>
   order.value.flatMap((id) => {
     const entry = desktop.state.applications.find((x) => x.manifest.id === id)
@@ -219,10 +203,7 @@ const status = computed(() =>
       @click="finish"
     >完成</button>
     <p id="desktop-launch-help" class="sr-only">长按图标进入整理后可拖动排序；使用键盘时按 F2 进入整理，按 Esc 退出。</p>
-    <div class="desktop-clock">
-      <p>{{ date }}</p>
-      <time :datetime="now.toISOString()" :aria-label="fullTime"><span>{{ time }}</span><span class="desktop-clock-seconds" aria-hidden="true">:{{ seconds }}</span></time>
-    </div>
+    <DesktopClock v-if="!hasWindowBar" />
     <div
       v-if="desktop.state.error"
       class="desktop-feedback"

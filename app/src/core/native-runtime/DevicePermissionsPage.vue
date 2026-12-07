@@ -2,20 +2,16 @@
 import type { DeviceCapability } from '@t-box/app-contracts'
 import { deviceCapabilities, deviceCapabilityLabels } from '@t-box/app-contracts'
 import { AppIcon } from '@t-box/ui-kit'
-import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import { onMounted, ref } from 'vue'
 import { applicationModules } from '../../applications/registry'
 import { appCatalog } from '../app-runtime/catalog'
-import { backFromApplication } from '../navigation'
 import { identity } from '../session'
-import { changeDeviceGrant, deviceGrants, devicePlatform } from './adapter'
-import { promptNativeDownload } from './downloads'
+import { changeDeviceGrant, deviceGrants } from './adapter'
 import { deviceScope } from './host'
 
 const rows = ref<{ scope: string, name: string, capabilities: DeviceCapability[] }[]>([])
 const error = ref('')
 const busy = ref(false)
-const web = devicePlatform() === 'web'
 async function load() {
   error.value = ''
   try {
@@ -50,17 +46,7 @@ onMounted(load)
 
 <template>
   <section class="device-permissions-page">
-    <ApplicationHeader
-      title="设备权限"
-      back-label="设置"
-      @back="backFromApplication"
-    />
-    <p class="muted">{{ web ? '这里管理当前浏览器中各应用的授权。系统日历、系统设置等本机能力需在 App 中使用。' : '按应用授权，仅在本机生效。撤销后，再次使用会重新询问；系统权限请在系统设置中管理。' }}</p>
-    <button
-      v-if="web"
-      class="button button-secondary"
-      @click="promptNativeDownload('本机设备权限', 'ios')"
-    >使用本机设备权限</button>
+    <p class="muted">按应用授权，仅在本机生效。撤销后，再次使用会重新询问。系统权限可在 iOS 设置中管理。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="!rows.length" class="muted">还没有应用获得设备权限。</p>
     <article

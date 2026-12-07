@@ -7,6 +7,7 @@ import { clearCheckoutTicket } from '../features/billing/checkoutLink'
 import { showDefaultLogin } from '../features/identity/loginEntry'
 import { parseOpenAppArguments } from './applications'
 import { promptNativeDownload } from './native-runtime/downloads'
+import { isNativeIos } from './platform'
 import { identity } from './session'
 
 export const primaryTabs = [
@@ -45,6 +46,7 @@ const state = reactive<{
   backTo: 'applications',
   assistantOpen: false,
 })
+export const permissionsDialog = reactive({ open: false })
 export const navigation = readonly(state)
 let started = false
 let workspaceHash = ''
@@ -106,6 +108,7 @@ function readHash() {
   }
   workspaceHash = background
   state.application = null
+  permissionsDialog.open = false
   if (path !== '/pay/wechat') {
     clearCheckoutTicket()
   }
@@ -128,8 +131,9 @@ function readHash() {
     state.backTo = 'applications'
     return
   }
-  if (path === '/profile') {
-    state.application = { appId: 'profile', params: {} }
+  if (path === '/profile' || path === '/profile/settings' || path === '/profile/device-permissions') {
+    permissionsDialog.open = path.endsWith('device-permissions') && isNativeIos()
+    state.application = { appId: 'profile', params: path.endsWith('/settings') ? { page: 'account' } : {} }
     state.screen = 'application'
     state.backTo = 'applications'
     state.revision++
@@ -152,7 +156,7 @@ function readHash() {
         : 'home'
     return
   }
-  if (path === '/profile/device-permissions' || path === '/profile/shortcuts') {
+  if (path === '/profile/shortcuts') {
     if (path.endsWith('shortcuts') && promptNativeDownload('快捷指令', 'ios')) {
       state.application = { appId: 'profile', params: {} }
       state.screen = 'application'
@@ -161,15 +165,7 @@ function readHash() {
       history.replaceState(null, '', '#/applications/profile')
       return
     }
-    if (path.endsWith('device-permissions')) {
-      promptNativeDownload('本机设备权限', 'ios')
-    }
-    state.screen = path.endsWith('shortcuts') ? 'shortcuts' : 'devicePermissions'
-    state.backTo = 'profile'
-    return
-  }
-  if (path === '/profile/settings') {
-    state.screen = 'account'
+    state.screen = 'shortcuts'
     state.backTo = 'profile'
     return
   }
@@ -310,10 +306,7 @@ export function openMemory() {
 }
 
 export function openAccountSettings() {
-  state.screen = 'account'
-  state.backTo = 'profile'
-  pushWorkspace('#/profile/settings')
-  window.scrollTo({ top: 0 })
+  return openApplication({ appId: 'profile', params: { page: 'account' } })
 }
 
 export function openWallet() {
@@ -338,10 +331,7 @@ export function openPricing() {
 }
 
 export function openDevicePermissions() {
-  promptNativeDownload('本机设备权限', 'ios')
-  state.backTo = state.screen === 'applications' ? 'applications' : 'profile'
-  state.screen = 'devicePermissions'
-  pushWorkspace('#/profile/device-permissions')
+  permissionsDialog.open = isNativeIos()
 }
 export function openShortcuts() {
   if (promptNativeDownload('快捷指令', 'ios')) {

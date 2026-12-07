@@ -19,7 +19,7 @@ export const timeManifest = {
   iconAsset: applicationIcon,
   iconVariant: 'clock',
   color: 'blue',
-  version: '1.1.7',
+  version: '1.1.8',
   skillIds: ['timekeeping'],
 } as const satisfies ApplicationManifest
 export const commonTimezones = [

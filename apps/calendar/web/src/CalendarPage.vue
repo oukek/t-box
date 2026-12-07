@@ -14,6 +14,7 @@ import ReminderSettings from '@t-box/device-reminders/ReminderSettings.vue'
 import { dayjs, timeSnapshot } from '@t-box/time-contracts'
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import { calendarCells } from '@t-box/ui-kit/calendar'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { calendarApi } from './api'
@@ -653,7 +654,7 @@ async function remove() {
           </template>
           <p v-else class="calendar-almanac-note">农历信息支持 1900–2100 年</p>
         </section>
-        <p v-if="loading" class="temporal-empty">正在读取…</p>
+        <ContentSkeleton v-if="loading" label="正在读取日程" />
         <p v-else-if="!daily.length && !todosByDay.has(selected)" class="temporal-empty">
           留一点时间给自己。<button
             class="temporal-text-button"

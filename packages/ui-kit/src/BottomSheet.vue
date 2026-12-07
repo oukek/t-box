@@ -30,7 +30,11 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
       @click.stop="(event) => event.target === dialog && !busy && emit('close')"
     >
       <header class="sheet-heading">
-        <h2 :tabindex="desktopModal ? -1 : undefined" :data-dialog-initial-focus="desktopModal ? '' : undefined">{{ title }}</h2>
+        <h2
+          autofocus
+          tabindex="-1"
+          data-dialog-initial-focus
+        >{{ title }}</h2>
         <button
           class="icon-button"
           type="button"
@@ -52,6 +56,9 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
 </template>
 
 <style scoped>
+[autofocus][tabindex='-1']:focus {
+  outline: none;
+}
 .sheet-dialog {
   position: fixed;
   inset: var(--dialog-top, 0px) 0 var(--dialog-bottom, 0px);
@@ -60,7 +67,10 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
   box-sizing: border-box;
   width: min(560px, calc(100% - 32px));
   max-width: 100%;
-  max-height: calc(var(--dialog-height, 100dvh) - max(24px, var(--tbox-content-safe-top, env(safe-area-inset-top))) - env(safe-area-inset-bottom));
+  max-height: calc(
+    var(--dialog-height, 100dvh) - max(24px, var(--tbox-content-safe-top, env(safe-area-inset-top))) -
+      env(safe-area-inset-bottom)
+  );
   padding: 0;
   border: 0;
   border-radius: 14px;
@@ -116,7 +126,8 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
     width: 100%;
     height: var(--dialog-height, 100dvh);
     max-height: var(--dialog-height, 100dvh);
-    padding: var(--tbox-content-safe-top, env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding: var(--tbox-content-safe-top, env(safe-area-inset-top)) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-radius: 0;
   }
 }

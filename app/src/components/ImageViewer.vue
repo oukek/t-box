@@ -205,7 +205,12 @@ async function download() {
   >
     <template v-if="resource">
       <header class="viewer-toolbar">
-        <span class="viewer-name" :title="resource.name">{{
+        <span
+          class="viewer-name"
+          autofocus
+          tabindex="-1"
+          :title="resource.name"
+        >{{
           resource.name
         }}</span>
         <button
@@ -219,7 +224,6 @@ async function download() {
         <button
           type="button"
           aria-label="关闭图片预览"
-          autofocus
           @click="emit('close')"
         >
           <AppIcon name="close" :size="22" />
@@ -294,6 +298,9 @@ async function download() {
 </template>
 
 <style scoped>
+[autofocus][tabindex='-1']:focus {
+  outline: none;
+}
 .image-viewer {
   position: fixed;
   inset: 0;

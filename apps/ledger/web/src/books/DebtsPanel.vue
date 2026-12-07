@@ -6,6 +6,7 @@ import type {
   Settlement,
 } from '@t-box/ledger-contracts'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { formatMoney, localDate, normalizeAmount } from '../bills/format'
@@ -300,7 +301,7 @@ onBeforeUnmount(() => generation++)
     >
       {{ error }} <button class="text-button" @click="load">重试</button>
     </p>
-    <p v-if="loading">正在读取往来…</p>
+    <ContentSkeleton v-if="loading" label="正在读取往来" />
     <template v-else-if="!error">
       <article
         v-for="debt in visible"

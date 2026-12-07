@@ -6,8 +6,10 @@ import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { ref } from 'vue'
+import AccountSettingsPage from './AccountSettingsPage.vue'
 import WallpaperSettings from './WallpaperSettings.vue'
 
+defineProps<{ page?: string }>()
 const aboutOpen = ref(false)
 function sizeKeydown(event: KeyboardEvent) {
   const keys = [
@@ -41,7 +43,12 @@ function sizeKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <section class="profile-page" aria-label="设置">
+  <AccountSettingsPage v-if="page === 'account'" />
+  <section
+    v-else
+    class="profile-page"
+    aria-label="设置"
+  >
     <ApplicationHeader
       application-root
       title="设置"
@@ -56,7 +63,7 @@ function sizeKeydown(event: KeyboardEvent) {
       <UserAvatar :src="identity.user?.avatarUrl" :size="64" />
       <span class="settings-identity-copy">
         <strong>{{ identity.user?.nickname }}</strong>
-        <small>微信已登录</small>
+        <small>已登录</small>
         <span>个人信息与账号安全</span>
       </span>
       <AppIcon name="right" :size="18" />
@@ -103,7 +110,11 @@ function sizeKeydown(event: KeyboardEvent) {
       <div class="settings-group">
         <h2>系统集成</h2>
         <div class="profile-menu">
-          <button class="profile-action" @click="openDevicePermissions"><span class="profile-action-icon"><AppIcon name="settings" :size="20" /></span><span>设备权限<small>管理各应用的本机能力授权</small></span><AppIcon name="right" :size="17" /></button>
+          <button
+            v-if="appInfo.hasDevicePermissions"
+            class="profile-action"
+            @click="openDevicePermissions"
+          ><span class="profile-action-icon"><AppIcon name="settings" :size="20" /></span><span>设备权限<small>管理各应用的本机能力授权</small></span><AppIcon name="right" :size="17" /></button>
           <button class="profile-action" @click="openShortcuts"><span class="profile-action-icon"><AppIcon name="apps" :size="20" /></span><span>快捷指令<small>配置系统快捷动作</small></span><AppIcon name="right" :size="17" /></button>
         </div>
       </div>
@@ -157,8 +168,12 @@ function sizeKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-@media (min-width: 800px) {
+.profile-page {
+  container-type: inline-size;
+}
+@container (min-width: 680px) {
   .settings-sections {
+    margin-top: 22px;
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     align-items: start;

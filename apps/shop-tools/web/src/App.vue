@@ -14,7 +14,6 @@ import type {
   WorkspaceState,
 } from '@t-box/shop-tools-contracts'
 import { inputs, modes, outputs, ShopError } from '@t-box/shop-tools-contracts'
-
 import {
   calculate,
   clone,
@@ -27,8 +26,10 @@ import {
   paste,
   routesFrom,
 } from '@t-box/shop-tools-core'
+
 import { BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
@@ -641,11 +642,7 @@ function refreshAll() {
     >
       {{ error }} <button @click="error = ''">关闭提示</button>
     </p>
-    <p
-      v-if="!ready"
-      class="notice"
-      role="status"
-    >正在读取云端工作区…</p>
+    <ContentSkeleton v-if="!ready && !error" label="正在读取工作区" />
     <CreativeStudio
       v-if="showCreative && ready"
       v-show="section === 'assistant'"

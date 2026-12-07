@@ -303,7 +303,7 @@ export const calculatorManifest = {
   icon: 'calculator',
   iconAsset: applicationIcon,
   color: 'blue',
-  version: '1.2.4',
+  version: '1.2.5',
   skillIds: ['calculation'],
 } as const satisfies ApplicationManifest
 export function getCalculatorDefinition(id: string): CalculatorDefinition {

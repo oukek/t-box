@@ -23,16 +23,17 @@ export const profileModule: ClientApplicationModule = {
   prepare: async () => {
     await ready()
   },
-  parseParams(value) {
+  parseParams(value): Record<string, string> {
     if (
       !value ||
       typeof value !== 'object' ||
       Array.isArray(value) ||
-      Object.keys(value).length
+      Object.keys(value).some((key) => key !== 'page') ||
+      ('page' in value && value.page !== 'account')
     ) {
       throw ErrorCode.INTERNAL_INVALID_SETTINGS_NAVIGATION()
     }
-    return {}
+    return 'page' in value ? { page: 'account' } : {}
   },
-  props: () => ({}),
+  props: (params) => ({ page: params.page }),
 }

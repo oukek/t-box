@@ -71,7 +71,7 @@ export interface ShellState {
   navigation: { backTo: string }
   preferences: { iconSize: DesktopIconSize }
   desktopAppearance: DesktopAppearanceState
-  appInfo: { name: string, englishName: string, version: string, description: string }
+  appInfo: { hasDevicePermissions?: boolean, name: string, englishName: string, version: string, description: string }
   appCatalog: {
     marketHidden?: boolean
     entries: MarketEntry[]

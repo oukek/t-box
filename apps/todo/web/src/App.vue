@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
 import type { Item, Kind, Step } from '@t-box/todo-contracts'
-
 import {
 
   localDay,
@@ -13,7 +12,9 @@ import {
   stepAt,
   stepOccurs,
 } from '@t-box/todo-contracts'
+
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
+import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -610,7 +611,8 @@ onBeforeUnmount(() => {
     >
       <button @click="showLine(r)">到时提醒 · {{ r.title }}</button><button @click="dismissed.push(r.key)">收起</button>
     </div>
-    <p v-if="!ready">{{ busy ? "正在读取待办…" : "请连接方舟后读取待办" }}</p>
+    <ContentSkeleton v-if="!ready && busy" label="正在读取待办" />
+    <p v-else-if="!ready">请连接方舟后读取待办</p>
     <template v-else>
       <template v-if="!selected">
         <div class="heading">

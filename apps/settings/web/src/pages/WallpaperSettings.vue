@@ -357,9 +357,9 @@ onBeforeUnmount(releaseWallpaperPreviews)
   margin-top: 14px;
 }
 .wallpaper-follow[aria-pressed='true'] {
-  background: #edf6f2;
-  border-color: #6da698;
-  color: #327b6d;
+  background: #f4f6f9;
+  border-color: #cad2da;
+  color: #42576c;
 }
 .wallpaper-follow > svg:last-child:not(:first-child) {
   margin-left: auto;
@@ -392,7 +392,7 @@ onBeforeUnmount(releaseWallpaperPreviews)
   border-radius: 11px;
   margin-bottom: 8px;
   background: #173448;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
 }
 .wallpaper-choice img {
   display: block;
@@ -401,10 +401,10 @@ onBeforeUnmount(releaseWallpaperPreviews)
   object-fit: cover;
 }
 .wallpaper-choice[aria-pressed='true'] .wallpaper-choice-image {
-  border-color: #398a78;
+  border-color: #52677a;
 }
 .wallpaper-choice[aria-pressed='true'] {
-  color: #327b6d;
+  color: #42576c;
 }
 .wallpaper-check {
   position: absolute;
@@ -415,7 +415,7 @@ onBeforeUnmount(releaseWallpaperPreviews)
   width: 21px;
   height: 21px;
   border-radius: 50%;
-  background: #398a78;
+  background: #52677a;
   color: #fff;
 }
 .wallpaper-upload {
@@ -441,7 +441,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible {
-  outline: 2px solid #398a78;
+  outline: 2px solid #52677a;
   outline-offset: 3px;
 }
 @media (prefers-reduced-motion: reduce) {
