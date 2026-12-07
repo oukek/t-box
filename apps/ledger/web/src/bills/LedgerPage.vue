@@ -10,6 +10,7 @@ import { featureApi, useFeatureAction } from '../features/api'
 import AttachmentPicker from '../features/AttachmentPicker.vue'
 import BillDetailSheet from '../features/BillDetailSheet.vue'
 import LedgerFormSheet from '../features/LedgerFormSheet.vue'
+import { completeSharedAttachments, sharedAttachments } from '../incomingShare'
 import { identity } from '../runtime'
 import CategoryPicker from './CategoryPicker.vue'
 import { useLedger } from './useLedger'
@@ -72,9 +73,45 @@ const {
   formatDate,
   formatMoney,
 } = useLedger(props)
+const uploadingAttachments = ref(false)
+const incomingId = ref('')
+const importedFiles = ref<File[]>([])
+const pendingFiles = computed(() => incomingId.value === sharedAttachments.value?.id
+  ? sharedAttachments.value.files.filter((file) => !importedFiles.value.includes(file))
+  : [])
+async function openSharedBill() {
+  incomingId.value = sharedAttachments.value?.id || ''
+  importedFiles.value = []
+  await openEditor()
+  draft.note = sharedAttachments.value?.text.slice(0, 200) || ''
+}
+async function saveWithShare() {
+  if (uploadingAttachments.value) {
+    return
+  }
+  if (pendingFiles.value.length) {
+    formError.value = '请先导入分享附件，再保存账单'
+    return
+  }
+  const id = incomingId.value
+  await saveBill()
+  if (!editorOpen.value && id) {
+    try {
+      await completeSharedAttachments(id)
+    } catch {
+      toast.value = '账单已保存，分享接收回执暂未确认'
+    }
+  }
+}
+
+watch(editorOpen, (open) => {
+  if (!open) {
+    incomingId.value = ''
+    importedFiles.value = []
+  }
+}, { flush: 'sync' })
 const api = featureApi(props.ledgerId)
 const featureAction = useFeatureAction()
-const uploadingAttachments = ref(false)
 const detailId = ref<string | null>(null)
 const accounts = ref<LedgerAccount[]>([])
 const members = ref<LedgerMember[]>([])
@@ -180,6 +217,15 @@ onMounted(async () => {
 </script>
 
 <template>
+  <button
+    v-if="sharedAttachments && canWrite && !editorOpen"
+    type="button"
+    class="button"
+    @click="openSharedBill"
+  >
+    用分享内容新建账单
+  </button>
+
   <section class="ledger-feature">
     <div class="main-content ledger-content">
       <section class="month-overview" aria-labelledby="month-title">
@@ -540,12 +586,12 @@ onMounted(async () => {
     :busy="saving || categorySaving || uploadingAttachments"
     full-height
     compact
-    @close="closeEditor"
+    @close="!uploadingAttachments && closeEditor()"
     @opened="amountInput?.focus()"
   >
     <form
       id="ledger-bill-form"
-      @submit.prevent="!uploadingAttachments && saveBill()"
+      @submit.prevent="saveWithShare()"
     >
       <fieldset
         :disabled="saving || categorySaving || uploadingAttachments"
@@ -636,6 +682,8 @@ onMounted(async () => {
           :model-value="draft.attachmentResourceIds ?? []"
           :ledger-id="ledgerId"
           :disabled="saving"
+          :incoming-files="pendingFiles"
+          @imported="importedFiles.push($event)"
           @update:model-value="draft.attachmentResourceIds = $event"
           @busy="uploadingAttachments = $event"
         />

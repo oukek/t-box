@@ -17,6 +17,7 @@ import {
   resolveFinancialConsent,
 } from './financialConsent'
 import Host from './Host.vue'
+import { clearSharedAttachments, receiveSharedAttachments } from './incomingShare'
 import { configureRuntime, runtime } from './runtime'
 import './base.css'
 
@@ -65,6 +66,7 @@ connectAppClient({
     configureRuntime(connection.client, connection.context)
     connection.client.runtime.onInteractionCancel(cancel)
     connection.client.runtime.onClose(cancel)
+    connection.client.auth.onChange(clearSharedAttachments)
     const root = document.getElementById('app')!
     root.textContent = ''
     createApp({
@@ -75,6 +77,14 @@ connectAppClient({
         ]),
     }).mount(root)
     connection.ready()
+    if (connection.context.params.incomingShare) {
+      void receiveSharedAttachments()
+    }
+    connection.client.runtime.onNavigate((params) => {
+      if (params.incomingShare) {
+        void receiveSharedAttachments()
+      }
+    })
     window.addEventListener(
       'pagehide',
       () => {

@@ -49,5 +49,18 @@ share="${app[0]}/PlugIns/ArkShare.appex"
 codesign --verify --strict "$share"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$share/Info.plist")" = cn.tboxos.ark.share
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$share/Info.plist")" = "$APP_BUILD_NUMBER"
+python3 - "${app[0]}" <<'PYTHON'
+import plistlib
+import sys
+from pathlib import Path
+
+app = Path(sys.argv[1])
+for bundle in [app, *app.glob('PlugIns/*.appex')]:
+    with (bundle / 'Info.plist').open('rb') as file:
+        info = plistlib.load(file)
+    name = info.get('CFBundleName')
+    if not isinstance(name, str) or not name.strip() or '$(' in name:
+        sys.exit(f'{bundle.name} 缺少有效的 CFBundleName，请检查目标 Info.plist')
+PYTHON
 test -s "${app[0]}/public/index.html"
 mv "${ipa[0]}" output/ios/Tbox.ipa

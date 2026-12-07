@@ -11,7 +11,7 @@ export const ledgerRelease: AppRelease = {
   platforms: ['web', 'android', 'ios'],
   runtime: { type: 'web', entryUrl: 'http://localhost:5177/', integrity: 'sha256-' + '0'.repeat(64) },
   backend: { type: 'none', binding: '' },
-  permissions: ['api.request', 'storage', 'events.books', 'resources.bindings'],
+  permissions: ['api.request', 'storage', 'events.books', 'resources.bindings', 'shares.receive.images', 'shares.receive.files', 'shares.receive.text'],
   clientTools: ['application_authorize', 'finance_confirm'],
   defaultInstalled: true,
 }

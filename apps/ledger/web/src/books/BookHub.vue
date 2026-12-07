@@ -6,6 +6,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { requestApplicationAuthorization } from '../applicationAuthorization'
 import LedgerPage from '../bills/LedgerPage.vue'
 import LedgerTools from '../features/LedgerTools.vue'
+import { sharedAttachmentError, sharedAttachments } from '../incomingShare'
 import {
   backFromApplication,
   navigation,
@@ -223,6 +224,16 @@ watch(
 
 <template>
   <section class="book-hub">
+    <p
+      v-if="sharedAttachments"
+      class="feature-hint"
+      role="status"
+    >已收到分享。请选择可记账的账本，在收支页面导入附件并填写账单。</p>
+    <p
+      v-if="sharedAttachmentError"
+      class="form-error"
+      role="alert"
+    >{{ sharedAttachmentError }}</p>
     <ApplicationHeader
       :application-root="!bookId"
       :title="bookId ? book?.name || '账本不可用' : '账本'"

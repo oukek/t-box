@@ -48,6 +48,6 @@ export const ledgerManifest = {
   icon: 'ledger',
   iconAsset: applicationIcon,
   color: 'teal',
-  version: '1.3.0',
+  version: '1.4.0',
   skillIds: ['bookkeeping'],
 } as const satisfies ApplicationManifest

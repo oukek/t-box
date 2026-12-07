@@ -6,7 +6,7 @@ import {
 } from '@t-box/ledger-contracts'
 import { AppIcon } from '@t-box/ui-kit'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { application } from '../runtime'
 import { featureApi } from './api'
 
@@ -14,13 +14,15 @@ const props = defineProps<{
   ledgerId: string
   disabled?: boolean
   limit?: number
+  incomingFiles?: File[]
 }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const emit = defineEmits<{ busy: [value: boolean], imported: [file: File] }>()
 const ids = defineModel<string[]>({ default: () => [] })
 const uploading = ref(false)
 const error = ref('')
 const names = ref<Record<string, string>>({})
 const progress = ref('')
+const uploadKeys = new WeakMap<File, string>()
 watch(
   ids,
   async (value) => {
@@ -66,12 +68,20 @@ async function upload(files: File[]) {
       for (let i = 0; i < bytes.length; i += 8192) {
         raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
       }
+      let key = uploadKeys.get(file)
+      if (!key) {
+        key = crypto.randomUUID()
+        uploadKeys.set(file, key)
+      }
       const resource = await featureApi(props.ledgerId).write<ApplicationFile>(
         '/attachment-resources',
         { name: file.name, base64: btoa(raw) },
+        'POST',
+        key,
       )
       names.value[resource.id] = resource.name
       ids.value = [...ids.value, resource.id]
+      emit('imported', file)
     }
   } catch (e) {
     error.value = `${(e as Error).message}；已上传的附件保留，可继续添加。`
@@ -81,10 +91,24 @@ async function upload(files: File[]) {
     emit('busy', false)
   }
 }
+onMounted(() => {
+  if (props.incomingFiles?.length) {
+    void upload(props.incomingFiles)
+  }
+})
 </script>
 
 <template>
   <section class="record-attachments">
+    <button
+      v-if="incomingFiles?.length"
+      type="button"
+      class="button"
+      :disabled="disabled || uploading"
+      @click="upload(incomingFiles)"
+    >
+      导入分享附件（{{ incomingFiles.length }}）
+    </button>
     <div class="attachment-heading">
       <strong>图片与文件 <small>{{ ids.length }}/{{ limit ?? 20 }}</small></strong><FileTrigger
         :sources="['photos', 'camera', 'files']"
