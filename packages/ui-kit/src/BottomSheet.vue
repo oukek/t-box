@@ -30,11 +30,7 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
       @click.stop="(event) => event.target === dialog && !busy && emit('close')"
     >
       <header class="sheet-heading">
-        <h2
-          autofocus
-          tabindex="-1"
-          data-dialog-initial-focus
-        >{{ title }}</h2>
+        <h2>{{ title }}</h2>
         <button
           class="icon-button"
           type="button"
@@ -56,9 +52,6 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
 </template>
 
 <style scoped>
-[autofocus][tabindex='-1']:focus {
-  outline: none;
-}
 .sheet-dialog {
   position: fixed;
   inset: var(--dialog-top, 0px) 0 var(--dialog-bottom, 0px);
@@ -212,9 +205,6 @@ const { dialog, closed } = useDialog(() => props.open, { opened: () => emit('ope
   .sheet-desktop-modal .sheet-heading {
     padding: 14px 20px;
     border-bottom: 1px solid #edf1f2;
-  }
-  .sheet-desktop-modal .sheet-heading h2:focus {
-    outline: none;
   }
   .sheet-desktop-modal .sheet-body {
     padding: 16px 20px 20px;

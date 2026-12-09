@@ -2,7 +2,7 @@
 import type { DockPosition, Point, WindowRect } from './geometry'
 import { AppIcon, BrandMark } from '@t-box/ui-kit'
 import { lockDocumentScroll } from '@t-box/ui-kit/scroll'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { online } from '../../core/connectivity'
 import { closeAssistant, navigation, openAssistant } from '../../core/navigation'
 import { identity } from '../../core/session'
@@ -36,7 +36,6 @@ const unread = ref(false)
 const activity = new AssistantActivityIndicator()
 let activityAccount = identity.user?.id
 const panel = ref<HTMLElement>()
-const launcher = ref<HTMLButtonElement>()
 const draggedPoint = ref<Point | null>(null)
 const point = computed(() => draggedPoint.value || launcherPoint(dock.value, viewport.value))
 const drag = ref<{ id: number, kind: 'launcher' | 'move' | 'resize', start: Point, point: Point, rect: WindowRect, moved: boolean } | null>(null)
@@ -167,27 +166,14 @@ function resize() {
 watch(fullscreen, (value) => {
   emit('fullscreen', value)
   if (value) {
-    void nextTick(() => {
-      if (!panel.value?.contains(document.activeElement)) {
-        panel.value?.focus({ preventScroll: true })
-      }
-    })
-  }
-  if (value) {
     releaseScroll ??= lockDocumentScroll()
   } else {
     releaseScroll?.()
     releaseScroll = undefined
   }
 }, { immediate: true })
-watch(() => navigation.assistantOpen, async (open, previous) => {
+watch(() => navigation.assistantOpen, () => {
   wake()
-  await nextTick()
-  if (open) {
-    panel.value?.focus({ preventScroll: true })
-  } else if (previous) {
-    launcher.value?.focus({ preventScroll: true })
-  }
 }, { immediate: true })
 watch(() => navigation.revision, () => {
   expanded.value = false
@@ -228,7 +214,6 @@ onBeforeUnmount(() => {
     >
       <button
         v-show="!navigation.assistantOpen"
-        ref="launcher"
         class="assistant-launcher"
         :class="{ 'is-idle': idle, 'is-tucked': tucked, 'is-left': dock.side === 'left', 'is-dragging': drag?.kind === 'launcher' }"
         :style="{ left: `clamp(calc(8px + env(safe-area-inset-left)), ${point.x}px, calc(100% - 64px - env(safe-area-inset-right)))`, top: `${point.y}px` }"

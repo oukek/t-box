@@ -41,6 +41,8 @@ export interface BillSummary {
   income: string
   expense: string
   balance: string
+  /** Cumulative recorded income minus net expense through the selected month. */
+  closingBalance?: string
   count: number
   categories: { category: CategoryId, amount: string }[]
 }

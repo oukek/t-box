@@ -118,6 +118,10 @@ export interface LedgerStatistics {
   income: string
   expense: string
   balance: string
+  /** Ordinary income minus net expense before the selected period. */
+  openingBalance: string
+  /** Ordinary income minus net expense through the selected period's end. */
+  closingBalance: string
   cashIn: string
   cashOut: string
   cashNet: string

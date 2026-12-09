@@ -80,9 +80,17 @@ try {
   }
   assert.equal(
     Number(await scalar(fresh, 'SELECT COUNT(*) FROM ledger_category_presets')),
-    53,
+    58,
   )
-  assert.equal(Number(await scalar(fresh, 'SELECT COUNT(DISTINCT icon) FROM ledger_category_presets')), 53)
+  assert.equal(Number(await scalar(fresh, 'SELECT COUNT(DISTINCT icon) FROM ledger_category_presets')), 54)
+  const addedLabels = ['水果', '充值', '充会员', '房贷', '贷款']
+  assert.deepEqual(
+    (await fresh.query(
+      'SELECT label FROM ledger_category_presets WHERE type=\'expense\' AND sort_order>=53 ORDER BY sort_order',
+    )).map((row: { label: string }) => row.label),
+    addedLabels,
+  )
+  assert.equal(Number(await scalar(fresh, 'SELECT COUNT(*) FROM ledger_category_presets WHERE label=\'医疗\' AND type=\'expense\'')), 1)
   assert.equal(Number(await scalar(fresh, 'SELECT COUNT(*) FROM ai_models')), 0)
   const [{ published }] = await fresh.query(
     'SELECT published FROM calendar_holiday_years WHERE region=\'CN\' AND year=2026',
@@ -101,7 +109,7 @@ try {
   )
   assert.equal(
     Number(await scalar(fresh, 'SELECT COUNT(*) FROM bill_categories')),
-    53,
+    58,
   )
   await fresh.query(
     'UPDATE ledger_category_presets SET label=\'自定义系统分类\' WHERE type=\'expense\' AND label=\'餐饮\'',
@@ -139,20 +147,39 @@ try {
     createLedgerRows(db, userId, { name: '已有账本', template: 'daily' }), 'internal')
   await oldIdentity.register({ username: 'older_book', password: 'test123' }, 'upgrade')
   const customId = randomUUID()
+  const fruitId = randomUUID()
   await upgrade.query(
     `INSERT INTO bill_categories(id,ledger_id,type,label,icon,is_default)
      SELECT ?,id,'expense','买菜','food',0 FROM ledgers`,
     [customId],
   )
+  await upgrade.query(
+    `INSERT INTO bill_categories(id,ledger_id,type,label,icon,is_default,active,pinned,sort_order)
+     SELECT ?,id,'expense','水果','other',0,0,1,77 FROM ledgers`,
+    [fruitId],
+  )
+  const medicalBefore = await upgrade.query('SELECT * FROM bill_categories WHERE label=\'医疗\'')
   await initializeDatabase(upgrade, databaseSchemas)
-  for (const [type, count] of [['income', 23], ['expense', 30]]) {
+  for (const [type, count] of [['income', 23], ['expense', 35]]) {
     const [row] = await upgrade.query('SELECT COUNT(*) AS n FROM bill_categories WHERE type=?', [type])
     assert.equal(Number(row.n), count)
   }
   assert.equal(await scalar(upgrade, 'SELECT id FROM bill_categories WHERE label=\'买菜\''), customId)
   assert.equal(await scalar(upgrade, 'SELECT icon FROM bill_categories WHERE label=\'咖啡茶饮\''), 'coffee')
   assert.equal(await scalar(upgrade, 'SELECT icon FROM bill_categories WHERE label=\'买菜\''), 'food')
+  assert.deepEqual(await upgrade.query('SELECT * FROM bill_categories WHERE label=\'医疗\''), medicalBefore)
+  const [fruit] = await upgrade.query('SELECT id,icon,is_default,active,pinned,sort_order,preset_id FROM bill_categories WHERE label=\'水果\'')
+  assert.deepEqual(fruit, { id: fruitId, icon: 'other', is_default: 0, active: 0, pinned: 1, sort_order: 77, preset_id: null })
+  const addedCategoriesBefore = await upgrade.query(
+    'SELECT id,label,preset_id FROM bill_categories WHERE label IN (\'水果\',\'充值\',\'充会员\',\'房贷\',\'贷款\') ORDER BY label',
+  )
+  assert.equal(addedCategoriesBefore.length, 5)
   assert.equal((await initializeDatabase(upgrade, databaseSchemas)).upgraded, 0)
+  assert.deepEqual(
+    await upgrade.query('SELECT id,label,preset_id FROM bill_categories WHERE label IN (\'水果\',\'充值\',\'充会员\',\'房贷\',\'贷款\') ORDER BY label'),
+    addedCategoriesBefore,
+    'repeated startup must not duplicate or replace categories',
+  )
 
   // An interrupted seed transaction leaves DDL resumable and no partial defaults.
   const interrupted = await freshDatabase()
@@ -191,7 +218,7 @@ try {
     Number(
       await scalar(interrupted, 'SELECT COUNT(*) FROM ledger_category_presets'),
     ),
-    53,
+    58,
   )
 
   // A failed legacy migration must never be mistaken for a new baseline.
@@ -225,7 +252,7 @@ try {
     Number(
       await scalar(concurrent, 'SELECT COUNT(*) FROM ledger_category_presets'),
     ),
-    53,
+    58,
   )
   await concurrent.query(
     'UPDATE schema_initialization SET fingerprint=REPEAT(\'0\',64)',

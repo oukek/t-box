@@ -6,6 +6,7 @@ import { ledgerTools } from '@t-box/ledger-server/ai/tools'
 import { createCategoryRepository } from '@t-box/ledger-server/categories/repository'
 import { nextOccurrence } from '@t-box/ledger-server/features/planning'
 import { LedgerScheduler } from '@t-box/ledger-server/features/worker'
+import { cents } from '@t-box/ledger-server/finance/money'
 import { today } from '@t-box/ledger-server/ledgers/validation'
 import {
   aggregateSummary,
@@ -519,6 +520,17 @@ try {
   )
   assert.equal(feb.expense, '-0.25')
   assert.equal(feb.grossExpense, '0.00')
+  const jan = await call('GET', root + '/statistics?period=month&value=2026-01', token)
+  assert.equal(feb.openingBalance, jan.closingBalance)
+  assert.equal(
+    cents(feb.closingBalance) - cents(feb.openingBalance),
+    25n,
+    'a cross-month refund increases cumulative balance without new income',
+  )
+  assert.equal(
+    (await call('GET', root + '/bills/summary?month=2026-02', token)).closingBalance,
+    feb.closingBalance,
+  )
   assert.equal(
     (await call('GET', root + '/bills/summary?month=2026-02', token)).expense,
     '-0.25',

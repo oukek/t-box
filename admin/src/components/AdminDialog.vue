@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialog, focusFirstDialogTextField, showDialog } from '@t-box/ui-kit/dialogFocus'
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { lockScroll } from '../core/overlay'
 import AdminButton from './AdminButton.vue'
@@ -19,7 +20,6 @@ const dialog = ref<HTMLDialogElement>()
 const titleId = useId()
 const descriptionId = useId()
 let release: (() => void) | undefined
-let opener: HTMLElement | null = null
 function requestClose() {
   if (!props.busy) {
     emit('close')
@@ -43,44 +43,26 @@ watch(
   () => props.open,
   async (open) => {
     if (open) {
-      opener =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null
       await nextTick()
       if (!props.open || !dialog.value) {
         return
       }
       if (!dialog.value.open) {
-        dialog.value.showModal()
+        showDialog(dialog.value)
+        focusFirstDialogTextField(dialog.value)
         release = lockScroll()
-        const initial =
-          dialog.value.querySelector<HTMLElement>(
-            '.dialog-body input:not([aria-hidden]):not(:disabled), .dialog-body textarea:not(:disabled), .dialog-body [role="combobox"]:not(:disabled)',
-          ) || dialog.value.querySelector<HTMLElement>('h2')
-        initial?.focus({ preventScroll: true })
-        if (initial instanceof HTMLTextAreaElement) {
-          initial.setSelectionRange(0, 0)
-          initial.scrollTop = 0
-        }
       }
     } else {
-      dialog.value?.close()
+      closeDialog(dialog.value)
       release?.()
       release = undefined
-      if (opener?.isConnected) {
-        opener.focus()
-      }
     }
   },
   { immediate: true },
 )
 onBeforeUnmount(() => {
-  dialog.value?.close()
+  closeDialog(dialog.value)
   release?.()
-  if (opener?.isConnected) {
-    opener.focus()
-  }
 })
 </script>
 
@@ -96,11 +78,7 @@ onBeforeUnmount(() => {
   >
     <header class="dialog-heading">
       <div>
-        <h2
-          :id="titleId"
-          autofocus
-          tabindex="-1"
-        >
+        <h2 :id="titleId">
           {{ title }}
         </h2>
         <p v-if="description" :id="descriptionId">

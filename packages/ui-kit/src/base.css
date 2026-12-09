@@ -48,6 +48,9 @@ a {
   outline: 2px solid var(--focus-border);
   outline-offset: 2px;
 }
+dialog:focus {
+  outline: none;
+}
 /* Text controls keep their existing border width; keyboard actions retain an outline. */
 :is(input, select, textarea):not([type='checkbox']):not([type='radio']):focus {
   outline: none;

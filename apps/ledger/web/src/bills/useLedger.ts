@@ -1,4 +1,5 @@
 import type { Bill, BillCategory, BillInput, BillSummary, CategoryId } from '@t-box/ledger-contracts'
+import { useDialog } from '@t-box/ui-kit/useDialog'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { bookState } from '../books/bookStore'
 import { featureApi } from '../features/api'
@@ -55,9 +56,9 @@ export function useLedger(props: {
   const error = ref('')
   const toast = ref('')
   const editorOpen = ref(false)
-  const confirmation = ref<HTMLDialogElement>()
+  const confirmationOpen = ref(false)
+  const { dialog: confirmation, closed: confirmationClosed } = useDialog(() => confirmationOpen.value)
   const amountInput = ref<HTMLInputElement>()
-  const createButton = ref<HTMLButtonElement>()
   const editingId = ref<string | null>(null)
   const deletingBill = ref<Bill | null>(null)
   const saving = ref(false)
@@ -74,7 +75,6 @@ export function useLedger(props: {
   let controller: AbortController | undefined
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   let toastTimer: ReturnType<typeof setTimeout> | undefined
-  let returnFocus: HTMLElement | null = null
 
   const monthTitle = computed(() => `${Number(month.value.slice(5))} 月`)
   const yearTitle = computed(() => month.value.slice(0, 4))
@@ -295,23 +295,7 @@ export function useLedger(props: {
     }, 3500)
   }
 
-  function rememberFocus() {
-    returnFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-  }
-
-  function restoreFocus() {
-    if (returnFocus?.isConnected) {
-      returnFocus.focus()
-    } else {
-      createButton.value?.focus()
-    }
-  }
-
   async function openEditor(bill?: Bill) {
-    rememberFocus()
     editingId.value = bill?.id || null
     operationBody = ''
     operationKey = createRequestId()
@@ -403,7 +387,6 @@ export function useLedger(props: {
       page.value = 1
       revision.value++
       saving.value = false
-      returnFocus = createButton.value || null
       editorOpen.value = false
       announce(wasEditing ? '账单已更新' : '已记下一笔账单')
     } catch (cause) {
@@ -415,15 +398,14 @@ export function useLedger(props: {
   }
 
   function openDelete(bill: Bill) {
-    rememberFocus()
     deletingBill.value = bill
     deleteError.value = ''
-    confirmation.value?.showModal()
+    confirmationOpen.value = true
   }
 
   function closeDelete() {
     if (!deleting.value) {
-      confirmation.value?.close()
+      confirmationOpen.value = false
     }
   }
 
@@ -437,8 +419,7 @@ export function useLedger(props: {
       await api.remove(deletingBill.value.id)
       revision.value++
       deleting.value = false
-      returnFocus = createButton.value || null
-      confirmation.value?.close()
+      confirmationOpen.value = false
       announce('账单已删除')
     } catch (cause) {
       deleteError.value =
@@ -471,7 +452,7 @@ export function useLedger(props: {
     editorOpen,
     confirmation,
     amountInput,
-    createButton,
+    confirmationClosed,
     editingId,
     deletingBill,
     saving,
@@ -502,7 +483,6 @@ export function useLedger(props: {
     openDelete,
     closeDelete,
     removeBill,
-    restoreFocus,
     formatDate,
     formatMoney,
   }

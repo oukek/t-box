@@ -56,15 +56,12 @@ function position() {
       : { top: `${r.bottom + 6}px` }),
   }
 }
-function close(focus = false) {
+function close() {
   if (!opened.value) {
     return
   }
   opened.value = false
   popup.value?.hidePopover?.()
-  if (focus) {
-    trigger.value?.focus()
-  }
 }
 async function open(focusOption = false) {
   if (props.disabled || trigger.value?.matches(':disabled')) {
@@ -78,9 +75,9 @@ async function open(focusOption = false) {
   }
   position()
   popup.value?.showPopover?.()
-  if (props.searchable && !focusOption) {
+  if (props.searchable) {
     search.value?.focus()
-  } else {
+  } else if (focusOption) {
     (
       popup.value?.querySelector<HTMLElement>(
         '[aria-selected="true"]:not(:disabled)',
@@ -92,7 +89,7 @@ async function open(focusOption = false) {
 function choose(option: SelectOption) {
   if (!option.disabled) {
     emit('update:modelValue', option.value)
-    close(true)
+    close()
   }
 }
 function keydown(event: KeyboardEvent) {
@@ -107,7 +104,7 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    close(true)
+    close()
     return
   }
   if (event.key === 'Tab') {
@@ -188,7 +185,7 @@ onBeforeUnmount(() => {
       aria-haspopup="listbox"
       :aria-controls="listId"
       :disabled="disabled"
-      @click="opened ? close(true) : open()"
+      @click="opened ? close() : open()"
       @keydown.down.prevent="open(true)"
       @keydown.up.prevent="open(true)"
     >

@@ -174,6 +174,8 @@ try {
   ).data
   assert.equal(january.expense, '35.00')
   assert.equal(january.income, '0.00')
+  assert.equal(january.openingBalance, '0.00')
+  assert.equal(january.closingBalance, '-35.00')
   assert.equal(january.cashOut, '1035.00')
   assert.equal(january.closingReceivable, '1000.00')
   assert.equal(january.currentReceivable, '700.00')
@@ -185,6 +187,12 @@ try {
   assert.equal(february.closingReceivable, '700.00')
   assert.equal(february.cashIn, '300.00')
   assert.equal(february.income, '0.00')
+  assert.equal(february.openingBalance, '-35.00')
+  assert.equal(february.closingBalance, '-35.00', 'collecting debt must not count as income')
+  assert.equal(
+    (await call('GET', `${base}/bills/summary?month=2026-02`, a.token)).data.closingBalance,
+    '-35.00',
+  )
   await call('PATCH', `${base}/bills/${bill.id}`, a.token, {
     date: '2026-02-03',
     amount: '40',
@@ -209,6 +217,10 @@ try {
     ).data.expense,
     '40.00',
   )
+  const movedJanuary = (await call('GET', `${base}/bills/summary?month=2026-01`, a.token)).data
+  const movedFebruary = (await call('GET', `${base}/bills/summary?month=2026-02`, a.token)).data
+  assert.equal(movedJanuary.closingBalance, '0.00', 'history must exclude later records after a date correction')
+  assert.equal(movedFebruary.closingBalance, '-40.00')
   assert.equal(
     (await call('GET', `${base}/statistics?period=year&value=2026`, a.token))
       .data.series.length,
@@ -362,6 +374,11 @@ try {
   )
   assert.deepEqual(concurrent.map((r) => r.statusCode).sort(), [201, 409])
   await call('DELETE', `${base}/bills/${bill.id}`, a.token, undefined, 204)
+  assert.equal(
+    (await call('GET', `${base}/bills/summary?month=2026-02`, a.token)).data.closingBalance,
+    '0.00',
+    'deleting a historical bill must update carried balances',
+  )
   assert.equal(
     (await call('GET', `${base}/statistics?period=year&value=2026`, a.token))
       .data.expense,

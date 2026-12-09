@@ -451,6 +451,7 @@ export class FinanceService {
       income: data.income,
       expense: data.expense,
       balance: data.balance,
+      closingBalance: data.closingBalance,
       count: data.count,
       categories: data.categories
         .filter((row) => row.type === 'expense')

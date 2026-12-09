@@ -41,7 +41,7 @@ const {
   editorOpen,
   confirmation,
   amountInput,
-  createButton,
+  confirmationClosed,
   editingId,
   deletingBill,
   saving,
@@ -70,7 +70,6 @@ const {
   openDelete,
   closeDelete,
   removeBill,
-  restoreFocus,
   formatDate,
   formatMoney,
 } = useLedger(props)
@@ -260,11 +259,6 @@ onMounted(async () => {
           </div>
           <button
             v-if="canWrite"
-            :ref="
-              (el) => {
-                createButton = el as HTMLButtonElement | undefined;
-              }
-            "
             class="button button-primary add-button"
             @click="openEditor()"
           >
@@ -289,13 +283,14 @@ onMounted(async () => {
             </p>
           </div>
           <div class="summary-cell balance-summary">
-            <div class="summary-label">本月结余</div>
+            <div class="summary-label">累计结余</div>
             <p class="summary-value">
-              <span class="currency">¥</span>{{ loading || error ? "—" : formatMoney(summary.balance) }}
+              <span class="currency">¥</span>{{ loading || error || summary.closingBalance === undefined ? "—" : formatMoney(summary.closingBalance) }}
             </p>
-            <span class="summary-detail">{{ loading || error ? "—" : summary.count }} 笔记录</span>
+            <span class="summary-detail">本月结余 ¥ {{ loading || error ? "—" : formatMoney(summary.balance) }}</span>
           </div>
         </div>
+        <p class="summary-scope">累计结余截至所选月末，仅按已记收支计算。</p>
       </section>
 
       <div class="ledger-layout">
@@ -606,11 +601,7 @@ onMounted(async () => {
           ><AppIcon name="arrowDown" :size="17" />收入</label>
         </div>
         <label class="amount-field"><span class="field-label">金额 <span class="required-mark">*</span></span><span class="amount-input-wrap"><span>¥</span><input
-          :ref="
-            (el) => {
-              amountInput = el as HTMLInputElement | undefined;
-            }
-          "
+          :ref="(el) => { amountInput = el as HTMLInputElement | undefined; }"
           v-model="draft.amount"
           name="amount"
           type="text"
@@ -759,7 +750,7 @@ onMounted(async () => {
     aria-labelledby="delete-title"
     aria-describedby="delete-description"
     @cancel.prevent="closeDelete"
-    @close="restoreFocus"
+    @close="confirmationClosed"
     @click="
       (event) => {
         if (event.target === confirmation) closeDelete();
@@ -770,8 +761,6 @@ onMounted(async () => {
       <span class="delete-symbol"><AppIcon name="trash" :size="24" /></span>
       <h2
         id="delete-title"
-        autofocus
-        tabindex="-1"
       >删除这笔账单？</h2>
       <p
         v-if="deletingBill"

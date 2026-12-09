@@ -4,10 +4,11 @@ import { additionalCategoryPresets } from './categories/additional-presets.js'
 import { CATEGORY_SEEDS } from './categories/defaults.js'
 
 import { distinctCategoryIcons } from './categories/distinct-icons.js'
+import { everydayCategoryPresets } from './categories/everyday-presets.js'
 
 export const ledgerSchema: DatabaseSchema = {
   id: 'ledger',
-  extensions: [additionalCategoryPresets, distinctCategoryIcons],
+  extensions: [additionalCategoryPresets, distinctCategoryIcons, everydayCategoryPresets],
   async seed(db) {
     await db.query('INSERT INTO ledger_category_catalog(id) VALUES(1)')
     for (const [order, seed] of CATEGORY_SEEDS.entries()) {

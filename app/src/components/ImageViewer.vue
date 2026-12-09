@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Resource } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
+import { closeDialog, showDialog } from '@t-box/ui-kit/dialogFocus'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { downloadResource } from '../features/resources/resourcesApi'
 import ResourceImage from './ResourceImage.vue'
@@ -16,7 +17,6 @@ const downloading = ref(false)
 const error = ref('')
 let observer: ResizeObserver | undefined
 let disposed = false
-let previous: HTMLElement | null = null
 let previousOverflow: string | undefined
 let drag:
   { id: number, x: number, y: number, left: number, top: number } | undefined
@@ -73,10 +73,6 @@ function restore() {
     document.body.style.overflow = previousOverflow
     previousOverflow = undefined
   }
-  if (previous?.isConnected) {
-    previous.focus({ preventScroll: true })
-  }
-  previous = null
 }
 watch(
   () => props.resource?.id,
@@ -89,18 +85,16 @@ watch(
       return
     }
     if (!id) {
-      dialog.value?.close()
+      closeDialog(dialog.value)
       restore()
       return
     }
     if (!dialog.value?.open) {
-      previous =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null
       previousOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
-      dialog.value?.showModal()
+      if (dialog.value) {
+        showDialog(dialog.value)
+      }
     }
     observer?.disconnect()
     observer = new ResizeObserver(() => {
@@ -119,7 +113,7 @@ watch(
 )
 onBeforeUnmount(() => {
   disposed = true
-  dialog.value?.close()
+  closeDialog(dialog.value)
   restore()
 })
 function startDrag(event: PointerEvent) {
@@ -207,8 +201,6 @@ async function download() {
       <header class="viewer-toolbar">
         <span
           class="viewer-name"
-          autofocus
-          tabindex="-1"
           :title="resource.name"
         >{{
           resource.name
@@ -298,9 +290,6 @@ async function download() {
 </template>
 
 <style scoped>
-[autofocus][tabindex='-1']:focus {
-  outline: none;
-}
 .image-viewer {
   position: fixed;
   inset: 0;

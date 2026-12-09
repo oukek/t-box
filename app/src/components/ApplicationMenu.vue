@@ -11,18 +11,14 @@ import { openSystemVersion } from '../core/web-release/systemVersion'
 const props = defineProps<{ appId?: string, brand?: boolean }>()
 const menuId = useId()
 const root = ref<HTMLElement>()
-const trigger = ref<HTMLButtonElement>()
 const action = ref<HTMLButtonElement>()
 const expanded = ref(false)
 const about = ref(false)
 const selected = ref<ApplicationManifest>()
 const selectedVersion = ref('')
 const title = computed(() => props.appId ? getApplication(props.appId)?.name || '应用' : 'T方舟')
-function close(restore = false) {
+function close() {
   expanded.value = false
-  if (restore) {
-    trigger.value?.focus()
-  }
 }
 async function expand() {
   expanded.value = true
@@ -35,7 +31,7 @@ function showAbout() {
   const manifest = props.appId ? runningManifests.get(props.appId) || (module?.installation.kind === 'system' && module.navigation !== 'shell' ? module.manifest : undefined) : undefined
   selected.value = manifest ? presentApplication(manifest) : (props.appId ? getApplication(props.appId) : undefined)
   selectedVersion.value = props.appId ? manifest?.version || '' : __APP_VERSION__
-  close(true)
+  close()
   about.value = true
 }
 function outside(event: PointerEvent) {
@@ -59,10 +55,9 @@ function checkUpdates() {
   <div
     ref="root"
     class="application-menu"
-    @keydown.esc.stop.prevent="close(true)"
+    @keydown.esc.stop.prevent="close()"
   >
     <button
-      ref="trigger"
       class="application-menu-trigger"
       :aria-expanded="expanded"
       :aria-controls="menuId"
@@ -80,7 +75,7 @@ function checkUpdates() {
         ref="action"
         role="menuitem"
         @click="showAbout"
-        @keydown.up.prevent="close(true)"
+        @keydown.up.prevent="close()"
       >关于 {{ title }}</button>
     </div>
   </div>

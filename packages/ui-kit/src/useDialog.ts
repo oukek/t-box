@@ -1,4 +1,5 @@
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
+import { closeDialog, showDialog } from './dialogFocus'
 import { lockDocumentScroll } from './sheetScroll'
 
 /** Synchronize with the mounted element as well as the prop (including async/initially open views). */
@@ -7,7 +8,6 @@ export function useDialog(
   options: { opened?: () => void, closed?: () => void } = {},
 ) {
   const dialog = shallowRef<HTMLDialogElement>()
-  let previous: HTMLElement | null = null
   let release: (() => void) | undefined
   function measureViewport() {
     const viewport = window.visualViewport
@@ -28,11 +28,6 @@ export function useDialog(
     options.closed?.()
     release()
     release = undefined
-    const target = previous
-    previous = null
-    if (target?.isConnected) {
-      target.focus({ preventScroll: true })
-    }
   }
   function closed() {
     // Native close events are queued: an old event must not unlock a reopened dialog.
@@ -49,20 +44,18 @@ export function useDialog(
       if (element.open) {
         return
       }
-      previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
       release ??= lockDocumentScroll()
       measureViewport()
       window.visualViewport?.addEventListener('resize', measureViewport)
       window.visualViewport?.addEventListener('scroll', measureViewport)
-      element.showModal()
-      element.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus({ preventScroll: true })
+      showDialog(element)
       options.opened?.()
     } else if (element.open) {
-      element.close()
+      closeDialog(element)
     }
   }, { flush: 'post' })
   onBeforeUnmount(() => {
-    dialog.value?.close()
+    closeDialog(dialog.value)
     restore()
   })
   return { dialog, closed }

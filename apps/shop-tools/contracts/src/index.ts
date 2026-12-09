@@ -9,7 +9,7 @@ export const manifest = {
   icon: 'apps',
   iconAsset: applicationIcon,
   color: 'orange',
-  version: '1.5.5',
+  version: '1.5.6',
   skillIds: [],
 } as const satisfies ApplicationManifest
 export const currencies = [

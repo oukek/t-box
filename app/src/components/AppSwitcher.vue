@@ -165,12 +165,12 @@ onBeforeUnmount(() => {
     class="switch-panel"
     :class="{ fallback: !nativePopover }"
     :style="panelStyle"
-    @keydown.esc.stop="close(); trigger?.focus()"
+    @keydown.esc.stop="close()"
     @toggle="opened = panel?.matches(':popover-open') ?? false"
     @pointerenter="cancelHide"
     @pointerleave="leave"
   >
-    <header><strong>已打开的应用</strong><button aria-label="收起列表" @click="close(); trigger?.focus()"><AppIcon name="close" :size="16" /></button></header>
+    <header><strong>已打开的应用</strong><button aria-label="收起列表" @click="close()"><AppIcon name="close" :size="16" /></button></header>
     <slot />
   </section>
 </template>

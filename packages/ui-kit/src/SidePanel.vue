@@ -20,11 +20,7 @@ const { dialog: panel, closed } = useDialog(() => props.open)
     @click="(event) => event.target === panel && !busy && emit('close')"
   >
     <header class="side-panel-heading">
-      <h2
-        autofocus
-        tabindex="-1"
-        data-dialog-initial-focus
-      >{{ title }}</h2>
+      <h2>{{ title }}</h2>
       <button
         class="icon-button"
         aria-label="关闭侧栏"
@@ -44,9 +40,6 @@ const { dialog: panel, closed } = useDialog(() => props.open)
 </template>
 
 <style scoped>
-[autofocus][tabindex='-1']:focus {
-  outline: none;
-}
 .side-panel {
   position: fixed;
   inset: 0 auto 0 0;

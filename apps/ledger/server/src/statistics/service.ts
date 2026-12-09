@@ -115,7 +115,7 @@ export class StatisticsService {
       const [balances] = await db
         .createQueryBuilder()
         .select(
-          'SUM(IF(stat_date<:p0,receivable_delta,0)) AS openingReceivable,SUM(IF(stat_date<:p1,payable_delta,0)) AS openingPayable,\n        SUM(IF(stat_date<=:p2,receivable_delta,0)) AS closingReceivable,SUM(IF(stat_date<=:p3,payable_delta,0)) AS closingPayable,\n        SUM(IF(stat_date<=:p4,receivable_delta,0)) AS currentReceivable,SUM(IF(stat_date<=:p5,payable_delta,0)) AS currentPayable',
+          'SUM(IF(stat_date<:p0,income-expense,0)) AS openingBalance,SUM(IF(stat_date<=:p2,income-expense,0)) AS closingBalance,\n        SUM(IF(stat_date<:p0,receivable_delta,0)) AS openingReceivable,SUM(IF(stat_date<:p1,payable_delta,0)) AS openingPayable,\n        SUM(IF(stat_date<=:p2,receivable_delta,0)) AS closingReceivable,SUM(IF(stat_date<=:p3,payable_delta,0)) AS closingPayable,\n        SUM(IF(stat_date<=:p4,receivable_delta,0)) AS currentReceivable,SUM(IF(stat_date<=:p5,payable_delta,0)) AS currentPayable',
         )
         .from('ledger_daily_stats', 'ledger_daily_stats')
         .where('ledger_id=:p6')
@@ -199,6 +199,8 @@ export class StatisticsService {
         income: money(totals.income),
         expense: money(totals.expense),
         balance: money(totals.income - totals.expense),
+        openingBalance: money(numeric(balances.openingBalance)),
+        closingBalance: money(numeric(balances.closingBalance)),
         cashIn: money(totals.cashIn),
         cashOut: money(totals.cashOut),
         cashNet: money(totals.cashIn - totals.cashOut),
