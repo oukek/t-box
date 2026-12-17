@@ -47,7 +47,7 @@ export function useQuotaRefresh(
           value &&
           typeof value === 'object' &&
           'type' in value &&
-          (value.type === 'ready' || value.type === 'quota.changed')
+          (value.type === 'ready' || value.type === 'quota.changed' || value.type === 'quota.blocked')
         ) {
           schedule()
         }

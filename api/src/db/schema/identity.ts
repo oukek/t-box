@@ -1,5 +1,6 @@
 import type { DatabaseSchema } from '@t-box/server-foundation/persistence/schema'
 import { accountExtension } from '../../identity/account-entities.js'
+import { appleAccountsExtension, appleExtension } from '../../identity/apple-schema.js'
 import { deactivationExtension } from '../../identity/deactivation-entities.js'
 import { loginHandoffExtension } from '../../identity/login-handoff.js'
 import { passwordAccountsExtension } from '../../identity/password-accounts.js'
@@ -13,7 +14,7 @@ import { promotionCreativeExtension, promotionExtension } from './promotions.js'
 
 export const identitySchema: DatabaseSchema = {
   id: 'identity',
-  extensions: [loginHandoffExtension, wechatIdentityExtension, userProfileExtension, wechatAuthorizationExtension, promotionExtension, promotionCreativeExtension, passwordAccountsExtension, wechatUnionExtension, phoneIdentityExtension, phoneSettingsExtension, accountExtension, reviewAccountsExtension, deactivationExtension],
+  extensions: [loginHandoffExtension, wechatIdentityExtension, userProfileExtension, wechatAuthorizationExtension, promotionExtension, promotionCreativeExtension, passwordAccountsExtension, wechatUnionExtension, phoneIdentityExtension, phoneSettingsExtension, accountExtension, reviewAccountsExtension, deactivationExtension, appleExtension, appleAccountsExtension],
   tables: [
     `CREATE TABLE admin_sessions (
       token_hash char(64) NOT NULL,

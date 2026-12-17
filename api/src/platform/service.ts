@@ -1,3 +1,4 @@
+import type { LedgerRecognitionPort } from '@t-box/ledger-server'
 import type { DataSource } from 'typeorm'
 import type { ConfigurationService } from '../admin/service.js'
 import type { WechatAccountConfiguration } from '../identity/wechat-configuration.js'
@@ -7,7 +8,7 @@ import type { PaymentGateway } from '../payments/gateway.js'
 import type { WechatAuthorization } from '../payments/wechat-authorization.js'
 import { BabyDiaryService } from '@t-box/baby-diary-server'
 import { calculatorBackend } from '@t-box/calculator-server'
-import { calendarNotifications, CalendarService } from '@t-box/calendar-server'
+import { calendarCreateAction, calendarNotifications, calendarSearchProvider, CalendarService } from '@t-box/calendar-server'
 import { converterBackend } from '@t-box/converter-server'
 import { FinanceService } from '@t-box/ledger-server/finance/service'
 import { LedgerAccess } from '@t-box/ledger-server/ledgers/access'
@@ -18,6 +19,7 @@ import { NotesService } from '@t-box/notes-server'
 import { createCreativeModel, ShopCatalog, ShopToolsService } from '@t-box/shop-tools-server'
 import { timeNotifications, TimeService } from '@t-box/time-server'
 import { TodoService } from '@t-box/todo-server'
+import sharp from 'sharp'
 import { createVault, loadEncryptionKey } from '../admin/crypto.js'
 import { ResourceAccessRegistry } from '../agent/access.js'
 import { ApplicationCatalogMonitor } from '../application-platform/catalog-monitor.js'
@@ -31,6 +33,7 @@ import { ApplicationPlatform } from '../application-platform/service.js'
 import { ApplicationMarketPolicy } from '../application-platform/settings.js'
 import { dispatchAccountLifecycle } from '../applications/account-lifecycle.js'
 import { creativeServices } from '../applications/creative-services.js'
+import { meteredApplicationText } from '../applications/metered-text.js'
 import { createApplicationResourceAdapters } from '../applications/registry.js'
 import { ProviderConcurrency } from '../billing/concurrency.js'
 import { BillingPricingService } from '../billing/pricing.js'
@@ -38,6 +41,7 @@ import { BillingService } from '../billing/service.js'
 import { ConversationArchive } from '../chat/archive.js'
 import { applicationSettings } from '../config.js'
 import { DesktopService } from '../desktop/service.js'
+import { ErrorCode } from '../error-codes.js'
 import { AvatarService } from '../identity/avatars.js'
 import { LoginHandoffService } from '../identity/login-handoff.js'
 import { PhoneConfiguration } from '../identity/phone-configuration.js'
@@ -95,6 +99,7 @@ export class PlatformService {
   readonly access: LedgerAccess
   readonly ledgers: LedgerService
   readonly statistics: StatisticsService
+  readonly recognition: LedgerRecognitionPort
   readonly finance: FinanceService
   readonly resources: ResourceService
   readonly conversations: ConversationArchive
@@ -132,13 +137,17 @@ export class PlatformService {
     this.applications.bind('converter', converterBackend)
     this.moments = new MomentsService(source)
     this.applications.bind('moments', this.moments.backend())
-    this.applications.bind('notes', new NotesService(source).backend())
+    const notes = new NotesService(source)
+    this.applications.bind('notes', notes.backend())
+    this.applications.search.register(notes.searchProvider())
     this.todo = new TodoService(source)
     this.applications.bind('todo', this.todo.backend())
     this.shopCatalog = new ShopCatalog(source)
     this.applications.bind('shop-tools', new ShopToolsService(source, (r) => createCreativeModel(creativeServices(this, configuration, 'shop-tools', r))).backend())
     this.desktop = new DesktopService(source, this.applications)
     this.calendar = new CalendarService(source, configuration?.cache)
+    this.applications.writes.register(calendarCreateAction(this.calendar))
+    this.applications.search.register(calendarSearchProvider(this.calendar))
     this.time = new TimeService(source)
     this.support = new CustomerSupportService(source, configuration?.cache)
     this.billing = new BillingService(
@@ -161,7 +170,7 @@ export class PlatformService {
     this.tasks = new TaskStore(source)
     const notificationSources = [calendarNotifications(this.calendar), timeNotifications(this.time)]
     this.notifications = new NotificationService(source, async (userId, since) =>
-      (await Promise.all(notificationSources.map((provider) => provider.reminders(userId, since)))).flat())
+      (await Promise.all(notificationSources.map((provider) => provider.reminders(userId, since)))).flat(), notificationSources)
     this.operations = new OperationsService(source)
     // Runtime composition always supplies the WeChat account. Internal service
     // fixtures can construct the platform without an external identity provider.
@@ -180,6 +189,29 @@ export class PlatformService {
     this.ledgers = new LedgerService(this.access)
     this.statistics = new StatisticsService(this.access)
     this.finance = new FinanceService(this.access, this.statistics)
+    this.recognition = {
+      check: async (actor) => {
+        const wallet = await this.billing.wallet(actor.user.id)
+        if (wallet.mode === 'charge' && Number(wallet.available) <= 0) {
+          throw ErrorCode.QUOTA_INSUFFICIENT()
+        }
+      },
+      async normalize(bytes) {
+        try {
+          const image = sharp(bytes, { limitInputPixels: 40_000_000, animated: false })
+          const metadata = await image.metadata()
+          if (!['jpeg', 'png', 'webp'].includes(metadata.format || '')) {
+            throw ErrorCode.IMAGE_REQUIRED()
+          }
+          return await image.rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 88 }).toBuffer()
+        } catch {
+          throw ErrorCode.IMAGE_REQUIRED('请提供清晰的 JPEG、PNG 或 WebP 图片')
+        }
+      },
+      upload: async (actor, name, bytes) => this.resources.createPrivateImage(actor, name, await this.recognition.normalize(bytes)),
+      imageUrl: (actor, resourceId) => this.resources.privateImageModelInput(actor, resourceId),
+      text: (actor, input, operationId, signal, outputTokenBudget = 4096) => meteredApplicationText({ configuration, billing: this.billing, concurrency: this.providerConcurrency }, { userId: actor.user.id, appId: 'ledger', operationId }, input, signal, outputTokenBudget),
+    }
     this.avatars = new AvatarService(this.identity, this.resources)
     this.conversations = new ConversationArchive(
       source,

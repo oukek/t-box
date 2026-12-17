@@ -38,7 +38,8 @@ export function refreshLocalApplications() {
       const next: AppRelease[] = []
       for (const release of incoming) {
         const old = previous.find((entry) => entry.appId === release.appId)
-        if (old && old.releaseId !== release.releaseId) {
+        const changedPackage = old?.runtime.type === 'web' && release.runtime.type === 'web' && old.runtime.integrity !== release.runtime.integrity
+        if (old && (old.releaseId !== release.releaseId || changedPackage)) {
           try {
             const { prepareRelease } = await import('./resources')
             if (await prepareRelease(release) !== 'ready') {

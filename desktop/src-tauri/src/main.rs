@@ -1,3 +1,4 @@
+mod file_picker;
 mod login_bridge;
 use login_bridge::{desktop_login_identity, LoginBridge};
 mod packages;
@@ -23,7 +24,7 @@ struct Desktop {
     bundled: PathBuf,
     key: String,
     servers: Mutex<HashMap<PathBuf, PackageServer>>,
-    writes: Mutex<()>,
+    writes: packages::PackageWrites,
 }
 
 fn origin() -> &'static str {
@@ -38,14 +39,10 @@ fn authorize<'a>(desktop: &'a Desktop, key: &str) -> Result<&'a Desktop, String>
     }
 }
 
-fn bundled_package(state: &Desktop, pkg: &Package) -> Option<PathBuf> {
+fn bundled_package(state: &Desktop, pkg: &Package) -> Option<(PathBuf, packages::Files)> {
     let dir = pkg.directory(&state.bundled, origin()).ok()?;
-    (fs::read_to_string(dir.with_extension("complete"))
-        .ok()
-        .as_deref()
-        == Some(&pkg.digest)
-        && dir.join("index.html").is_file())
-    .then_some(dir)
+    let files = packages::verified_files(&dir, &pkg.digest, true)?;
+    Some((dir, files))
 }
 
 #[tauri::command]
@@ -66,11 +63,11 @@ fn desktop_version(
 
 #[cfg(target_os = "macos")]
 mod notification_reply {
-    use std::ffi::c_void;
+    use std::ffi::{c_char, c_void, CStr};
     use tokio::sync::oneshot;
 
-    pub fn channel() -> (*mut c_void, oneshot::Receiver<i32>) {
-        let (sender, receiver) = oneshot::channel::<i32>();
+    pub fn channel<T>() -> (*mut c_void, oneshot::Receiver<T>) {
+        let (sender, receiver) = oneshot::channel::<T>();
         (Box::into_raw(Box::new(sender)).cast(), receiver)
     }
 
@@ -79,6 +76,97 @@ mod notification_reply {
         let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<i32>>()) };
         let _ = sender.send(result);
     }
+
+    pub extern "C" fn finish_ids(context: *mut c_void, json: *const c_char) {
+        let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<Option<Vec<u32>>>>()) };
+        let ids = if json.is_null() {
+            None
+        } else {
+            serde_json::from_slice(unsafe { CStr::from_ptr(json) }.to_bytes()).ok()
+        };
+        let _ = sender.send(ids);
+    }
+}
+
+#[tauri::command]
+async fn pending_reminder_ids(
+    key: String,
+    state: State<'_, Arc<Desktop>>,
+) -> Result<Vec<u32>, String> {
+    authorize(&state, &key)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void};
+        extern "C" {
+            fn ark_pending_reminder_ids(
+                context: *mut c_void,
+                finish: extern "C" fn(*mut c_void, *const c_char),
+            );
+        }
+        let (context, reply) = notification_reply::channel();
+        unsafe { ark_pending_reminder_ids(context, notification_reply::finish_ids) };
+        return reply
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| "读取待发提醒失败".into());
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err("当前设备不支持系统通知".into())
+}
+
+#[tauri::command]
+async fn apple_login(
+    key: String,
+    url: String,
+    state: State<'_, Arc<Desktop>>,
+) -> Result<String, String> {
+    authorize(&state, &key)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void, CStr, CString};
+        extern "C" {
+            fn ark_apple_login(
+                url: *const c_char,
+                context: *mut c_void,
+                finish: extern "C" fn(*mut c_void, *const c_char),
+            );
+        }
+        extern "C" fn finish(context: *mut c_void, value: *const c_char) {
+            let sender =
+                unsafe { Box::from_raw(context.cast::<tokio::sync::oneshot::Sender<String>>()) };
+            let _ = sender.send(
+                unsafe { CStr::from_ptr(value) }
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+        let url = CString::new(url).map_err(|_| "无效的授权地址")?;
+        let reply = {
+            let (context, reply) = notification_reply::channel::<String>();
+            unsafe { ark_apple_login(url.as_ptr(), context, finish) };
+            reply
+        };
+        return reply.await.map_err(|_| "Apple 授权中断".into());
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err("当前设备不支持 Apple 登录".into())
+}
+
+#[tauri::command]
+fn open_notification_settings(key: String, state: State<'_, Arc<Desktop>>) -> Result<(), String> {
+    authorize(&state, &key)?;
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            return Ok(());
+        }
+    }
+    Err("请在系统设置中打开通知".into())
 }
 
 #[tauri::command]
@@ -174,10 +262,12 @@ async fn post_notification(
 
 #[tauri::command]
 async fn export_file(
+    window: tauri::WebviewWindow,
     key: String,
     name: String,
     base64: String,
     action: String,
+    session: Option<Uuid>,
     state: State<'_, Arc<Desktop>>,
 ) -> Result<bool, String> {
     authorize(&state, &key)?;
@@ -196,6 +286,8 @@ async fn export_file(
         use std::ffi::{c_char, c_void, CString};
         extern "C" {
             fn ark_export_file(
+                window: *mut c_void,
+                session: *const c_char,
                 name: *const c_char,
                 bytes: *const u8,
                 length: usize,
@@ -207,20 +299,30 @@ async fn export_file(
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(base64)
             .map_err(|_| "文件编码无效")?;
-        let reply = {
-            let (ctx, reply) = notification_reply::channel();
-            unsafe {
-                ark_export_file(
-                    CString::new(name).unwrap().as_ptr(),
-                    bytes.as_ptr(),
-                    bytes.len(),
-                    action == "share",
-                    ctx,
-                    notification_reply::finish,
-                )
-            };
-            reply
-        };
+        let (send, reply) = tokio::sync::oneshot::channel();
+        let session = CString::new(session.unwrap_or_else(Uuid::new_v4).to_string()).unwrap();
+        let name = CString::new(name).unwrap();
+        window
+            .clone()
+            .run_on_main_thread(move || {
+                let Ok(native) = window.ns_window() else {
+                    let _ = send.send(-1);
+                    return;
+                };
+                unsafe {
+                    ark_export_file(
+                        native,
+                        session.as_ptr(),
+                        name.as_ptr(),
+                        bytes.as_ptr(),
+                        bytes.len(),
+                        action == "share",
+                        Box::into_raw(Box::new(send)).cast(),
+                        notification_reply::finish,
+                    );
+                }
+            })
+            .map_err(|_| "无法打开系统文件面板")?;
         return match reply.await {
             Ok(0) => Ok(false),
             Ok(1) => Ok(true),
@@ -229,6 +331,27 @@ async fn export_file(
     }
     #[cfg(not(target_os = "macos"))]
     Err("系统不支持".into())
+}
+
+#[tauri::command]
+fn cancel_file_export(
+    key: String,
+    session: Uuid,
+    state: State<'_, Arc<Desktop>>,
+) -> Result<(), String> {
+    authorize(&state, &key)?;
+    #[cfg(target_os = "macos")]
+    unsafe {
+        extern "C" {
+            fn ark_cancel_file_export(session: *const std::ffi::c_char);
+        }
+        ark_cancel_file_export(
+            std::ffi::CString::new(session.to_string())
+                .unwrap()
+                .as_ptr(),
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -278,41 +401,56 @@ fn take_workspace_event(
         if let Ok(entries) = fs::read_dir(dir) {
             for e in entries.flatten() {
                 let path = e.path();
-                if let Ok(meta) = e.metadata() {
-                    if meta
-                        .modified()
-                        .ok()
-                        .and_then(|v| v.elapsed().ok())
-                        .is_some_and(|age| age.as_secs() > 600)
-                    {
-                        let _ = fs::remove_file(path);
-                        continue;
-                    }
+                let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if id.len() != 36 || Uuid::parse_str(id).is_err() {
+                    continue;
+                }
+                let Ok(meta) = e.metadata() else { continue };
+                if !meta.is_file() {
+                    continue;
+                }
+                let Ok(modified) = meta.modified() else {
+                    continue;
+                };
+                let Ok(age) = modified.elapsed() else {
+                    continue;
+                };
+                if age.as_secs() >= 600 || meta.len() > 24_000_000 {
+                    let _ = fs::remove_file(path);
+                    continue;
                 }
                 if let Ok(value) = fs::read_to_string(&path) {
-                    let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
-                        continue;
-                    };
-                    if Uuid::parse_str(id).is_err() {
-                        continue;
-                    }
                     let mut packet: serde_json::Value =
                         serde_json::from_str(&value).map_err(|_| "分享内容无效")?;
                     packet["id"] = id.into();
+                    let created = modified
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default();
+                    packet["expiresAt"] = (created.as_millis() as u64 + 600_000).into();
                     return Ok(Some(packet.to_string()));
                 }
             }
         }
-    } else if kind == "notification" {
+    } else if matches!(
+        kind.as_str(),
+        "notification" | "push-register" | "push-token" | "push-click"
+    ) {
         #[cfg(target_os = "macos")]
         {
             use std::ffi::{c_char, CStr};
             extern "C" {
                 fn ark_take_notification() -> *mut c_char;
+                fn ark_push_state(start: bool, take: bool) -> *mut c_char;
                 fn ark_free_string(value: *mut c_char);
             }
             unsafe {
-                let p = ark_take_notification();
+                let p = if kind == "notification" {
+                    ark_take_notification()
+                } else {
+                    ark_push_state(kind == "push-register", kind == "push-click")
+                };
                 if !p.is_null() {
                     let text = CStr::from_ptr(p).to_string_lossy().to_string();
                     ark_free_string(p);
@@ -331,6 +469,50 @@ struct Progress {
     bytes: usize,
 }
 
+#[derive(Serialize)]
+struct PackageInspection {
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes: Option<usize>,
+    bundled: bool,
+}
+
+#[tauri::command]
+async fn inspect_package(
+    key: String,
+    pkg: Package,
+    state: State<'_, Arc<Desktop>>,
+) -> Result<PackageInspection, String> {
+    authorize(&state, &key)?;
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = pkg.directory(&state.root, origin())?;
+        let shipped = pkg.directory(&state.bundled, origin())?;
+        let write = state.writes.for_dir(&dir)?;
+        let _guard = write.lock().map_err(|_| "资源缓存不可用")?;
+        for (path, bundled) in [(&dir, false), (&shipped, true)] {
+            if let Some((_, bytes)) = packages::inspect_files(path, &pkg.digest, bundled) {
+                return Ok(PackageInspection {
+                    state: "ready",
+                    bytes: Some(bytes),
+                    bundled,
+                });
+            }
+        }
+        Ok(PackageInspection {
+            state: if dir.exists() || shipped.exists() {
+                "damaged"
+            } else {
+                "missing"
+            },
+            bytes: None,
+            bundled: false,
+        })
+    })
+    .await
+    .map_err(|_| "应用资源校验中断")?
+}
+
 #[tauri::command]
 async fn prepare_package(
     key: String,
@@ -345,7 +527,8 @@ async fn prepare_package(
         if packages::ready(&dir, &pkg.digest) || bundled_package(&state, &pkg).is_some() {
             return Ok(());
         }
-        let _guard = state.writes.lock().map_err(|_| "资源缓存不可用")?;
+        let write = state.writes.for_dir(&dir)?;
+        let _guard = write.lock().map_err(|_| "资源缓存不可用")?;
         packages::prepare(&state.root, origin(), &pkg, |completed, total, bytes| {
             let _ = progress.send(Progress {
                 completed,
@@ -359,26 +542,31 @@ async fn prepare_package(
 }
 
 #[tauri::command]
-fn open_package(
+async fn open_package(
     key: String,
     pkg: Package,
     state: State<'_, Arc<Desktop>>,
 ) -> Result<String, String> {
     authorize(&state, &key)?;
-    let dir = pkg.directory(&state.root, origin())?;
-    let dir = if packages::ready(&dir, &pkg.digest) {
-        dir
-    } else {
-        bundled_package(&state, &pkg).ok_or("请先在应用市场下载或修复此版本")?
-    };
-    let mut servers = state.servers.lock().map_err(|_| "本地服务不可用")?;
-    if let Some(server) = servers.get(&dir) {
-        return Ok(server.url.clone());
-    }
-    let server = PackageServer::start(dir.clone(), &pkg.digest, &pkg.app_id)?;
-    let url = server.url.clone();
-    servers.insert(dir, server);
-    Ok(url)
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = pkg.directory(&state.root, origin())?;
+        let (dir, files) = if let Some(files) = packages::verified_files(&dir, &pkg.digest, false) {
+            (dir, files)
+        } else {
+            bundled_package(&state, &pkg).ok_or("本地应用资源缺失或已损坏，请重新打开或修复资源")?
+        };
+        let mut servers = state.servers.lock().map_err(|_| "本地服务不可用")?;
+        if let Some(server) = servers.get(&dir) {
+            return Ok(server.url.clone());
+        }
+        let server = PackageServer::start(dir.clone(), &pkg.digest, &pkg.app_id, files)?;
+        let url = server.url.clone();
+        servers.insert(dir, server);
+        Ok(url)
+    })
+    .await
+    .map_err(|_| "应用资源校验中断")?
 }
 
 #[tauri::command]
@@ -391,7 +579,8 @@ async fn remove_package(
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let dir = pkg.directory(&state.root, origin())?;
-        let _guard = state.writes.lock().map_err(|_| "资源缓存不可用")?;
+        let write = state.writes.for_dir(&dir)?;
+        let _guard = write.lock().map_err(|_| "资源缓存不可用")?;
         state
             .servers
             .lock()
@@ -413,7 +602,18 @@ fn main() {
         embedded: context.assets,
         active: active.clone(),
     });
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        if webview.label() == "main" {
+            // The shell process is still alive. Rebuild the shared UI, leaving
+            // the application session journal to validate each saved window.
+            if let Err(error) = webview.reload() {
+                eprintln!("Could not reload the terminated workspace: {error}");
+            }
+        }
+    });
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             #[cfg(target_os = "macos")]
             let _ = app.show();
@@ -426,6 +626,19 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             #[cfg(target_os="macos")] unsafe { extern "C" { fn ark_setup_notification(); fn ark_setup_services(); } ark_setup_notification(); ark_setup_services(); }
+            #[cfg(target_os = "macos")]
+            {
+                static HOST: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+                extern "C" fn pressure() {
+                    if let Some(window) = HOST.get().and_then(|app| app.get_webview_window("main")) {
+                        let _ = window.eval("window.dispatchEvent(new Event('ark-memory-pressure'))");
+                    }
+                }
+                extern "C" { fn ark_watch_memory(notify: extern "C" fn()); }
+                if HOST.set(app.handle().clone()).is_ok() {
+                    unsafe { ark_watch_memory(pressure); }
+                }
+            }
             let menu = tauri::menu::Menu::default(app.handle())?;
             let inspector = tauri::menu::MenuItem::with_id(app, "developer-tools", "开发者工具", true, Some("CmdOrCtrl+Alt+I"))?;
             let developer = tauri::menu::Submenu::with_items(app, "开发", true, &[&inspector])?;
@@ -442,15 +655,20 @@ fn main() {
                 bundled: app.path().resource_dir()?.join("applications"),
                 key: key.clone(),
                 servers: Mutex::default(),
-                writes: Mutex::default(),
+                writes: packages::PackageWrites::default(),
             }));
             let initialization = format!(
-                "if (window === window.top && location.protocol === 'tauri:' && location.hostname === 'localhost') Object.defineProperty(window,'__TBOX_DESKTOP_KEY__',{{value:'{key}'}});"
+                "if (window === window.top && location.protocol === 'tauri:' && location.hostname === 'localhost') Object.defineProperties(window,{{__TBOX_DESKTOP_KEY__:{{value:'{key}'}},__TBOX_DESKTOP_PICKER__:{{value:{}}}}});", cfg!(target_os = "macos")
             );
-            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+            let _shell = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .devtools(true)
                 .initialization_script(initialization)
                 .build()?;
+            #[cfg(target_os = "macos")]
+            _shell.with_webview(|webview| unsafe {
+                extern "C" { fn ark_attach_compositor(view: *mut std::ffi::c_void); }
+                ark_attach_compositor(webview.inner().cast());
+            })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -460,10 +678,15 @@ fn main() {
             system_ready,
             desktop_login_identity,
             desktop_version,
+            open_notification_settings,
+            apple_login,
             notification_permission,
+            pending_reminder_ids,
             post_notification,
-            export_file, cancel_notification, take_workspace_event,
+            file_picker::pick_files, file_picker::cancel_pick,
+            export_file, cancel_file_export, cancel_notification, take_workspace_event,
             bundled_applications,
+            inspect_package,
             prepare_package,
             open_package,
             remove_package,

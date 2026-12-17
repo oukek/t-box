@@ -179,26 +179,28 @@ export class CalendarService {
       'create',
       key,
       input,
-      async (db) => {
-        const repo = db.getRepository(CalendarEventEntity)
-        if ((await repo.countBy({ userId, deleted: false })) >= 1000) {
-          throw ErrorCode.CALENDAR_LIMIT('最多保留 1000 个事件，请先整理旧事件')
-        }
-        const now = new Date()
-        const row = {
-          id: randomUUID(),
-          userId,
-          title: input.title,
-          data: input,
-          revision: 1,
-          deleted: false,
-          createdAt: now,
-          updatedAt: now,
-        }
-        await repo.insert(row)
-        return view(row)
-      },
+      (db) => this.insertEvent(db, userId, input),
     )
+  }
+
+  async insertEvent(db: EntityManager, userId: string, input: ReturnType<typeof parseCalendarEvent>) {
+    const repo = db.getRepository(CalendarEventEntity)
+    if ((await repo.countBy({ userId, deleted: false })) >= 1000) {
+      throw ErrorCode.CALENDAR_LIMIT('最多保留 1000 个事件，请先整理旧事件')
+    }
+    const now = new Date()
+    const row = {
+      id: randomUUID(),
+      userId,
+      title: input.title,
+      data: input,
+      revision: 1,
+      deleted: false,
+      createdAt: now,
+      updatedAt: now,
+    }
+    await repo.insert(row)
+    return view(row)
   }
 
   update(userId: string, id: string, key: unknown, value: unknown) {

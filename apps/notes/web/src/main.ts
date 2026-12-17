@@ -5,8 +5,8 @@ import './style.css'
 
 connectAppClient({})
   .then(({ client, ready, context }) => {
-    createApp(App, { client, subject: context.subject }).mount('#app')
-    ready({ appNavigation: true })
+    createApp(App, { client, subject: context.subject, params: context.params }).mount('#app')
+    ready({ appNavigation: true, persistentNavigation: true })
     window.addEventListener('pagehide', () => client.dispose(), { once: true })
   })
   .catch((e) => {

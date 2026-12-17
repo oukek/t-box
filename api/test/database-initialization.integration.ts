@@ -91,6 +91,8 @@ try {
     addedLabels,
   )
   assert.equal(Number(await scalar(fresh, 'SELECT COUNT(*) FROM ledger_category_presets WHERE label=\'医疗\' AND type=\'expense\'')), 1)
+  assert.equal(Number(await scalar(fresh, 'SELECT COUNT(*) FROM ledger_category_groups')), 13)
+  assert.equal(Number(await scalar(fresh, 'SELECT COUNT(*) FROM ledger_category_group_links WHERE scope=\'preset\'')), 58)
   assert.equal(Number(await scalar(fresh, 'SELECT COUNT(*) FROM ai_models')), 0)
   const [{ published }] = await fresh.query(
     'SELECT published FROM calendar_holiday_years WHERE region=\'CN\' AND year=2026',

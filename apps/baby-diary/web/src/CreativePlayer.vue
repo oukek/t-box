@@ -11,6 +11,7 @@ import {
 } from '@t-box/baby-diary-core'
 import { SheetSelect } from '@t-box/ui-kit'
 import DateField from '@t-box/ui-kit/DateSheetField.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { baby, errorText, imageUrl, onPrivateClear } from './runtime'
 
@@ -212,8 +213,8 @@ onBeforeUnmount(() => {
         }))
       "
     /></label>
-    <details class="date-filters">
-      <summary>选择播放日期范围</summary>
+    <Disclosure class="date-filters">
+      <template #summary>选择播放日期范围</template>
       <div class="two-columns">
         <label>从<DateField
           v-model="from"
@@ -225,12 +226,12 @@ onBeforeUnmount(() => {
           clearable
         /></label>
       </div>
-    </details>
+    </Disclosure>
     <p
       v-if="error"
       class="error"
       role="alert"
     >{{ error }}</p>
-    <p class="subtle">照片在设备上播放，不会发送给 AI 或第三方图片服务。</p>
+    <p class="subtle">照片在设备上播放，不会发送给第三方图片服务。</p>
   </div>
 </template>

@@ -7,7 +7,7 @@ export function parseLedgerParams(value: unknown): Record<string, string> {
   const args = value as Record<string, unknown>
   if (
     Object.keys(args).some(
-      (key) => !['ledgerId', 'month', 'billId', 'inviteToken'].includes(key),
+      (key) => !['ledgerId', 'month', 'billId', 'inviteToken', 'incomingShare'].includes(key),
     )
   ) {
     throw ErrorCode.INTERNAL_UNSUPPORTED_LEDGER_NAVIGATION()
@@ -45,6 +45,12 @@ export function parseLedgerParams(value: unknown): Record<string, string> {
       throw ErrorCode.INTERNAL_INVALID_INVITATION_TOKEN()
     }
     result.inviteToken = args.inviteToken
+  }
+  if (args.incomingShare !== undefined) {
+    if (args.incomingShare !== '1') {
+      throw ErrorCode.INTERNAL_INVALID_LEDGER_NAVIGATION()
+    }
+    result.incomingShare = args.incomingShare
   }
   return result
 }

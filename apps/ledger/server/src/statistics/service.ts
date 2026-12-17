@@ -6,6 +6,7 @@ import type {
 import type { LedgerAccess } from '../ledgers/access.js'
 import type { Principal } from '../ledgers/types.js'
 import { invalid } from '@t-box/server-foundation/errors'
+import { bookCategoryGroups } from '../categories/hierarchy.js'
 import { LedgerEntity } from '../domain-entities.js'
 import { cents, money } from '../finance/money.js'
 import { audit } from '../ledgers/audit.js'
@@ -143,9 +144,25 @@ export class StatisticsService {
         })
         .groupBy('category_id')
         .addGroupBy('type')
-        .having('SUM(amount)<>0')
+        .having('SUM(amount)<>0 OR SUM(ABS(amount))<>0 OR SUM(record_count)<>0')
         .orderBy('SUM(amount)', 'DESC')
         .getRawMany()
+      const categoryMetadata = await bookCategoryGroups(db, ledgerId)
+      const categoryNames: { id: string, label: string }[] = await db.createQueryBuilder().select('id,label').from('bill_categories', 'c').where('ledger_id=:ledgerId', { ledgerId }).getRawMany()
+      const groupsByCategory = new Map(categoryMetadata.map((category) => [category.id, category]))
+      const namesByCategory = new Map(categoryNames.map((category) => [category.id, category.label]))
+      const categorySeries = await db.createQueryBuilder().select('stat_date AS date,category_id AS category,type,amount').from('ledger_daily_categories', 'c').where('ledger_id=:ledgerId AND stat_date BETWEEN :start AND :end', { ledgerId, start: period.start, end: period.end }).orderBy('stat_date').addOrderBy('category_id').getRawMany()
+      const days = Math.round((Date.parse(period.end) - Date.parse(period.start)) / 86400000) + 1
+      const previousEnd = new Date(Date.parse(period.start) - 86400000).toISOString().slice(0, 10)
+      const previousStart = new Date(Date.parse(period.start) - days * 86400000).toISOString().slice(0, 10)
+      const previous = await db.createQueryBuilder().select('COALESCE(SUM(income),0) AS income,COALESCE(SUM(expense),0) AS expense').from('ledger_daily_stats', 's').where('ledger_id=:ledgerId AND stat_date BETWEEN :start AND :end', { ledgerId, start: previousStart, end: previousEnd }).getRawOne()
+      // native-sql: correlated account snapshot avoids multiplying balances across account entries
+      const [accounts] = await db.query(`SELECT COUNT(*) AS count,
+        COALESCE(SUM((SELECT COALESCE(SUM(e.amount),0) FROM ledger_account_entries e WHERE e.ledger_id=a.ledger_id AND e.account_id=a.id AND e.entry_date<=?)),0) AS balance
+        FROM ledger_accounts a WHERE a.ledger_id=?`, [period.end, ledgerId])
+      const budget = period.period === 'month'
+        ? await db.createQueryBuilder().select('amount').from('ledger_budgets', 'b').where('ledger_id=:ledgerId AND budget_month=:month AND category_id=\'\'', { ledgerId, month: period.value }).getRawOne()
+        : undefined
       const byDate = new Map<string, LedgerStatisticPoint>(
         rows.map((row: LedgerStatisticPoint) => [
           row.date,
@@ -187,6 +204,11 @@ export class StatisticsService {
         ],
       )
       return {
+        categorySeries,
+        comparison: { start: previousStart, end: previousEnd, income: money(numeric(previous.income)), expense: money(numeric(previous.expense)), balance: money(numeric(previous.income) - numeric(previous.expense)) },
+        accountBalance: money(numeric(accounts.balance)),
+        accountCount: Number(accounts.count),
+        ...(budget ? { budget: { amount: money(numeric(budget.amount)), spent: money(totals.expense) } } : {}),
         grossExpense: money(
           totals.expense +
           numeric(deductions.refunded) +
@@ -217,7 +239,10 @@ export class StatisticsService {
             type: 'income' | 'expense'
             amount: string
             count: string
-          }) => ({ ...row, count: Number(row.count) }),
+          }) => {
+            const group = groupsByCategory.get(row.category)
+            return { ...row, label: namesByCategory.get(row.category) || '历史分类', groupId: group?.groupId || `${row.type}-other`, groupLabel: group?.groupLabel || '未分组', count: Number(row.count) }
+          },
         ),
         series,
       }

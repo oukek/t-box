@@ -11,6 +11,11 @@ import type {
 import { ErrorCode } from './error-codes.js'
 
 export interface ApplicationBackend {
+  /** Only trusted backends can opt methods into detached execution. */
+  processing?: Readonly<Record<string, {
+    method: string
+    execute(request: BackendInvocation, signal: AbortSignal, report: (progress: number) => Promise<void>): Promise<unknown>
+  }>>
   actions?: readonly ApplicationActionDefinition[]
   lifecycle(request: LifecycleRequest): Promise<LifecycleReceipt>
   operation(request: LifecycleRequest): Promise<LifecycleReceipt | null>

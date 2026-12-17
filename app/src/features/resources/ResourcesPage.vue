@@ -1,115 +1,44 @@
 <script setup lang="ts">
-import type { Resource } from '@t-box/shared'
-import { AppIcon, Modal } from '@t-box/ui-kit'
+import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
-import { onMounted, ref } from 'vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { ref } from 'vue'
 import ImageViewer from '../../components/ImageViewer.vue'
 import ResourceImage from '../../components/ResourceImage.vue'
 import { selectHostFiles } from '../../core/app-runtime/fileSelection'
 import { backFromApplication } from '../../core/navigation'
-import { request } from '../../core/network'
-import { downloadResource, fileSize, uploadResource } from './resourcesApi'
+import { isNativeIos } from '../../core/platform'
+import { fileSize } from './resourcesApi'
+import { titles, useLibrary, views } from './useLibrary'
 
-const filters = [
-  { id: '', label: '全部' },
-  { id: 'uploaded', label: '我上传的' },
-  { id: 'generated', label: 'AI 生成' },
-] as const
-const items = ref<Resource[]>([])
-const total = ref(0)
-const quota = ref<{ bytes: number, maxBytes: number, files: number, maxFiles: number } | null>(null)
-const page = ref(1)
-const filter = ref('')
-const loading = ref(false)
-const error = ref('')
-const uploading = ref(false)
 const fileInput = ref<InstanceType<typeof FileTrigger>>()
-const preview = ref<Resource | null>(null)
-const previewImage = ref<Resource | null>(null)
-let revision = 0
-async function load(more = false) {
-  const current = ++revision
-  loading.value = true
-  error.value = ''
-  const next = more ? page.value + 1 : 1
-  try {
-    const [result, capacity] = await Promise.all([
-      request<{ data: Resource[], meta: { total: number } }>(`/resources?page=${next}&source=${filter.value}`),
-      request<{ data: NonNullable<typeof quota.value> }>('/resources/quota'),
-    ])
-    if (current !== revision) {
-      return
-    }
-    items.value = more ? [...items.value, ...result.data] : result.data
-    total.value = result.meta.total
-    quota.value = capacity.data
-    page.value = next
-  } catch (cause) {
-    if (current === revision) {
-      error.value = cause instanceof Error ? cause.message : '读取资源失败'
-    }
-  } finally {
-    if (current === revision) {
-      loading.value = false
-    }
-  }
-}
-function choose(value: string) {
-  filter.value = value
-  void load()
-}
-async function upload(files: File[]) {
-  uploading.value = true
-  error.value = ''
-  try {
-    for (const file of files) {
-      await uploadResource(file)
-    }
-    await load()
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '上传失败'
-  } finally {
-    uploading.value = false
-  }
-}
-async function download(resource: Resource) {
-  try {
-    await downloadResource(resource)
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '下载失败'
-  }
-}
-async function remove(resource: Resource) {
-  // eslint-disable-next-line no-alert -- Preserve the existing confirmation before deleting a resource.
-  if (!confirm(`删除「${resource.name}」？会话中的此附件也将无法访问。`)) {
-    return
-  }
-  try {
-    await request(`/resources/${resource.id}`, { method: 'DELETE' })
-    preview.value = null
-    await load()
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '删除失败'
-  }
-}
-onMounted(() => load())
+const { view, parent, crumbs, source, panel, selected, rows, folders, image, quota, name, target, busy, error, close, show, navigate, refresh, open, deliver, update, upload } = useLibrary()
+const generatedLabel = isNativeIos() ? '生成的文件' : 'AI 生成'
+const filters = [{ value: '', label: '全部来源' }, { value: 'uploaded', label: '我上传的' }, { value: 'generated', label: generatedLabel }]
 </script>
 
 <template>
   <section class="resources-page">
     <ApplicationHeader
-      title="我的资源"
-      back-label="AI"
+      title="我的文件"
+      back-label=""
       @back="backFromApplication"
     >
       <template #actions>
         <button
+          v-if="view === 'files'"
+          class="button button-secondary resource-upload"
+          :disabled="busy"
+          @click="show('mkdir')"
+        >新建目录</button>
+        <button
+          v-if="view === 'files'"
           class="button button-primary resource-upload"
-          :disabled="uploading"
+          :disabled="busy"
           @click="fileInput?.click()"
         >
-          <AppIcon name="plus" :size="16" />{{ uploading ? "上传中…" : "上传" }}
+          <AppIcon name="arrowUp" :size="16" />上传
         </button>
       </template>
     </ApplicationHeader>
@@ -119,131 +48,263 @@ onMounted(() => load())
       :select="selectHostFiles"
       accept="image/png,image/jpeg,image/webp,.pdf,.txt,.md"
       multiple
-      aria-label="上传资源文件"
+      aria-label="上传文件"
       @error="error = $event"
       @files="upload"
     />
-    <div class="resources-filter" aria-label="资源来源">
+    <nav class="resources-filter" aria-label="文件视图">
       <button
-        v-for="item in filters"
-        :key="item.id"
-        :class="{ active: filter === item.id }"
-        :aria-pressed="filter === item.id"
-        @click="choose(item.id)"
-      >
-        {{ item.label }}
-      </button><span>{{ total }} 个资源</span>
+        v-for="(label, id) in views"
+        :key="id"
+        :class="{ active: view === id }"
+        :aria-pressed="view === id"
+        :disabled="busy"
+        @click="navigate(id)"
+      >{{ label }}</button>
+    </nav>
+    <div class="drive-tools">
+      <div v-if="view === 'files'" class="drive-path">
+        <button :disabled="busy" @click="navigate('files')">根目录</button>
+        <template v-for="item in crumbs" :key="item.id">
+          <span>/</span><button :disabled="busy" @click="navigate('files', item.id)">{{ item.name }}</button>
+        </template>
+      </div>
+      <span v-else-if="view === 'trash'">仍占用空间，原附件引用继续有效。</span>
+      <span v-else>{{ rows.length }} 项</span>
+      <SheetSelect
+        v-if="view === 'files' && !parent"
+        v-model="source"
+        :options="filters"
+        label="文件来源"
+      />
+      <button
+        class="button button-secondary resource-upload"
+        :disabled="busy"
+        @click="refresh"
+      >刷新</button>
     </div>
-    <p v-if="quota" class="resource-capacity">已用 {{ fileSize(quota.bytes) }} / {{ fileSize(quota.maxBytes) }} · {{ quota.files }} / {{ quota.maxFiles }} 个文件</p>
+    <p v-if="quota" class="muted">{{ fileSize(quota.bytes) }} / {{ fileSize(quota.maxBytes) }} · {{ quota.files }} / {{ quota.maxFiles }} 个文件</p>
     <p
-      v-if="error"
+      v-if="error && !panel"
       class="form-error"
       role="alert"
-    >
-      {{ error }}
-    </p>
-    <div v-if="!items.length" class="resource-empty">
-      <AppIcon name="image" :size="38" />
-      <h2>{{ loading ? "正在读取资源…" : "暂无资源" }}</h2>
-      <p v-if="!loading">
-        在会话中添加附件，或点击上传。<br>支持 PNG、JPEG、WebP、PDF
-        和文本，每个文件最多 10 MB。
-      </p>
+    >{{ error }}</p>
+    <div v-if="!rows.length" class="resource-empty">
+      <AppIcon :name="view === 'trash' ? 'trash' : 'folder'" :size="38" />
+      <h2>{{ busy ? '正在读取…' : error ? '请刷新重试' : '这里还没有内容' }}</h2>
+      <p v-if="view === 'files' && !busy">支持 PNG、JPEG、WebP、PDF（不超过 10 MB）和文本（不超过 2 MB）。</p>
     </div>
-    <div v-else class="resource-grid">
-      <article
-        v-for="item in items"
-        :key="item.id"
-        class="resource-card"
+    <article
+      v-for="item in rows"
+      :key="item.id"
+      class="drive-row"
+    >
+      <button
+        class="drive-entry"
+        :disabled="busy || item.trashed"
+        @click="open(item)"
       >
+        <ResourceImage v-if="item.file?.mimeType.startsWith('image/') && !item.trashed" :resource="item.file" />
+        <AppIcon
+          v-else
+          :name="item.file ? 'file' : 'folder'"
+          :size="25"
+        />
+        <span>{{ item.name }}<small>{{ item.file ? fileSize(item.file.size) + ' · ' + (item.file.source === 'generated' ? generatedLabel : '我上传的') : '目录' }}</small></span>
+      </button>
+      <template v-if="item.trashed">
         <button
-          class="resource-cover"
-          :aria-label="`查看 ${item.name}`"
-          @click="preview = item"
+          class="drive-action"
+          :disabled="busy"
+          @click="update('restore', item)"
+        >恢复</button>
+        <button
+          class="drive-action danger"
+          :disabled="busy"
+          @click="show('delete', item)"
+        >永久删除</button>
+      </template>
+      <template v-else>
+        <button
+          class="drive-action"
+          :disabled="busy"
+          :aria-pressed="item.favorite"
+          @click="update('favorite', item)"
+        >{{ item.favorite ? '已收藏' : '收藏' }}</button>
+        <button
+          class="drive-action"
+          :disabled="busy"
+          :aria-label="'管理 ' + item.name"
+          @click="show('detail', item)"
+        >更多</button>
+      </template>
+    </article>
+    <Modal
+      :open="!!panel"
+      :title="(panel === 'detail' ? selected?.name : panel && titles[panel]) || '我的文件'"
+      @close="!busy && close()"
+    >
+      <template v-if="panel === 'detail' && selected">
+        <button
+          v-if="selected.file?.mimeType.startsWith('image/')"
+          class="resource-detail-image"
+          aria-label="查看大图"
+          @click="image = selected.file"
         >
-          <ResourceImage
-            v-if="item.mimeType.startsWith('image/')"
-            :resource="item"
-          /><span
-            v-else
-            class="resource-file-cover"
-          ><AppIcon name="file" :size="32" /><small>{{
-            item.mimeType === "application/pdf"
-              ? "PDF"
-              : item.mimeType === "text/plain"
-                ? "文本文件"
-                : "文件"
-          }}</small></span><span v-if="item.source === 'generated'" class="resource-source">{{
-            item.source === "generated" ? "AI 生成" : "已上传"
-          }}</span>
+          <ResourceImage :resource="selected.file" />
         </button>
-        <div class="resource-card-info">
-          <h2 :title="item.name">
-            {{ item.name }}
-          </h2>
-          <p>
-            {{ fileSize(item.size) }} ·
-            {{ new Date(item.createdAt).toLocaleDateString("zh-CN") }}
-          </p>
+        <div class="drive-options">
+          <template v-if="selected.file">
+            <button
+              class="button button-primary"
+              :disabled="busy"
+              @click="deliver(selected.file, 'open')"
+            >打开方式</button>
+            <button
+              class="button button-secondary"
+              :disabled="busy"
+              @click="deliver(selected.file, 'save')"
+            >下载文件</button>
+          </template>
           <button
-            class="icon-button"
-            :aria-label="`下载 ${item.name}`"
-            @click="download(item)"
-          >
-            <AppIcon name="arrowDown" :size="18" />
-          </button>
-        </div>
-      </article>
-    </div>
-    <button
-      v-if="items.length < total"
-      class="button button-secondary resource-load-more"
-      :disabled="loading"
-      @click="load(true)"
-    >
-      {{ loading ? "正在加载…" : "加载更多" }}
-    </button><Modal
-      :open="!!preview"
-      :title="preview?.name || '资源详情'"
-      @close="preview = null"
-    >
-      <template v-if="preview">
-        <div class="resource-preview">
+            class="button button-secondary"
+            :disabled="busy"
+            @click="show('move', selected)"
+          >移动到</button>
           <button
-            v-if="preview.mimeType.startsWith('image/')"
-            type="button"
-            class="resource-detail-image"
-            aria-label="查看图片大图"
-            @click="previewImage = preview"
-          >
-            <ResourceImage :resource="preview" />
-          </button>
-          <AppIcon
-            v-else
-            name="file"
-            :size="48"
-          />
+            class="button button-secondary"
+            :disabled="busy"
+            @click="show('copy', selected)"
+          >复制到</button>
+          <button
+            class="button button-secondary"
+            :disabled="busy"
+            @click="update('trash')"
+          >移入回收站</button>
         </div>
-        <p class="muted">
-          {{ fileSize(preview.size) }} ·
-          {{ preview.source === "generated" ? "AI 生成" : "我上传的" }}
-        </p>
+      </template>
+      <template v-else-if="panel && panel !== 'detail'">
+        <FormControl
+          v-if="panel === 'mkdir'"
+          v-model="name"
+          aria-label="目录名称"
+          placeholder="目录名称"
+          maxlength="100"
+          @keydown.enter="!$event.isComposing && name.trim() && update('mkdir')"
+        />
+        <p v-else-if="panel === 'delete'">永久删除「{{ selected?.name }}」{{ selected?.file ? '' : '及目录下的所有内容' }}？此操作无法撤销，关联附件将无法访问。</p>
+        <SheetSelect
+          v-else
+          v-model="target"
+          :options="folders"
+          label="目标目录"
+        />
         <footer class="dialog-footer">
-          <button class="button button-secondary" @click="remove(preview)"> 删除资源</button><button class="button button-primary" @click="download(preview)">
-            下载文件
-          </button>
+          <button
+            class="button button-secondary"
+            :disabled="busy"
+            @click="close"
+          >取消</button>
+          <button
+            class="button button-primary"
+            :disabled="busy || (panel === 'mkdir' && !name.trim())"
+            @click="update(panel)"
+          >{{ panel === 'delete' ? '永久删除' : '确定' }}</button>
         </footer>
       </template>
+      <p
+        v-if="error"
+        role="alert"
+        class="form-error"
+      >{{ error }}</p>
     </Modal>
-    <ImageViewer :resource="previewImage" @close="previewImage = null" />
+    <ImageViewer :resource="image" @close="image = null" />
   </section>
 </template>
 
 <style scoped>
-.resource-capacity {
-  margin: 0 0 18px;
+.drive-tools,
+.drive-path,
+.drive-row,
+.drive-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.drive-tools > :first-child,
+.drive-entry {
+  flex: 1;
+}
+.drive-tools :deep(.sheet-select-trigger) {
+  width: auto;
+  max-width: 44%;
+}
+.drive-tools > .button {
+  flex: none;
+}
+.drive-path {
+  flex-wrap: wrap;
+}
+.drive-entry,
+.drive-action,
+.drive-path button {
+  padding: 6px 0;
+  min-height: 38px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.drive-row {
+  border-bottom: 1px solid #849c9829;
+  padding: 6px 0;
+}
+.drive-entry {
+  gap: 12px;
+  text-align: left;
+  color: var(--ink);
+  font-weight: 500;
+}
+.drive-entry :deep(img),
+.drive-entry :deep(svg) {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 7px;
+  color: var(--accent);
+}
+.drive-entry small {
+  display: block;
+  font-weight: 400;
   font-size: 11px;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+.drive-action {
+  padding-inline: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.drive-action[aria-pressed='true'],
+.drive-path button,
+.drive-action:hover {
+  color: var(--accent);
+}
+.danger {
+  color: #b74038;
+}
+.drive-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.resources-filter {
+  flex-wrap: wrap;
+  padding-bottom: 8px;
 }
 </style>

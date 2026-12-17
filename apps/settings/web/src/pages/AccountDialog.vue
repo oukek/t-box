@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { changePassword, identity } from '@t-box/app-shell-sdk'
 import { Modal } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { ref } from 'vue'
 
 const props = defineProps<{ open: boolean }>()
@@ -41,13 +42,13 @@ async function save() {
     <form @submit.prevent="save">
       <fieldset class="form-fields" :disabled="busy">
         <legend class="sr-only">修改账号密码</legend>
-        <label class="form-field">当前密码<input
+        <label class="form-field">当前密码<FormControl
           v-model="current"
           type="password"
           autocomplete="current-password"
           required
           maxlength="128"
-        ></label><label class="form-field">新密码<input
+        /></label><label class="form-field">新密码<FormControl
           v-model="next"
           type="password"
           autocomplete="new-password"
@@ -55,7 +56,7 @@ async function save() {
           minlength="6"
           maxlength="128"
           placeholder="至少 6 个字符"
-        ></label>
+        /></label>
       </fieldset>
       <p class="muted">修改后所有设备需要重新登录，账本和记录保持不变。</p>
       <p

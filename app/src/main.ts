@@ -9,7 +9,7 @@ import './style.css'
 import './features/identity/identity.css'
 import './features/chat/history.css'
 import './features/chat/composer.css'
-import './features/applications/applications.css'
+import './features/applications/launcher/applications.css'
 import './features/resources/resources.css'
 import './workspace.css'
 

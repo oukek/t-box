@@ -13,6 +13,7 @@ import { syncDeviceReminders } from '@t-box/device-reminders/client'
 import { commonTimezones, dayjs, validDate } from '@t-box/time-contracts'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import TimeSheetField from '@t-box/ui-kit/TimeSheetField.vue'
 import { computed, ref, toRaw, watch } from 'vue'
 import { calendarApi } from './api'
@@ -188,13 +189,13 @@ async function save() {
       @submit.prevent="save"
     >
       <fieldset :disabled="busy">
-        <label class="temporal-field">标题<input
+        <label class="temporal-field">标题<FormControl
           v-model="draft.title"
           aria-label="事件标题"
           maxlength="100"
           placeholder="要记住什么？"
           autofocus
-        ></label>
+        /></label>
         <div class="temporal-field-grid">
           <label class="temporal-field">类型<SheetSelect
             :model-value="draft.kind"
@@ -207,7 +208,7 @@ async function save() {
             label="事件颜色"
           /></label>
         </div>
-        <label class="temporal-switch"><input v-model="draft.allDay" type="checkbox">全天事件</label>
+        <label class="temporal-switch"><FormControl v-model="draft.allDay" type="checkbox" />全天事件</label>
         <label class="temporal-field">日期类型<SheetSelect
           :model-value="draft.lunar ? 'lunar' : 'solar'"
           :options="[
@@ -297,11 +298,11 @@ async function save() {
         </div>
         <template v-if="draft.recurrence.frequency !== 'none'">
           <div class="temporal-field-grid">
-            <label class="temporal-field">每隔多少周期<input
+            <label class="temporal-field">每隔多少周期<FormControl
               v-model.number="draft.recurrence.interval"
               inputmode="numeric"
               aria-label="重复间隔"
-            ></label><label class="temporal-field">重复截止（可留空）<DateSheetField
+            /></label><label class="temporal-field">重复截止（可留空）<DateSheetField
               v-model="repeatEnd"
               label="重复截止日期"
               clearable
@@ -348,13 +349,14 @@ async function save() {
               { value: 'skip', label: '跳过该年' },
             ]"
           /></label>
-        </template><label class="temporal-field">地点<input
+        </template><label class="temporal-field">地点<FormControl
           v-model="draft.location"
           aria-label="事件地点"
           maxlength="200"
           placeholder="可选"
-        ></label><label class="temporal-field">备注<textarea
+        /></label><label class="temporal-field">备注<FormControl
           v-model="draft.description"
+          multiline
           aria-label="事件备注"
           rows="3"
           maxlength="2000"

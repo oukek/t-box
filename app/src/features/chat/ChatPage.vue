@@ -12,6 +12,8 @@ import {
 import ImageViewer from '../../components/ImageViewer.vue'
 import ResourceImage from '../../components/ResourceImage.vue'
 import { getApplication } from '../../core/applications'
+import { identity } from '../../core/session'
+import { assertAiQuota } from '../billing/quota-availability'
 import {
   downloadResource,
   fileSize,
@@ -188,7 +190,27 @@ function cancelEdit() {
   attachments.value = []
   applicationIds.value = []
 }
-function submit() {
+const checkingQuota = ref(false)
+async function submit() {
+  if (checkingQuota.value || uploading.value || !canSendMessage.value || (!text.value.trim() && !attachments.value.length)) {
+    return
+  }
+  checkingQuota.value = true
+  const userId = identity.user?.id
+  const originalText = text.value
+  const conversationId = chatState.conversationId
+  uploadError.value = ''
+  try {
+    await assertAiQuota()
+    if (!props.active || identity.user?.id !== userId || text.value !== originalText || chatState.conversationId !== conversationId) {
+      return
+    }
+  } catch (cause) {
+    uploadError.value = cause instanceof Error ? cause.message : '无法检查额度，请稍后重试'
+    return
+  } finally {
+    checkingQuota.value = false
+  }
   if (
     !uploading.value &&
     sendMessage(

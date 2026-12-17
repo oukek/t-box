@@ -70,7 +70,7 @@ onBeforeUnmount(stopWechatUpdates)
       <p v-if="wechatLogin.purpose === 'bind' || wechatLogin.result?.binding" class="wechat-login-description">微信可关联多个独立账号。确认后可以选择或切换账号，双方的数据、余额、昵称和头像保持独立。</p>
       <div class="wechat-login-brand"><BrandMark class="identity-brand-mark" /><span>T方舟<small>日常，一处安放</small></span></div>
       <LoginMethods
-        v-if="wechatLogin.purpose === 'login' && ['idle', 'loading', 'qr', 'error', 'expired'].includes(wechatLogin.phase)"
+        v-if="wechatLogin.active && wechatLogin.purpose === 'login' && ['idle', 'loading', 'qr', 'error', 'expired'].includes(wechatLogin.phase)"
         current="wechat"
         :disabled="desktopBusy"
         @change="(method) => method === 'phone' && showPhoneLogin()"
@@ -166,7 +166,7 @@ onBeforeUnmount(stopWechatUpdates)
           :href="wechatLogin.qrUrl"
         >{{ wechatLogin.qrUrl }}</a>
       </div>
-      <PolicyLinks :documents="legalDocuments" notice />
+      <PolicyLinks :documents="legalDocuments" />
       <div class="wechat-login-footer"><button :disabled="desktopBusy" @click="closeWechatLogin">{{ wechatLogin.phase === 'done' ? '返回 T方舟' : wechatLogin.purpose === 'bind' ? '取消绑定' : '暂不登录' }}</button></div>
     </div>
   </Modal>

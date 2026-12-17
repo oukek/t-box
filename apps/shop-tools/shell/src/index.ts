@@ -13,14 +13,26 @@ export function createShopToolsShellModule(
     navigation: 'feature',
     component: defineAsyncComponent(load),
     installation: { kind: 'user' },
-    parseParams: () => ({}),
+    parseParams(value): Record<string, string> {
+      const id = (value as { taskId?: unknown })?.taskId
+      return typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id) ? { taskId: id } : {}
+    },
     props: (params, context) => ({
       appId: 'shop-tools',
       params,
       openRevision: context.openRevision,
       persistentNavigation: true,
     }),
-    sdk: { methodCapabilities: { creative: 'ai' } },
+    sdk: {
+      methodCapabilities: { creative: 'ai' },
+      backgroundTasks: {
+        optimize: {
+          title: 'AI 商品优化',
+          method: 'creative',
+          resultParams: (taskId) => ({ taskId }),
+        },
+      },
+    },
     ai: {
       clientTools: {},
       interactions: [],

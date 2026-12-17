@@ -86,19 +86,20 @@ export function prefetchReleases(releases: readonly ResourceRelease[]) {
         const batch = pending
         pending = []
         for (const release of batch) {
-          if ((prefetched.get(release.releaseId) || 0) > Date.now() - 300_000 || (failures.get(release.releaseId)?.nextAt || 0) > Date.now()) {
+          const key = release.runtime.type === 'web' ? release.runtime.entryUrl : release.releaseId
+          if ((prefetched.get(key) || 0) > Date.now() - 300_000 || (failures.get(key)?.nextAt || 0) > Date.now()) {
             continue
           }
           try {
             await prepareRelease(release)
-            prefetched.set(release.releaseId, Date.now())
-            failures.delete(release.releaseId)
+            prefetched.set(key, Date.now())
+            failures.delete(key)
             if (prefetched.size > 256) {
               prefetched.delete(prefetched.keys().next().value!)
             }
           } catch {
-            const attempts = (failures.get(release.releaseId)?.attempts || 0) + 1
-            failures.set(release.releaseId, { attempts, nextAt: Date.now() + Math.min(300_000, 30_000 * 2 ** Math.min(attempts - 1, 4)) })
+            const attempts = (failures.get(key)?.attempts || 0) + 1
+            failures.set(key, { attempts, nextAt: Date.now() + Math.min(300_000, 30_000 * 2 ** Math.min(attempts - 1, 4)) })
             if (failures.size > 256) {
               failures.delete(failures.keys().next().value!)
             }

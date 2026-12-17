@@ -7,6 +7,7 @@ import {
   lunarToSolar,
 } from '@t-box/calendar-contracts'
 import { AppIcon, BottomSheet } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
 
 const props = defineProps<{ modelValue: CalendarLunarDate, label: string }>()
@@ -106,14 +107,14 @@ function confirm() {
       >
         <AppIcon name="left" :size="18" />
       </button>
-      <label>农历年份<input
+      <label>农历年份<FormControl
         v-model.number="year"
         type="number"
         inputmode="numeric"
         min="1900"
         max="2100"
         aria-label="农历年份"
-      ></label>
+      /></label>
       <button
         type="button"
         aria-label="下一农历年"

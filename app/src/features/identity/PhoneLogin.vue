@@ -8,6 +8,7 @@ import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { request } from '../../core/network'
 import { enterAccountSession } from '../../core/session'
+import { appleEnabled } from './appleLogin'
 import LoginMethods from './LoginMethods.vue'
 import { phoneLogin, refreshPhoneLogin } from './phoneLogin'
 import { refreshWechatAvailability, wechatAvailability } from './wechatAvailability'
@@ -127,7 +128,7 @@ onUnmounted(() => clearInterval(timer))
     <div class="auth-login-content">
       <div v-if="!selection" class="wechat-login-brand"><BrandMark class="identity-brand-mark" /><span>T方舟<small>日常，一处安放</small></span></div>
       <LoginMethods
-        v-if="!selection"
+        v-if="phoneLogin.open && !selection"
         current="phone"
         :disabled="busy || checking"
         @change="switchMethod"
@@ -192,7 +193,7 @@ onUnmounted(() => clearInterval(timer))
         >{{ busy ? '正在处理…' : '登录 / 注册' }}<AppIcon name="right" :size="16" /></button>
         <p v-if="wechatAvailability.enabled" class="auth-login-help">已有微信账号？可先用微信登录，再绑定手机号，继续使用原账号数据。</p>
       </form>
-      <div v-else class="auth-login-empty">
+      <div v-else-if="wechatAvailability.enabled || !appleEnabled" class="auth-login-empty">
         <template v-if="wechatAvailability.enabled"><p>使用微信登录，继续你的日常。</p><button class="wechat-login-primary" @click="switchMethod('wechat')"><AppIcon name="chat" :size="18" />微信登录</button></template>
         <template v-else><AppIcon name="lock" :size="25" /><strong>暂时没有可用的登录方式</strong><p>你仍可以使用桌面上的本地工具。</p><button class="wechat-login-secondary" @click="refreshAvailability">重新检查</button></template>
       </div>
@@ -202,9 +203,8 @@ onUnmounted(() => clearInterval(timer))
         role="alert"
       ><AppIcon name="info" :size="16" />{{ error }}</p>
       <PolicyLinks
-        v-if="enabled || wechatAvailability.enabled || selection"
+        v-if="appleEnabled || enabled || wechatAvailability.enabled || selection"
         :documents="legalDocuments"
-        notice
       />
       <div class="wechat-login-footer"><button :disabled="busy" @click="phoneLogin.open = false">暂不登录</button></div>
     </div>

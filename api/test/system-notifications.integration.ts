@@ -145,19 +145,37 @@ try {
   assert.equal((await server.inject({ url: '/api/v1/notifications' })).statusCode, 401)
   const headers = { authorization: `Bearer ${users[0]!.token}` }
   assert.equal((await server.inject({ url: '/api/v1/notifications?filter=unread', headers })).statusCode, 200)
+  const url = `/api/v1/notifications/${timerNotice.id}/available`
+  assert.equal((await server.inject({ url, headers })).json().data, true)
+  assert.equal(await platform.notifications.reminderAvailable(other, timerNotice.id), false)
+  const inbox = await platform.notifications.list(actor)
+  const target = inbox.items.find((item) => item.id === timerNotice.id)?.actions[0]?.target
+  assert.deepEqual(target, { type: 'application', appId: 'time', params: { tab: 'timers', timerId: timer.id } })
+  const missing = inbox.items.find((item) => item.sourceAppId === 'calendar' && item.kind === 'reminder')
+  assert.ok(missing)
+  assert.equal(await platform.notifications.reminderAvailable(actor, missing.id), false)
+  await platform.time.remove(actor.user.id, timer.id, randomUUID(), { revision: timer.revision })
+  assert.equal((await server.inject({ url, headers })).json().data, false)
+  assert.ok((await platform.notifications.list(actor)).items.some((item) => item.id === timerNotice.id && item.read))
   const invalid = await server.inject({ method: 'PATCH', url: `/api/v1/notifications/${first.id}/read`, headers, payload: { read: 'yes' } })
   assert.equal(invalid.statusCode, 400)
-  const socket = await server.injectWS('/api/v1/notifications/ws', { headers: { origin: 'http://localhost:5173' } })
-  sockets.push(socket)
-  const events: { type: string, revision?: string }[] = []
-  socket.on('message', (raw) => events.push(JSON.parse(raw.toString())))
-  socket.send(JSON.stringify({ type: 'authenticate', token: users[0]!.token }))
-  await wait(() => events.some((event) => event.type === 'notifications.changed'))
-  const before = events.filter((event) => event.type === 'notifications.changed').length
+  const connections = await Promise.all(['web', 'macOS', 'iPhone', 'iPad'].map(async () => {
+    const socket = await server.injectWS('/api/v1/notifications/ws', { headers: { origin: 'http://localhost:5173' } })
+    sockets.push(socket)
+    const events: { type: string, revision?: string }[] = []
+    socket.on('message', (raw) => events.push(JSON.parse(raw.toString())))
+    socket.send(JSON.stringify({ type: 'authenticate', token: users[0]!.token }))
+    return { socket, events, revisions: () => events.filter((event) => event.type === 'notifications.changed') }
+  }))
+  const socket = connections[0]!.socket
+  await wait(() => connections.every((client) => client.revisions().length > 0))
+  const before = connections.map((client) => client.revisions().length)
+  await notifications.publish(actor.user.id, 'calendar', 'event:all-devices', content)
   await notifications.read(actor)
-  await wait(() => events.filter((event) => event.type === 'notifications.changed').length > before)
+  await wait(() => connections.every((client, index) => client.revisions().length > before[index]!))
+  assert.equal(new Set(connections.map((client) => client.revisions().at(-1)?.revision)).size, 1)
   assert.equal((await notifications.list(actor)).unread, 0)
-  assert.equal(JSON.stringify(events).includes('会议'), false, 'Invalidation does not send message bodies')
+  assert.ok(connections.every(({ events }) => !JSON.stringify(events).includes('会议')), 'Invalidation does not send message bodies')
   const closed = new Promise<number>((resolve) => socket.once('close', resolve))
   await source.query('DELETE FROM user_sessions WHERE token_hash=?', [actor.sessionHash])
   assert.equal(await closed, 1008, 'Revoked sessions lose their notification stream')

@@ -1,11 +1,10 @@
 import type { HostDownloadSettings } from '@t-box/app-contracts'
 
+import { browserDevice } from '@t-box/app-sdk'
+
 export type DownloadAudience = 'ios' | 'android' | 'desktop'
 export function downloadAudience(device: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'>): DownloadAudience {
-  if (/iPhone|iPad|iPod/i.test(device.userAgent) || (device.platform === 'MacIntel' && device.maxTouchPoints > 1)) {
-    return 'ios'
-  }
-  return /Android/i.test(device.userAgent) ? 'android' : 'desktop'
+  return browserDevice(device).audience
 }
 export function downloadTargets(settings: HostDownloadSettings, audience: DownloadAudience) {
   const targets = [

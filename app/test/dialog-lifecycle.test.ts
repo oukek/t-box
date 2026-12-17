@@ -39,6 +39,7 @@ test('dialog lifecycle handles initially open async views, delayed refs, reopeni
   }
   const { createApp, defineAsyncComponent, defineComponent, h, nextTick, ref } = await import('vue')
   const { useDialog } = await import('@t-box/ui-kit/useDialog')
+  const { focusFirstDialogTextField } = await import('@t-box/ui-kit/dialogFocus')
   const open = ref(true)
   const attached = ref(false)
   const nested = ref(false)
@@ -78,6 +79,12 @@ test('dialog lifecycle handles initially open async views, delayed refs, reopeni
     assert.equal(dom.window.document.activeElement, dom.window.document.body, 'opening must not focus a button or modal surface')
     assert.equal(Boolean(first.inert), false, 'the open modal must remain interactive')
     const field = first.querySelector('input')!
+    const validity = dom.window.document.createElement('input')
+    validity.setAttribute('aria-hidden', 'true')
+    validity.setAttribute('tabindex', '-1')
+    first.prepend(validity)
+    focusFirstDialogTextField(first)
+    assert.equal(dom.window.document.activeElement, field, 'form focus must skip hidden select validity inputs')
     field.focus()
     assert.equal(dom.window.document.activeElement, field, 'explicit user focus still works')
     assert.equal(dom.window.document.body.style.overflow, 'hidden')
@@ -141,4 +148,74 @@ test('dialog lifecycle handles initially open async views, delayed refs, reopeni
       }
     }
   }
+})
+
+test('XLOS-style dialogs dispatch events, reuse scoped singletons and settle each transition', async () => {
+  const { createSSRApp, defineComponent, h } = await import('vue')
+  const { renderToString } = await import('vue/server-renderer')
+  const { getXlosDialogInstance, provideDialogRequests, useXlosDialog, useXlosWindowDialog } = await import('@t-box/ui-kit/dialogRequests')
+  const Dialog = defineComponent(() => () => null)
+  const owners: { root?: ReturnType<typeof provideDialogRequests>, window?: ReturnType<typeof provideDialogRequests> } = {}
+  let confirmed = 0
+  let opened = false
+  let reused = false
+  const Consumer = defineComponent({
+    setup() {
+      const windows = useXlosWindowDialog({ Picker: Dialog })
+      const picker = windows.getSingle('Picker', { animName: 'slide-right', maskClose: false })
+      picker.on('saved', (value: number) => {
+        confirmed = value
+      })
+      void picker.show({ id: 'item' }).then(() => {
+        opened = true
+      })
+      reused = picker === windows.getSingle('Picker')
+      const desktop = useXlosDialog({ Picker: Dialog }, { defaultScope: 'desktop' })
+      void desktop.get('Picker').show({ message: 'system' })
+      return () => null
+    },
+  })
+  const Window = defineComponent({
+    setup() {
+      owners.window = provideDialogRequests('window')
+      return () => h(Consumer)
+    },
+  })
+  await renderToString(createSSRApp({
+    setup() {
+      owners.root = provideDialogRequests('system')
+      return () => h(Window)
+    },
+  }))
+  const picker = owners.window?.requests.value[0]
+  const system = owners.root?.requests.value[0]
+  assert.ok(picker && system)
+  assert.equal(reused, true)
+  assert.notEqual(picker.state.uuid, system.state.uuid)
+  assert.equal(getXlosDialogInstance(picker.state.uuid), picker)
+  assert.deepEqual(picker.state.props, { id: 'item' })
+  assert.equal(picker.state.opts.animName, 'slide-right')
+  assert.equal(opened, false)
+  picker.mount()
+  picker.opened()
+  await Promise.resolve()
+  assert.equal(opened, true)
+  picker.emit('saved', 28)
+  assert.equal(confirmed, 28)
+  picker.beforeClose(() => true)
+  await picker.close()
+  assert.equal(picker.state.isShowing, true)
+  picker.beforeClose(() => false)
+  const closed = picker.close()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(picker.state.isShowing, false)
+  assert.equal(owners.window?.requests.value.length, 1)
+  picker.finish()
+  await closed
+  assert.equal(getXlosDialogInstance(picker.state.uuid), undefined)
+  assert.equal(owners.window?.requests.value.length, 0)
+  assert.equal(owners.root?.requests.value.length, 1)
+  owners.root?.cancelAll()
+  assert.equal(owners.root?.requests.value.length, 0)
 })

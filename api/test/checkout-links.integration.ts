@@ -7,12 +7,13 @@ import { createVault, digest } from '../src/admin/crypto.js'
 import { createApp } from '../src/app.js'
 import { createDataSource } from '../src/db/data-source.js'
 import { WechatAccountConfiguration } from '../src/identity/wechat-configuration.js'
-import { WechatAccountEntity, WechatFlowEntity, WechatIdentityEntity } from '../src/identity/wechat-entities.js'
+import { WechatFlowEntity } from '../src/identity/wechat-entities.js'
 import { WechatLoginService } from '../src/identity/wechat-login.js'
 import { CheckoutLinkEntity } from '../src/payments/checkout-link-entity.js'
 import { PlatformService } from '../src/platform/service.js'
 import { assertDisposableDatabase, cleanupUsers } from './fixtures.js'
 import { paymentSelection } from './quota-fixtures.js'
+import { cleanupWechatLogins, fixtureAppId } from './wechat-fixtures.js'
 
 const source = await createDataSource().initialize()
 assertDisposableDatabase(source.options.database)
@@ -43,7 +44,7 @@ const config = { runtime: async () => ({ jsapi: true, frontendUrl: 'https://tbox
 const platform = new PlatformService(source, undefined, gateway, config)
 const vault = createVault(randomBytes(32))
 const account = new WechatAccountConfiguration(source, vault)
-const appId = 'wx1234567890abcdef'
+const appId = fixtureAppId()
 let profileRequests = 0
 const login = new WechatLoginService(account, platform.identity, async (input) => {
   const url = new URL(String(input))
@@ -55,6 +56,15 @@ const login = new WechatLoginService(account, platform.identity, async (input) =
     ? { openid: `openid_${code.replace(/^silent_/, '')}_123456789`, access_token: 'fixture', scope: code.startsWith('silent_') ? 'snsapi_base' : 'snsapi_userinfo' }
     : { openid: url.searchParams.get('openid'), nickname: url.searchParams.get('openid')?.startsWith('openid_a_') ? '下单用户' : '扫码用户', headimgurl: '' })
 })
+// Go through normal registration so the shared credential and account link both exist.
+async function registerPayer(code: string) {
+  const secret = randomBytes(32).toString('hex')
+  const flow = await login.start({ kind: 'login', secret }, randomUUID(), '手机微信')
+  const { session } = await login.exchange({ id: flow.id, secret, state: flow.state, code })
+  assert.ok(session)
+  users.push(session.user.id)
+  return session
+}
 async function authorize(checkoutTicket: string, code: string, started?: () => Promise<void>) {
   const secret = randomBytes(32).toString('hex')
   const flow = await login.start({ kind: 'login', secret, checkoutTicket, silent: true }, randomUUID(), '手机微信')
@@ -62,7 +72,7 @@ async function authorize(checkoutTicket: string, code: string, started?: () => P
   const identified = await login.exchange({ id: flow.id, secret, state: flow.state, code: `silent_${code}` })
   assert.equal(identified.requiresProfileAuthorization, undefined, 'A known WeChat payer must not repeat profile consent')
   assert.ok(identified.session, 'The fresh silent identity check issues an order-bound session')
-  assert.equal(profileRequests, 0, 'Known-account payments never call the profile API')
+  assert.equal(profileRequests, 2, 'Only the two initial registrations may request profile data')
   return identified.session!.token
 }
 Object.assign(platform, { wechatLogin: login })
@@ -98,14 +108,11 @@ async function publishDraft(id: string, draft: unknown) {
   await platform.billing.catalog.publish(id, updated.revision)
 }
 try {
-  const a = await platform.identity.register({ username: `buyer_${randomUUID().replaceAll('-', '')}`, password: 'test123', nickname: '下单用户' }, 'fixture')
-  const b = await platform.identity.register({ username: `payer_${randomUUID().replaceAll('-', '')}`, password: 'test123', nickname: '扫码用户' }, 'fixture')
-  users.push(a.user.id, b.user.id)
   await account.save({ enabled: true, appId, appSecret: 'A'.repeat(32), frontendUrl: 'https://tboxos.cn', revision: 0 }, randomUUID())
-  for (const [code, userId] of [['a', a.user.id], ['b', b.user.id]]) {
-    const openid = `openid_${code}_123456789`
-    await source.getRepository(WechatIdentityEntity).insert({ appId, userId, openidHash: digest(openid), openidCipher: vault.encrypt(openid), avatarUrl: '', updatedAt: new Date() })
-  }
+  const a = await registerPayer('a')
+  const b = await registerPayer('b')
+  assert.notEqual(a.user.id, b.user.id)
+  assert.equal(profileRequests, 2)
   const selection = await paymentSelection(platform.billing)
   const own = await platform.payments.create(a.user.id, selection, randomUUID())
   await call(`orders/${own.id}/handoff`, b.token, {}, 404)
@@ -231,7 +238,7 @@ try {
   sockets.forEach((socket) => socket.terminate())
   await app.close()
   await source.query(`DELETE FROM payment_orders WHERE user_id IN (${users.map(() => '?').join(',') || 'NULL'})`, users)
+  await cleanupWechatLogins(source, appId)
   await cleanupUsers(source, users)
-  await source.getRepository(WechatAccountEntity).clear()
   await source.destroy()
 }

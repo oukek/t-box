@@ -4,6 +4,14 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
+import plist from 'plist'
+
+test('both iOS host configurations declare the camera purpose', () => {
+  for (const name of ['Info.plist', 'Info-Debug.plist']) {
+    const info = plist.parse(readFileSync(new URL(`../ios/App/App/${name}`, import.meta.url), 'utf8'))
+    assert.ok(info.NSCameraUsageDescription?.trim(), `${name} must declare why the app requests camera access`)
+  }
+})
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'tbox-native-'))

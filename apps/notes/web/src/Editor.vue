@@ -6,9 +6,11 @@ import { AppIcon, Modal } from '@t-box/ui-kit'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
+import CreateEvent from './CreateEvent.vue'
 
-const props = defineProps<{ client: AppClient, note: Note, status: string, updated: string, purgeDisabled: boolean }>()
-const emit = defineEmits<{ change: [Note], back: [], move: [], remove: [], purge: [] }>()
+const props = defineProps<{ client: AppClient, note: Note, status: string, updated: string, purgeDisabled: boolean, canOpenWindow: boolean, openWindowDisabled: boolean }>()
+const emit = defineEmits<{ change: [Note], back: [], move: [], remove: [], purge: [], openWindow: [] }>()
+const schedule = ref(false)
 const body = ref<HTMLElement>()
 const current = ref('')
 const preview = ref<Block>()
@@ -16,6 +18,7 @@ const picker = ref<InstanceType<typeof FileTrigger>>()
 const menu = ref<'' | 'format' | 'more'>('')
 const message = ref('')
 const processing = ref(false)
+const canOpenWith = ref(false)
 // Older WebViews lack CSS field-sizing. Keep wrapped paragraphs fully visible there.
 let observer: ResizeObserver | undefined
 function fitFields() {
@@ -28,6 +31,9 @@ function fitFields() {
   }
 }
 onMounted(() => {
+  void props.client.runtime.supports('links.openWith').then((supported) => {
+    canOpenWith.value = supported
+  }).catch(() => {})
   if (body.value && !CSS.supports('field-sizing', 'content')) {
     observer = new ResizeObserver(fitFields)
     observer.observe(body.value)
@@ -39,6 +45,16 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   alive = false
 })
+async function openLinkWith(url: string) {
+  message.value = ''
+  try {
+    await props.client.links.openWith(url)
+  } catch (cause) {
+    if ((cause as { code?: string }).code !== 'REQUEST_CANCELLED') {
+      message.value = cause instanceof Error ? cause.message : '无法打开链接'
+    }
+  }
+}
 const formats: [TextKind, string][] = [['paragraph', '正文'], ['heading', '小标题'], ['bold', '粗体段落'], ['bullet', '项目列表'], ['number', '编号列表'], ['check', '核对清单']]
 function block(kind: Block['kind'] = 'paragraph', text = ''): Block {
   return { id: crypto.randomUUID(), kind, text, checked: false }
@@ -247,6 +263,12 @@ function toggleMenu(value: 'more' | 'format') {
         >•••</button>
         <div v-if="menu === 'more'" class="popup right">
           <template v-if="!note.deleted">
+            <button
+              v-if="canOpenWindow"
+              :disabled="openWindowDisabled"
+              @click="menu = ''; emit('openWindow')"
+            >在新窗口打开</button>
+            <button @click="menu = ''; schedule = true">添加到日历</button>
             <button @click="patch({ pinned: !note.pinned }); menu = ''">{{ note.pinned ? '取消置顶' : '置顶' }}</button>
             <button @click="menu = ''; emit('move')">移到文件夹</button>
           </template>
@@ -318,6 +340,12 @@ function toggleMenu(value: 'more' | 'format') {
           target="_blank"
           rel="noreferrer"
         >打开链接 ↗</a>
+        <button
+          v-if="canOpenWith && /^https?:\/\/\S+$/.test(b.text)"
+          type="button"
+          class="button button-secondary"
+          @click="openLinkWith(b.text)"
+        >用应用打开</button>
       </div>
       <p v-if="message" role="alert">{{ message }}</p>
     </article>
@@ -337,6 +365,12 @@ function toggleMenu(value: 'more' | 'format') {
         <button @click="preview = undefined">完成</button>
       </template>
     </Modal>
+    <CreateEvent
+      v-if="schedule"
+      :client="client"
+      :initial-title="note.title"
+      @close="schedule = false"
+    />
     <FileTrigger
       ref="picker"
       :sources="['photos', 'camera', 'files']"

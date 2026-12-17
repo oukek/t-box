@@ -2,13 +2,13 @@
 import FormControl from './FormControl.vue'
 import UserAvatar from './UserAvatar.vue'
 
-defineProps<{ accounts: readonly { id: string, nickname: string, avatarUrl?: string }[], disabled?: boolean, readonly?: boolean }>()
+defineProps<{ accounts: readonly { id: string, nickname: string, avatarUrl?: string }[], disabled?: boolean, readonly?: boolean, legend?: string }>()
 const selected = defineModel<string>({ required: true })
 </script>
 
 <template>
   <fieldset class="account-choices" :disabled="disabled">
-    <legend>{{ readonly ? '关联的账号' : '选择账号' }}</legend>
+    <legend>{{ legend || (readonly ? '关联的账号' : '选择账号') }}</legend>
     <label
       v-for="account in accounts"
       :key="account.id"
@@ -50,6 +50,9 @@ const selected = defineModel<string>({ required: true })
   border: 1px solid var(--control-line, #cfd6dd);
   border-radius: 10px;
   padding: 12px;
+}
+.account-choice > input[type='radio'] {
+  flex: none;
 }
 .account-choice span {
   min-width: 0;

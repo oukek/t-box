@@ -3,7 +3,7 @@ import { SdkErrorCode } from '@t-box/app-sdk'
 import { request } from '../network'
 import { identity } from '../session'
 import { selectShortcutAction } from './action-selection'
-import { nativeDevice } from './adapter'
+import { loadNativeDevice } from './adapter'
 import { requestActionConsent } from './consent'
 
 export async function applicationActions(appId: string): Promise<InstalledApplicationAction[]> {
@@ -22,7 +22,7 @@ export async function saveApplicationShortcut(context: ApplicationContext, value
   if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings) || Object.keys(bindings).length > 20 || Object.entries(bindings).some(([path, kind]) => !/^\/(?:[^~]|~[01]){1,200}$/.test(path) || !['now', 'today'].includes(kind))) {
     throw SdkErrorCode.INVALID_ARGUMENTS('快捷动作的动态参数无效')
   }
-  const plugin = await nativeDevice()
+  const { DeviceRuntime: plugin } = await loadNativeDevice()
   const action = selectShortcutAction(context, input.actionId, input.actionVersion, await applicationActions(context.appId))
   assertCurrent()
   if (!action) {

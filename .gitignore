@@ -62,3 +62,6 @@ output/
 
 # Plugin package bundled with the shop application build
 apps/shop-tools/web/public/downloads/
+
+# Apple signing keys
+*.p8

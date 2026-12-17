@@ -4,8 +4,11 @@ import type { ApplicationPlatform } from './service.js'
 import { validId } from '@t-box/app-contracts'
 import { ErrorCode } from '../error-codes.js'
 import { bearer } from '../identity/service.js'
+import { withRequestSignal } from '../request-lifetime.js'
 import { applicationActor } from './actor-context.js'
+import { registerCrossApplicationActions } from './cross-application-actions.js'
 import { parseLaunchReport } from './launch-report.js'
+import { registerApplicationSearch } from './search.js'
 
 export function registerApplicationPlatform(
   app: FastifyInstance,
@@ -14,6 +17,44 @@ export function registerApplicationPlatform(
 ) {
   const actor = async (authorization: string | undefined) =>
     authenticate(bearer(authorization))
+  registerCrossApplicationActions(app, service, actor)
+  const reconcile = () => service.processing.sweep().catch(() => app.log.warn('APPLICATION_PROCESSING_CLEANUP_FAILED'))
+  app.addHook('onReady', reconcile)
+  const sweep = setInterval(reconcile, 15000)
+  sweep.unref()
+  app.addHook('onClose', async () => clearInterval(sweep))
+  app.post<{ Params: { id: string } }>('/api/v1/applications/:id/processing', { bodyLimit: 262144 }, async (req, reply) => {
+    const account = await actor(req.headers.authorization)
+    reply.header('Cache-Control', 'no-store')
+    return { data: await applicationActor.run(account, () => service.processing.request(account.user.id, req.params.id, req.body)) }
+  })
+  registerApplicationSearch(app, service.search, actor)
+  app.get('/api/v1/host/task-claims', async (req, reply) => {
+    const account = await actor(req.headers.authorization)
+    reply.header('Cache-Control', 'no-store')
+    return { data: await service.transfers.list(account.user.id) }
+  })
+  app.post<{ Params: { id: string } }>('/api/v1/applications/:id/task-claims/transfer', { bodyLimit: 4096 }, async (req, reply) => {
+    const account = await actor(req.headers.authorization)
+    if (!validId(req.params.id) || !req.body || typeof req.body !== 'object' || !('transfer' in req.body)) {
+      throw ErrorCode.INVALID_ARGUMENTS()
+    }
+    reply.header('Cache-Control', 'no-store')
+    return { data: await service.claimTask(account.user.id, req.params.id, req.body) }
+  })
+  app.post<{ Params: { id: string } }>('/api/v1/applications/:id/task-claims', { bodyLimit: 2048 }, async (req, reply) => {
+    const account = await actor(req.headers.authorization)
+    if (!validId(req.params.id)) {
+      throw ErrorCode.INVALID_APP_ID()
+    }
+    reply.header('Cache-Control', 'no-store')
+    return { data: await service.claimTask(account.user.id, req.params.id, req.body) }
+  })
+  app.post<{ Params: { id: string } }>('/api/v1/applications/:id/sync', { bodyLimit: 300000 }, async (req, reply) => {
+    const account = await actor(req.headers.authorization)
+    reply.header('Cache-Control', 'no-store')
+    return { data: await service.sync(account.user.id, req.params.id, req.body, req.headers['idempotency-key']) }
+  })
   app.get('/api/v1/host/downloads', async (_req, reply) => {
     reply.header('Cache-Control', 'no-store')
     return { data: await service.downloads.read() }
@@ -185,7 +226,7 @@ export function registerApplicationPlatform(
     }
     reply.header('Cache-Control', 'no-store')
     return {
-      data: await applicationActor.run(a, () => service.invoke(
+      data: await withRequestSignal(reply, (signal) => applicationActor.run(a, () => service.invoke(
         a.user.id,
         req.params.id,
         b.releaseId,
@@ -193,7 +234,8 @@ export function registerApplicationPlatform(
         b.method,
         b.arguments,
         key,
-      )),
+        signal,
+      ))),
     }
   })
   app.post<{ Params: { id: string } }>(

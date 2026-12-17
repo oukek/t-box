@@ -1,33 +1,36 @@
 import type {
   BridgeRequest,
-  BridgeResponse,
-  HostMethod,
   RuntimeDescriptor,
 } from '@t-box/app-contracts'
+import type { DiagnosticTrace } from '../diagnostics/journal'
+import type { RuntimeContainer, RuntimeObserver } from './containers/runtime'
 import {
   APP_PROTOCOL,
   APP_SDK_VERSION,
-  applicationPayloadLimit,
   createApplicationRequestId,
 } from '@t-box/app-contracts'
 import { AppSdkError, SdkErrorCode } from '@t-box/app-sdk'
 import { watch } from 'vue'
 import { ErrorCode } from '../../error-codes.js'
-import { isApplicationActive } from '../navigation'
+import { isApplicationActive, navigation } from '../navigation'
 import { request } from '../network'
 import { isNativeIos } from '../platform'
 import { identity } from '../session'
 import { windowStatusColors } from '../statusBar'
 import { hasWindowBar } from '../viewport'
 import { appCatalog } from './catalog'
+import { runtimeRequests } from './containers/requests'
+import { runtimeLifetime } from './containers/runtime'
 import { hasNativeFilePicker } from './fileSelection'
 import { localBaselineLaunch } from './localApplications'
 import { resolveLocalLaunch } from './localLaunch'
 import { createHostTransport } from './sdkHost'
 
 export interface AppConnection {
+  resources?: import('./windowResources').ResourceClient
   prepareSystemUpdate?(): Promise<unknown>
   readonly appNavigation: boolean
+  readonly persistentNavigation: boolean
   invoke(name: string, args: unknown): Promise<unknown>
   close(): void
   cancelInteractions(): void
@@ -37,7 +40,7 @@ export interface AppConnection {
 // available to the new tool dispatcher instead of creating a second empty registry.
 const connections: Map<
   string,
-  { promise: Promise<AppConnection>, close(): void }
+  { appId: string, promise: Promise<AppConnection>, readonly ready: boolean, close(): void }
 > = import.meta.hot?.data.connections ?? new Map()
 if (import.meta.hot) {
   import.meta.hot.data.connections = connections
@@ -92,14 +95,22 @@ export async function descriptor(appId: string, options: { online?: boolean } = 
   }
   return result.data
 }
-export function connectFrame(
-  frame: HTMLIFrameElement,
+export function connectRuntime(
+  container: RuntimeContainer,
   runtime: RuntimeDescriptor,
   params: Record<string, string>,
-  initializeStorage?: (runtime: RuntimeDescriptor) => Promise<void>,
+  windowKey: string,
+  options: {
+    initializeStorage?: (runtime: RuntimeDescriptor) => Promise<void>
+    onInvalidated?: (error: AppSdkError, reason: 'access' | 'lost') => void
+    trace?: DiagnosticTrace
+    observer?: RuntimeObserver
+  } = {},
 ) {
-  let storageReady: Promise<void> | undefined
-  const channel = new MessageChannel()
+  const { initializeStorage, onInvalidated, trace, observer } = options
+  connections.get(windowKey)?.close()
+  const endpoint = container.transport
+  const lifetime = runtimeLifetime(endpoint, observer)
   const nonce = createApplicationRequestId()
   const userId = identity.user?.id
   const pending = new Map<
@@ -111,15 +122,17 @@ export function connectFrame(
       timer: ReturnType<typeof setTimeout>
     }
   >()
-  const embeddedWindow = !!frame.closest('.app-window')
+  const embeddedWindow = container.embedded
   const stopWatchingBar = watch(hasWindowBar, (visible) => {
     if (embeddedWindow) {
-      channel.port1.postMessage({ type: 'windowBar', visible })
+      endpoint.send({ type: 'windowBar', visible })
     }
   })
+  const stopWatchingWindow = watch(() => isApplicationActive(runtime.appId, windowKey), (active) => {
+    endpoint.send({ type: 'windowActive', active })
+  }, { flush: 'sync' })
   let closed = false
-  const pickRequests = new Map<string, AbortController>()
-  let ready = false
+  const ready = () => lifetime.phase === 'running' || lifetime.phase === 'sleeping'
   let resolveReady!: (connection: AppConnection) => void
   let rejectReady!: (error: Error) => void
   const promise = new Promise<AppConnection>((resolve, reject) => {
@@ -130,49 +143,72 @@ export function connectFrame(
   void promise.catch(() => {})
   const currentParams = { ...params }
   const transport = createHostTransport({
+    trace,
     appId: runtime.appId,
+    windowKey,
     expected: runtime,
     hostHandlesTop: embeddedWindow,
     params: currentParams,
   })
+  const requests = runtimeRequests(
+    transport,
+    endpoint,
+    () => !closed && identity.user?.id === userId,
+    initializeStorage && (() => initializeStorage(runtime)),
+  )
   const stopEvents = transport.listen((event) => {
     if (!closed) {
-      channel.port1.postMessage(event)
+      // Hand focus back to the foreground frame before it focuses a command target.
+      if (event.name === 'commands.run') {
+        container.focus()
+      }
+      endpoint.send(event)
     }
     if (event.name === 'runtime.closed') {
-      close('应用会话已结束')
+      const error = AppSdkError.from(event.data)
+      close(error.message, error.code)
+      onInvalidated?.(error, 'access')
     }
   })
-  const timer = setTimeout(close, 15000, '应用连接超时：页面未完成 SDK 初始化，请检查应用控制台和资源是否正常加载')
-  function close(reason = '应用已关闭') {
+  const sdkDeadline = () => setTimeout(close, 15000, '应用连接超时：页面未完成 SDK 初始化，请检查应用控制台和资源是否正常加载')
+  let timer = container.documentCommitted
+    ? setTimeout(close, 30000, '原生应用页面加载超时')
+    : sdkDeadline()
+  void container.documentCommitted?.then(() => {
+    if (!closed && !ready()) {
+      clearTimeout(timer)
+      timer = sdkDeadline()
+    }
+  })
+  function close(reason = '应用已关闭', notifiedCode?: string) {
     if (closed) {
       return
     }
     closed = true
-    for (const controller of pickRequests.values()) {
-      controller.abort()
-    }
-    pickRequests.clear()
+    lifetime.stop()
+    requests.stop()
     stopWatchingBar()
+    stopWatchingWindow()
     clearTimeout(timer)
-    channel.port1.postMessage({
-      type: 'event',
-      name: 'runtime.closed',
-      data: { code: 'APP_CLOSED', message: reason },
-    })
+    if (!notifiedCode) {
+      endpoint.send({
+        type: 'event',
+        name: 'runtime.closed',
+        data: { code: 'APP_CLOSED', message: reason },
+      })
+    }
     stopEvents()
     transport.close()
-    channel.port1.close()
-    channel.port2.close()
+    endpoint.close(notifiedCode === 'SESSION_CHANGED' || notifiedCode === 'APP_RUNTIME_EXPIRED')
     rejectReady(ErrorCode.INTERNAL_APPLICATION_EXECUTION_FAILED(reason))
     for (const p of pending.values()) {
       clearTimeout(p.timer)
       p.reject(ErrorCode.INTERNAL_APPLICATION_EXECUTION_FAILED(reason))
     }
     pending.clear()
-    if (connections.get(runtime.appId)?.promise === promise) {
-      windowStatusColors.delete(runtime.appId)
-      connections.delete(runtime.appId)
+    if (connections.get(windowKey)?.promise === promise) {
+      windowStatusColors.delete(windowKey)
+      connections.delete(windowKey)
     }
   }
   const current = async () => {
@@ -194,20 +230,27 @@ export function connectFrame(
       throw ErrorCode.INTERNAL_APPLICATION_REOPEN_REQUIRED()
     }
   }
-  channel.port1.onmessage = async (event: MessageEvent) => {
-    const data = event.data
-    if (closed || !data || identity.user?.id !== userId) {
+  async function receive(message: unknown) {
+    if (!message || typeof message !== 'object') {
+      return
+    }
+    const data = message as Record<string, unknown>
+    if (closed || identity.user?.id !== userId) {
+      return
+    }
+    if (data.type === 'alive') {
+      lifetime.alive(data.id)
       return
     }
     if (data.type === 'statusBackground') {
-      if (ready && embeddedWindow && typeof data.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) {
-        windowStatusColors.set(runtime.appId, data.color)
+      if (ready() && embeddedWindow && typeof data.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) {
+        windowStatusColors.set(windowKey, data.color)
       }
       return
     }
     if (data.type === 'ready') {
       if (
-        ready ||
+        ready() ||
         data.nonce !== nonce ||
         (data.appNavigation !== undefined &&
           typeof data.appNavigation !== 'boolean') ||
@@ -218,9 +261,11 @@ export function connectFrame(
         close('应用工具声明不匹配')
         return
       }
-      ready = true
       clearTimeout(timer)
       function sendToApp(message: Record<string, unknown>, timeoutMs: number) {
+        if (closed) {
+          return Promise.reject(SdkErrorCode.APP_CLOSED())
+        }
         return new Promise<unknown>((resolve, reject) => {
           const id = createApplicationRequestId()
           const timeout = setTimeout(() => {
@@ -228,15 +273,25 @@ export function connectFrame(
             reject(ErrorCode.INTERNAL_APPLICATION_TOOL_TIMEOUT())
           }, timeoutMs)
           pending.set(id, { resolve, reject, timer: timeout, validateTool: message.type === 'request' })
-          channel.port1.postMessage({ ...message, id })
+          endpoint.send({ ...message, id })
         })
       }
-      resolveReady({
+      const idle = () => !closed && !pending.size && !requests.busy && identity.user?.id === userId
+      const client: AppConnection = {
+        resources: data.resources === true
+          ? {
+              sleep: (sleeping) => endpoint.send({ type: 'sleep', sleeping }),
+              canRelease: data.releaseWhilePristine === true
+                ? async () => idle() && await sendToApp({ type: 'canRelease' }, 1000) === true && idle()
+                : undefined,
+            }
+          : undefined,
         prepareSystemUpdate: data.prepareSystemUpdate === true ? () => sendToApp({ type: 'prepareSystemUpdate' }, 20000) : undefined,
         appNavigation: data.appNavigation === true,
+        persistentNavigation: data.persistentNavigation === true,
         close: () => close(),
         cancelInteractions: () =>
-          channel.port1.postMessage({
+          endpoint.send({
             type: 'event',
             name: 'runtime.interactions.cancelled',
             data: {},
@@ -246,7 +301,7 @@ export function connectFrame(
             delete currentParams[key]
           }
           Object.assign(currentParams, params)
-          channel.port1.postMessage({
+          endpoint.send({
             type: 'event',
             name: 'runtime.navigation',
             data: params,
@@ -259,17 +314,19 @@ export function connectFrame(
           }
           return sendToApp({ type: 'request', method: name, args }, 300000)
         },
-      })
+      }
+      lifetime.ready(data.heartbeat === true, client.resources)
+      resolveReady(client)
       return
     }
     if (typeof data.id !== 'string' || data.id.length > 80) {
       return
     }
-    if (!ready && data.type !== 'request') {
+    if (data.type === 'cancelLocalPick' || data.type === 'cancelRequest') {
+      requests.cancel(data.id)
       return
     }
-    if (data.type === 'cancelLocalPick') {
-      pickRequests.get(data.id)?.abort()
+    if (!ready() && data.type !== 'request') {
       return
     }
     if (data.type === 'response') {
@@ -305,95 +362,70 @@ export function connectFrame(
     if (data.type !== 'request') {
       return
     }
-    const r = data as BridgeRequest
-    try {
-      if (JSON.stringify(r.args).length > applicationPayloadLimit(r.method)) {
-        throw ErrorCode.INTERNAL_APPLICATION_REQUEST_TOO_LARGE()
-      }
-      // Only storage calls wait for legacy data. The page can mount and connect immediately.
-      if (initializeStorage && ['storage.get', 'storage.set', 'storage.remove'].includes(r.method)) {
-        storageReady ??= initializeStorage(runtime)
-        await storageReady
-        if (closed || identity.user?.id !== userId) {
-          return
-        }
-      }
-      const controller = ['files.present', 'clipboard.access', 'files.selectLocal', 'files.pick', 'files.private.pick'].includes(r.method) ? new AbortController() : undefined
-      let stopPickerWatch: (() => void) | undefined
-      if (controller) {
-        if (!isApplicationActive(runtime.appId)) {
-          throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以选择文件')
-        }
-        pickRequests.set(r.id, controller)
-        stopPickerWatch = watch(() => isApplicationActive(runtime.appId), (active) => {
-          if (!active) {
-            controller.abort()
-          }
-        }, { flush: 'sync' })
-      }
-      const value = await transport.call(r.method as HostMethod, r.args, {
-        idempotencyKey: r.options?.idempotencyKey ?? r.id,
-        timeoutMs: r.options?.timeoutMs,
-        signal: controller?.signal,
-      }).finally(() => {
-        stopPickerWatch?.()
-        pickRequests.delete(r.id)
-      })
-      if (!closed) {
-        channel.port1.postMessage({
-          type: 'response',
-          id: r.id,
-          ok: true,
-          data: value,
-        } satisfies BridgeResponse)
-      }
-    } catch (e) {
-      if (!closed) {
-        channel.port1.postMessage({
-          type: 'response',
-          id: r.id,
-          ok: false,
-          error: e instanceof Error ? e.message : '请求失败',
-          failure: {
-            code: AppSdkError.from(e).code,
-            message: AppSdkError.from(e).message,
-            status: AppSdkError.from(e).status,
-          },
-        } satisfies BridgeResponse)
-      }
+    if (typeof data.method !== 'string') {
+      return
     }
+    await requests.dispatch(message as BridgeRequest)
   }
-  connections.get(runtime.appId)?.close()
-  connections.set(runtime.appId, { promise, close: () => close() })
-  frame.contentWindow!.postMessage(
-    {
-      type: 'tbox.connect',
-      windowBar: embeddedWindow && hasWindowBar.value,
-      acceptBrowserSelection: true,
-      nativeFilePicker: hasNativeFilePicker(),
-      hostHandlesTopInset: embeddedWindow,
-      layout: transport.getLayout?.(),
-      requestStatusBackground: embeddedWindow && isNativeIos(),
-      protocol: APP_PROTOCOL,
-      sdkVersion: APP_SDK_VERSION,
-      nonce,
-      context: {
-        appId: runtime.appId,
-        releaseId: runtime.releaseId,
-        generation: runtime.generation,
-        subject: runtime.subject,
-        params: { ...params },
-      },
+  connections.set(windowKey, {
+    appId: runtime.appId,
+    promise,
+    get ready() {
+      return ready()
     },
-    runtime.origin,
-    [channel.port2],
-  )
-  return { promise, close: () => close() }
+    close: () => close(),
+  })
+  const handshake = {
+    type: 'tbox.connect',
+    windowBar: embeddedWindow && hasWindowBar.value,
+    windowActive: isApplicationActive(runtime.appId, windowKey),
+    acceptBrowserSelection: true,
+    nativeFilePicker: hasNativeFilePicker(),
+    hostHandlesTopInset: embeddedWindow,
+    layout: transport.getLayout?.(),
+    requestStatusBackground: embeddedWindow && isNativeIos(),
+    protocol: APP_PROTOCOL,
+    sdkVersion: APP_SDK_VERSION,
+    nonce,
+    context: {
+      appId: runtime.appId,
+      releaseId: runtime.releaseId,
+      generation: runtime.generation,
+      subject: runtime.subject,
+      params: { ...params },
+    },
+  }
+  try {
+    endpoint.start(handshake, receive, () => {
+      if (!closed) {
+        const error = SdkErrorCode.APP_CLOSED('应用内容进程已退出，请重新打开')
+        close(error.message)
+        onInvalidated?.(error, 'lost')
+      }
+    })
+  } catch {
+    close('无法建立应用连接')
+  }
+  return {
+    promise,
+    close: () => close(),
+    get phase() {
+      return lifetime.phase
+    },
+  }
 }
-export async function prepareApplicationForClose(appId: string) {
-  const client = await connections.get(appId)?.promise
+export async function prepareApplicationForClose(windowKey: string) {
+  const connection = connections.get(windowKey)
+  // A window still waiting for its first interactive page has no editor to check.
+  if (connection?.ready === false) {
+    return
+  }
+  const client = await connection?.promise
   if (client?.prepareSystemUpdate && await client.prepareSystemUpdate() !== true) {
     throw ErrorCode.INTERNAL_UNSAVED_APPLICATION_CHANGES('请先保存当前应用的修改')
+  }
+  if (connection && connections.get(windowKey) !== connection) {
+    throw SdkErrorCode.APP_RUNTIME_EXPIRED('应用已重新加载，请重新关闭窗口')
   }
 }
 export async function prepareApplicationsForSystemUpdate() {
@@ -436,13 +468,15 @@ export async function invokeApplicationTool(
   ) {
     throw ErrorCode.INTERNAL_APPLICATION_TOOL_AUTHORIZATION_EXPIRED()
   }
-  await open({ appId: a.appId })
-  // Rendering creates the iframe before its load callback establishes the channel.
+  const opening = open({ appId: a.appId })
+  const windowKey = navigation.application?.appId === a.appId ? navigation.windowKey ?? a.appId : a.appId
+  await opening
+  // Window creation can precede the SDK handshake.
   const started = Date.now()
-  while (!connections.has(a.appId) && Date.now() - started < 15000) {
+  while (!connections.has(windowKey) && Date.now() - started < 15000) {
     await new Promise((r) => setTimeout(r, 30))
   }
-  const connection = connections.get(a.appId)
+  const connection = connections.get(windowKey)
   if (!connection) {
     throw ErrorCode.INTERNAL_APPLICATION_NOT_OPEN()
   }
@@ -474,21 +508,22 @@ export async function invokeDeclaredApplicationTool(
   )
 }
 export function cancelApplicationInteractions(appId: string) {
-  void connections
-    .get(appId)
-    ?.promise
-    .then((connection) => connection.cancelInteractions())
-    .catch(() => {})
+  for (const connection of connections.values()) {
+    if (connection.appId === appId) {
+      void connection.promise.then((client) => client.cancelInteractions()).catch(() => {})
+    }
+  }
 }
 
 /** Wait for the existing SDK handshake before acknowledging a native cold-start request. */
 export async function waitForApplicationRuntime(appId: string, signal?: AbortSignal) {
+  const windowKey = navigation.application?.appId === appId ? navigation.windowKey ?? appId : appId
   const deadline = Date.now() + 20_000
   while (Date.now() < deadline) {
     if (signal?.aborted) {
       throw SdkErrorCode.REQUEST_CANCELLED()
     }
-    const connection = connections.get(appId)
+    const connection = connections.get(windowKey)
     if (connection) {
       await connection.promise
       return

@@ -2,6 +2,8 @@
 import type { AiMemory, MemoryKind, MemoryView } from '@t-box/shared'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { backFromApplication } from '../../core/navigation'
 import { request } from '../../core/network'
@@ -216,7 +218,7 @@ onBeforeUnmount(() => controller?.abort())
           记忆服务暂未开放，你仍可以管理已保存的信息。
         </p>
         <div class="memory-settings">
-          <label><span>使用记忆<small>在之后的对话中参考已确认的信息</small></span><input
+          <label><span>使用记忆<small>在之后的对话中参考已确认的信息</small></span><FormControl
             type="checkbox"
             :checked="data.settings.enabled"
             :disabled="busy"
@@ -226,8 +228,8 @@ onBeforeUnmount(() => controller?.abort())
                 ($event.target as HTMLInputElement).checked,
               )
             "
-          ></label>
-          <label><span>自动整理建议<small>后台提取偏好与阶段目标，确认后才会生效</small></span><input
+          /></label>
+          <label><span>自动整理建议<small>后台提取偏好与阶段目标，确认后才会生效</small></span><FormControl
             type="checkbox"
             :checked="data.settings.autoExtract"
             :disabled="busy || !data.settings.enabled || !data.available"
@@ -237,7 +239,7 @@ onBeforeUnmount(() => controller?.abort())
                 ($event.target as HTMLInputElement).checked,
               )
             "
-          ></label>
+          /></label>
         </div>
         <div class="memory-toolbar">
           <div
@@ -266,11 +268,11 @@ onBeforeUnmount(() => controller?.abort())
             <AppIcon name="plus" :size="15" />添加
           </button>
         </div>
-        <label class="memory-search"><AppIcon name="search" :size="16" /><input
+        <label class="memory-search"><AppIcon name="search" :size="16" /><FormControl
           v-model="query"
           placeholder="搜索记忆"
           aria-label="搜索记忆"
-        ></label>
+        /></label>
         <p v-if="data.extraction.queued" class="memory-helper">
           {{ data.extraction.queued }} 条消息等待后台整理，稍后刷新查看建议。
         </p>
@@ -325,15 +327,15 @@ onBeforeUnmount(() => controller?.abort())
             </div>
             <h2>{{ item.label }}</h2>
             <p class="memory-content">{{ item.content }}</p>
-            <details v-if="item.sources.length">
-              <summary>来自对话</summary>
+            <Disclosure v-if="item.sources.length">
+              <template #summary>来自对话</template>
               <blockquote
                 v-for="source in item.sources"
                 :key="source.messageId"
               >
                 {{ source.excerpt }}
               </blockquote>
-            </details>
+            </Disclosure>
             <footer>
               <small>{{
                 item.origin === 'manual'
@@ -372,13 +374,14 @@ onBeforeUnmount(() => controller?.abort())
       :busy="busy"
       @close="editing = null"
     ><form class="memory-form" @submit.prevent="save">
-      <label>名称<input
+      <label>名称<FormControl
         v-model="label"
         maxlength="80"
         placeholder="例如：回答习惯"
         required
-      ></label><label>记住的信息<textarea
+      /></label><label>记住的信息<FormControl
         v-model="content"
+        multiline
         maxlength="800"
         rows="4"
         placeholder="例如：我喜欢简洁回答，需要时再展开说明。"
@@ -399,13 +402,13 @@ onBeforeUnmount(() => controller?.abort())
           </button>
         </div>
       </fieldset>
-      <label>有效天数<small>留空表示长期保留</small><input
+      <label>有效天数<small>留空表示长期保留</small><FormControl
         v-model.number="ttlDays"
         type="number"
         min="1"
         max="3650"
         placeholder="长期"
-      ></label>
+      /></label>
       <p
         v-if="formError"
         class="form-error"
@@ -650,7 +653,7 @@ onBeforeUnmount(() => controller?.abort())
   color: #8a9a90;
   margin-bottom: 14px;
 }
-.memory-list summary {
+.memory-list :deep(summary) {
   cursor: pointer;
 }
 .memory-list blockquote {

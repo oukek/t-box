@@ -3,6 +3,8 @@ import type { BabyRecord, BabyRecordKind } from '@t-box/baby-diary-contracts'
 import type { RecordPage } from './runtime'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
 import DateField from '@t-box/ui-kit/DateSheetField.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BabyDoodle from './BabyDoodle.vue'
 import QuickActionCard from './QuickActionCard.vue'
@@ -168,16 +170,16 @@ onBeforeUnmount(() => {
         :options="options"
       />
       <div class="search-field">
-        <input
+        <FormControl
           v-model="query"
           aria-label="搜索记录"
           placeholder="搜索那些小瞬间"
           maxlength="80"
-        ><button class="text-button" type="submit">搜索</button>
+        /><button class="text-button" type="submit">搜索</button>
       </div>
     </form>
-    <details class="date-filters">
-      <summary>按日期筛选<span v-if="from || to"> · 已筛选</span></summary>
+    <Disclosure class="date-filters">
+      <template #summary>按日期筛选<span v-if="from || to"> · 已筛选</span></template>
       <div class="two-columns">
         <label>从<DateField
           v-model="from"
@@ -189,7 +191,7 @@ onBeforeUnmount(() => {
           clearable
         /></label>
       </div>
-    </details>
+    </Disclosure>
     <p
       v-if="error"
       class="error"

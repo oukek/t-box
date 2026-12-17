@@ -18,6 +18,7 @@ import Foundation
         return page
       }, progress: { done, total, bytes in check(done == total && bytes == page.count) })
     check(try store.has("notes", digest))
+    check(try store.verifiedBytes("notes", digest) == page.count)
     check(count == 1)
     try store.prepare(
       "notes", digest, base: "https://apps.test/notes/\(digest)/", filesJson: json,
@@ -65,6 +66,17 @@ import Foundation
       _ = try store.read("notes", digest, path: "index.html", files: ["index.html": hash])
       preconditionFailure("local corruption accepted")
     } catch {}
+    check(try store.verifiedBytes("notes", digest) == nil)
+    check(try Data(contentsOf: store.directory("notes", digest).appendingPathComponent("index.html")) == Data("tampered".utf8))
+    check(try !store.has("notes", digest))
+    try store.prepareBundled("notes", digest, filesJson: json, read: { _ in page })
+    check(try store.has("notes", digest))
+    let marker = try store.directory("notes", digest).appendingPathComponent(".ready")
+    try Data("invalid".utf8).write(to: marker)
+    check(try !store.has("notes", digest))
+    try store.prepareBundled("notes", digest, filesJson: json, read: { _ in page })
+    try FileManager.default.removeItem(at: store.directory("notes", digest).appendingPathComponent("index.html"))
+    check(try !store.has("notes", digest))
     try store.remove("notes", digest)
     check(try !store.has("notes", digest))
     print("Native package integrity, offline loopback launch, atomic failure and repair passed")

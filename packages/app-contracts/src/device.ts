@@ -5,8 +5,11 @@ export type DevicePermission = 'prompt' | 'granted' | 'denied' | 'restricted' | 
 export interface DeviceCapabilityStatus {
   capability: DeviceCapability
   supported: boolean
+  fallback?: 'native-download'
   declared: boolean
   authorized: boolean
+  /** Operating-system permission, when the host can report it independently. */
+  systemPermission?: DevicePermission
 }
 export interface DeviceEnvironment {
   protocol: typeof DEVICE_PROTOCOL_VERSION
@@ -56,4 +59,20 @@ export const deviceCapabilityLabels: Readonly<Record<DeviceCapability, string>> 
   'calendar.remove': '删除系统日历事件',
   'share.present': '打开系统分享',
   'system.openSettings': '打开系统设置',
+}
+
+export type HostCapability = DeviceCapability | 'camera' | 'photos' | 'files'
+export interface CapabilityStatus {
+  capability: HostCapability
+  supported: boolean
+  declared: boolean
+  installationGranted: boolean
+  /** null for user-mediated file selection, which has no persistent app grant. */
+  authorized: boolean | null
+  systemPermission?: DevicePermission
+  foreground: boolean
+  requiresForeground: boolean
+  available: boolean
+  reason?: 'old-host' | 'unsupported' | 'undeclared' | 'installation' | 'background' | 'consent' | 'denied' | 'system'
+  fallback?: 'native-download' | 'files' | 'in-app' | 'settings' | 'activate' | 'request' | 'update'
 }

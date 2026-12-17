@@ -1,3 +1,4 @@
+import type { RecognizedBillDraft } from '@t-box/shared'
 import type { QueryRunner } from 'typeorm'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -6,14 +7,16 @@ import { ledgerTools } from '@t-box/ledger-server/ai/tools'
 import { createCategoryRepository } from '@t-box/ledger-server/categories/repository'
 import { nextOccurrence } from '@t-box/ledger-server/features/planning'
 import { LedgerScheduler } from '@t-box/ledger-server/features/worker'
-import { cents } from '@t-box/ledger-server/finance/money'
+import { cents, money } from '@t-box/ledger-server/finance/money'
 import { today } from '@t-box/ledger-server/ledgers/validation'
 import {
   aggregateSummary,
   createBillRepository,
 } from '@t-box/ledger-server/repository'
+import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { createDataSource } from '../src/db/data-source.js'
+import { ErrorCode as ApiErrorCode } from '../src/error-codes.js'
 import { PlatformService } from '../src/platform/service.js'
 import { fixtureOss } from './oss-fixture.js'
 
@@ -97,6 +100,107 @@ try {
     [book.id, editor.user.id],
   )
   const categories = await call('GET', root + '/categories', token)
+  const groupList = await call('GET', root + '/category-groups', token)
+  assert.equal(groupList.filter((row: any) => row.type === 'expense').length, 8)
+  assert.equal(categories.find((row: any) => row.label === '水果').groupId, 'expense-food')
+  const originalQuotaCheck = p.recognition.check
+  const originalRecognition = p.recognition.text
+  const fruitCategory = categories.find((category: any) => category.label === '水果')
+  let recognitionCalls = 0
+  let enteredRecognition!: () => void
+  let releaseRecognition!: () => void
+  const recognitionStarted = new Promise<void>((resolve) => {
+    enteredRecognition = resolve
+  })
+  const recognitionGate = new Promise<void>((resolve) => {
+    releaseRecognition = resolve
+  })
+  const picture = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#eee' } }).png().toBuffer()
+  const recognitionKey = randomUUID()
+  let recognizedAttachmentId = ''
+  p.recognition.text = async (caller, input, operationId) => {
+    recognitionCalls++
+    assert.equal(caller.user.id, owner.user.id)
+    assert.ok(operationId)
+    assert.equal(input.supportsVision, true)
+    assert.ok(input.content.some((part) => part.type === 'input_image' && /^https:\/\/fixture\.oss-cn-hangzhou\.aliyuncs\.com\/uploads\/resources\/application-files\/[a-f0-9]+\?x-oss-signature=fixture$/.test(part.image_url)))
+    assert.ok([...activeRunners].every((runner) => !runner.isTransactionActive), 'model calls must not hold a DB transaction')
+    enteredRecognition()
+    await recognitionGate
+    return JSON.stringify({ isBill: true, multipleTransactions: false, currency: 'CNY', type: 'expense', amount: '28.5', date: '2026-12-01', categoryId: fruitCategory.id, groupId: 'untrusted-parent', note: '水果店 苹果' })
+  }
+  try {
+    p.recognition.check = async () => {
+      throw ApiErrorCode.QUOTA_INSUFFICIENT()
+    }
+    assert.deepEqual(await call('GET', root + '/recognition-availability', token), { available: false })
+    await call('POST', root + '/bills/recognize', token, { text: '买早餐十元' }, 402)
+    await call('GET', root + '/recognition-access', token, undefined, 402)
+    await call('POST', root + '/bills/recognize-image', token, { base64: picture.toString('base64') }, 402)
+    assert.equal(recognitionCalls, 0, 'no quota must not invoke recognition')
+    p.recognition.check = async () => {}
+    assert.deepEqual(await call('GET', root + '/recognition-availability', token), { available: true })
+    await call('GET', root + '/recognition-availability', outsider.token, undefined, 404)
+    await call('GET', root + '/recognition-access', token)
+    await call('POST', root + '/bills/recognize-image', outsider.token, { base64: picture.toString('base64') }, 404)
+    const attach = { name: 'receipt.jpg', base64: picture.toString('base64'), purpose: 'recognition' }
+    const uploadKey = randomUUID()
+    const receipt = await call('POST', root + '/attachment-resources', token, attach, 200, uploadKey)
+    recognizedAttachmentId = receipt.id
+    resources.push({ id: receipt.id, userId: owner.user.id })
+    assert.equal(receipt.mimeType, 'image/jpeg')
+    const objectCount = oss.objects.size
+    assert.deepEqual(await call('POST', root + '/attachment-resources', token, attach, 200, uploadKey), receipt)
+    assert.equal(oss.objects.size, objectCount, 'upload retry must reuse the stored image')
+    assert.equal((await call('GET', root + '/attachment-resources/' + receipt.id, token)).path, undefined)
+    const fromReceipt = { resourceId: receipt.id }
+    await call('POST', root + '/bills/recognize-image', editor.token, fromReceipt, 404)
+    assert.equal(recognitionCalls, 0)
+    const billsBeforeRecognition = (await call('GET', root + '/bills', token)).length
+
+    // Another request can consume the remaining quota while the user previews the photo.
+    p.recognition.check = async () => {
+      throw ApiErrorCode.QUOTA_INSUFFICIENT()
+    }
+    const denied = await app.inject({
+      method: 'POST',
+      url: root + '/bills/recognize-image',
+      headers: { 'authorization': `Bearer ${token}`, 'idempotency-key': randomUUID() },
+      payload: fromReceipt,
+    })
+    assert.equal(denied.statusCode, 402)
+    assert.equal(denied.json().error.code, 'QUOTA_INSUFFICIENT')
+    assert.equal(recognitionCalls, 0, 'quota lost after the preflight must stop the model')
+    assert.equal((await call('GET', root + '/bills', token)).length, billsBeforeRecognition)
+    p.recognition.check = async () => {}
+
+    const runningRecognition = call('POST', root + '/bills/recognize-image', token, fromReceipt, 200, recognitionKey)
+    await recognitionStarted
+    await call('POST', root + '/bills/recognize-image', token, fromReceipt, 409, recognitionKey)
+    releaseRecognition()
+    const recognized = await runningRecognition
+    assert.equal(recognized.amount, '28.50')
+    assert.equal(recognized.categoryId, fruitCategory.id)
+    assert.equal(recognized.groupId, 'expense-food', 'parent must be resolved from the book, not trusted model output')
+    assert.deepEqual(await call('POST', root + '/bills/recognize-image', token, fromReceipt, 200, recognitionKey), recognized)
+    assert.equal(recognitionCalls, 1, 'a repeated request must not invoke or charge the model again')
+    await call('POST', root + '/bills/recognize-image', token, { base64: Buffer.concat([picture, Buffer.from('different')]).toString('base64') }, 409, recognitionKey)
+    assert.equal((await call('GET', root + '/bills', token)).length, billsBeforeRecognition, 'recognition never creates a bill')
+    p.recognition.text = async (_actor, input) => {
+      recognitionCalls++
+      assert.ok(input.content.some((part) => part.type === 'input_image' && part.image_url.startsWith('data:image/jpeg;base64,')))
+      return 'invalid JSON'
+    }
+    const invalidRecognitionKey = randomUUID()
+    await call('POST', root + '/bills/recognize-image', token, { base64: picture.toString('base64') }, 422, invalidRecognitionKey)
+    await call('POST', root + '/bills/recognize-image', token, { base64: picture.toString('base64') }, 409, invalidRecognitionKey)
+    assert.equal(recognitionCalls, 2)
+    await call('POST', root + '/bills/recognize-image', token, { base64: 'not an image' }, 400)
+  } finally {
+    releaseRecognition()
+    p.recognition.text = originalRecognition
+    p.recognition.check = originalQuotaCheck
+  }
   const systemExpense = categories.find((c: any) => c.type === 'expense')
   const expense = await call(
     'POST',
@@ -105,6 +209,9 @@ try {
     { type: 'expense', label: '自定义测试支出', icon: 'other' },
     201,
   )
+  await call('PATCH', root + '/categories/' + expense.id, token, { groupId: 'expense-food' })
+  await call('PATCH', root + '/categories/' + expense.id, token, { groupId: 'income-work' }, 400)
+  assert.equal((await call('GET', root + '/categories', token)).find((row: any) => row.id === expense.id).groupId, 'expense-food')
   const income = categories.find((c: any) => c.type === 'income')
   const otherExpense = categories.filter((c: any) => c.type === 'expense')[1]
   await call(
@@ -227,6 +334,11 @@ try {
     root + '/statistics?period=year&value=2026',
     token,
   )
+  assert.equal(stats.accountBalance, '900.00')
+  assert.equal(stats.accountCount, 2)
+  assert.equal(stats.comparison.income, '0.00')
+  assert.equal(stats.categories.find((row: any) => row.category === expense.id).groupId, 'expense-food')
+  assert.equal(stats.categorySeries.filter((row: any) => row.type === 'expense').reduce((sum: bigint, row: any) => sum + cents(row.amount), 0n), 8000n)
   assert.equal(stats.expense, '80.00')
   assert.equal(stats.income, '200.00')
   assert.equal(stats.currentReceivable, '220.00')
@@ -646,6 +758,9 @@ try {
     categoryId: null,
     amount: '10',
   })
+  const monthBudgetStats = await call('GET', root + '/statistics?period=month&value=' + today().slice(0, 7), token)
+  assert.equal(monthBudgetStats.budget.amount, '10.00')
+  assert.equal(monthBudgetStats.budget.spent, monthBudgetStats.expense)
   await scheduler.tick()
   assert.ok(
     (await call('GET', root + '/notices', token)).some(
@@ -814,7 +929,7 @@ try {
       )),
       revision: 0,
     },
-    { ...unchanged, revision: 0 },
+    { ...unchanged, revision: 0, accountBalance: money(cents(unchanged.accountBalance) + cents(originalBalance) - 7500n) },
   )
   await Promise.all(
     [1, 2].map(() =>
@@ -1351,6 +1466,73 @@ try {
     ).length,
     3,
   )
+  const confirmedReceiptBill = await call('POST', root + '/bills', token, {
+    ...bill('expense', '28.50', '确认识别结果'),
+    category: fruitCategory.id,
+    attachmentResourceIds: [recognizedAttachmentId],
+  }, 201)
+  const confirmedFiles = await call('GET', root + `/records/bill/${confirmedReceiptBill.id}/attachments`, token)
+  assert.deepEqual(confirmedFiles.map((file: { resourceId: string }) => file.resourceId), [recognizedAttachmentId])
+  const content = await call('GET', root + `/attachments/${confirmedFiles[0].id}/content`, editor.token)
+  assert.equal(content.mimeType, 'image/jpeg')
+  const recognize = root + '/bills/recognize'
+  const description = '买水果花了十八元，收到稿费五百元'
+  const items = [
+    { kind: 'settlement', settlementId: 1, type: 'expense', categoryId: fruitCategory.id, currency: 'CNY', amount: '18', note: '水果' },
+    { kind: 'settlement', settlementId: 2, type: 'income', categoryId: income.id, currency: 'CNY', amount: '500', note: '稿费' },
+  ]
+  let modelCalls = 0
+  p.recognition.check = async () => {}
+  p.recognition.text = async (_caller, request) => {
+    modelCalls++
+    if (!request.supportsVision) {
+      assert.equal(request.content.length, 1)
+      const part = request.content[0]!
+      assert.equal(part.type, 'input_text')
+      assert.equal(JSON.parse(part.text).description, description)
+      return JSON.stringify({ isBill: true, settlementCount: 2, settlements: items })
+    }
+    assert.ok(request.content.some((part) => part.type === 'input_image' && part.image_url.startsWith('https://fixture.')))
+    return JSON.stringify({ isBill: true, settlementCount: 2, settlements: [
+      { kind: 'item', amount: '12' },
+      { kind: 'item', amount: '8' },
+      ...items.map((item) => ({ ...item, date: d })),
+      { kind: 'summary', amount: '518' },
+    ] })
+  }
+  try {
+    const key = randomUUID()
+    const sourceImage = { resourceId: recognizedAttachmentId }
+    await call('POST', recognize, token, { text: '   ' }, 400)
+    await call('POST', recognize, token, { ...sourceImage, text: description }, 400)
+    await call('POST', recognize, outsider.token, { text: description }, 404)
+    const textResult = await call('POST', recognize, token, { text: description }, 200, key)
+    assert.deepEqual(textResult.drafts.map((row: RecognizedBillDraft) => [row.type, row.amount, row.date]), [
+      ['expense', '18.00', today()],
+      ['income', '500.00', today()],
+    ])
+    assert.deepEqual(await call('POST', recognize, token, { text: description }, 200, key), textResult)
+    await call('POST', recognize, token, sourceImage, 409, key)
+    const fromImage = await call('POST', recognize, token, sourceImage)
+    assert.equal(modelCalls, 2)
+    const payload = { items: fromImage.drafts.map((row: RecognizedBillDraft) => ({
+      kind: 'bill',
+      input: { type: row.type, amount: row.amount, date: row.date, category: row.categoryId, note: row.note, accountId: null, attachmentResourceIds: [recognizedAttachmentId] },
+    })) }
+    const batchKey = randomUUID()
+    const saved = await call('POST', root + '/batch', token, payload, 200, batchKey)
+    assert.deepEqual(await call('POST', root + '/batch', token, payload, 200, batchKey), saved)
+    assert.equal(saved.items.length, 2)
+    const attachments = (index: number) => root + '/records/bill/' + saved.items[index].result.id + '/attachments'
+    const firstFile = (await call('GET', attachments(0), token))[0]
+    await call('DELETE', attachments(0) + '/' + firstFile.id, token, {})
+    const secondFile = (await call('GET', attachments(1), token))[0]
+    assert.equal(secondFile.resourceId, recognizedAttachmentId)
+    assert.equal((await call('GET', root + '/attachments/' + secondFile.id + '/content', token)).mimeType, 'image/jpeg')
+  } finally {
+    p.recognition.text = originalRecognition
+    p.recognition.check = originalQuotaCheck
+  }
   console.log(
     `Ledger features: ${checks} REST checks; atomic rollback, idempotency, permissions, balances, refunds, reimbursement, imports, worker and 100-row AI consent passed.`,
   )

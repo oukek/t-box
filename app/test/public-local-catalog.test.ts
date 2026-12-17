@@ -41,3 +41,8 @@ test('untrusted app IDs, account apps, same-origin code, invalid content paths a
   assert.throws(() => parse([release, release]))
   assert.deepEqual(parse([]), [])
 })
+test('old local catalogs with orphaned action declarations can still start', () => {
+  const [local] = parse([release])
+  const [restored] = parse([{ ...local!, actions: [{ id: 'write', title: '写入', description: '写入', version: 1, effect: 'write', background: false, inputSchema: { type: 'object', properties: {} } }] }])
+  assert.deepEqual(restored, local)
+})

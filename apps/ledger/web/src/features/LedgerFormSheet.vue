@@ -2,6 +2,7 @@
 import type { FormValues, LedgerFormField } from './form'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { ref } from 'vue'
 import AttachmentPicker from './AttachmentPicker.vue'
 
@@ -49,7 +50,7 @@ const formId = `ledger-feature-form-${Math.random().toString(36).slice(2)}`
           <label
             v-if="field.kind === 'checkbox'"
             class="feature-check"
-          ><input v-model="values[field.key]" type="checkbox">{{
+          ><FormControl v-model="values[field.key]" type="checkbox" />{{
             field.label
           }}</label>
           <div v-else class="form-field">
@@ -71,9 +72,10 @@ const formId = `ledger-feature-form-${Math.random().toString(36).slice(2)}`
               :label="`选择${field.label}`"
               :disabled="busy"
               @update:model-value="values[field.key] = $event"
-            /><textarea
+            /><FormControl
               v-else-if="field.kind === 'textarea'"
               :id="`${formId}-${field.key}`"
+              multiline
               :value="String(values[field.key] ?? '')"
               :maxlength="field.max ?? 200"
               :required="field.required"
@@ -81,7 +83,7 @@ const formId = `ledger-feature-form-${Math.random().toString(36).slice(2)}`
               @input="
                 values[field.key] = ($event.target as HTMLTextAreaElement).value
               "
-            /><input
+            /><FormControl
               v-else
               :id="`${formId}-${field.key}`"
               v-model="values[field.key]"
@@ -89,7 +91,7 @@ const formId = `ledger-feature-form-${Math.random().toString(36).slice(2)}`
               :inputmode="field.kind === 'money' ? 'decimal' : undefined"
               :maxlength="field.max ?? 200"
               :required="field.required"
-            ><small v-if="field.hint" class="feature-hint">{{
+            /><small v-if="field.hint" class="feature-hint">{{
               field.hint
             }}</small>
           </div>

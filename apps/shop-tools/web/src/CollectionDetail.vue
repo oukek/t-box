@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CollectedProduct as Product, SourceSku as Variant } from '@t-box/shop-tools-contracts'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import Modal from '@t-box/ui-kit/Modal.vue'
 import { computed, ref, watch } from 'vue'
@@ -275,10 +276,10 @@ watch(() => props.product, () => {
         <h4>
           规格明细
         </h4>
-        <details v-if="product.variants.length" class="collection-storefront-all-variants">
-          <summary>
+        <Disclosure v-if="product.variants.length" class="collection-storefront-all-variants">
+          <template #summary>
             查看全部 {{ product.variants.length }} 条规格与价格
-          </summary><div class="table-scroll">
+          </template><div class="table-scroll">
             <table>
               <thead>
                 <tr>
@@ -316,7 +317,7 @@ watch(() => props.product, () => {
               </tbody>
             </table>
           </div>
-        </details>
+        </Disclosure>
         <p v-else class="muted">
           接口未返回规格明细
         </p>

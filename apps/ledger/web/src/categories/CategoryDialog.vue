@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { BillCategory } from '@t-box/ledger-contracts'
+import type { BillCategory, CategoryGroup } from '@t-box/ledger-contracts'
 import { ledgerCategoryIcons as defaultCategoryIcons } from '@t-box/ledger-contracts'
-import { AppIcon, Modal } from '@t-box/ui-kit'
+import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { featureApi, useFeatureAction } from '../features/api'
 import { application, createRequestId } from '../runtime'
@@ -25,7 +26,10 @@ const uploading = ref(false)
 const saving = ref(false)
 const preview = ref('')
 const nameInput = ref<HTMLInputElement>()
+const groups = ref<CategoryGroup[]>([])
+const groupOptions = computed(() => groups.value.filter((group) => group.type === props.type).map((group) => ({ value: group.id, label: group.label })))
 const form = reactive({
+  groupId: '',
   label: '',
   icon: 'other',
   iconId: null as string | null,
@@ -64,8 +68,14 @@ watch(
     window.visualViewport?.addEventListener('resize', updateViewport)
     window.visualViewport?.addEventListener('scroll', updateViewport)
     window.addEventListener('resize', updateViewport)
+    void featureApi(props.ledgerId).get<CategoryGroup[]>('/category-groups').then((rows) => {
+      groups.value = rows
+    }).catch(() => {
+      action.error.value = '大类读取失败，请关闭后重试'
+    })
     const c = props.category
     Object.assign(form, {
+      groupId: c?.groupId ?? `${props.type}-other`,
       label: c?.label ?? '',
       icon: c?.icon ?? 'other',
       iconId: c?.iconId ?? null,
@@ -128,7 +138,7 @@ async function save() {
     }
     const body = props.category
       ? { ...form, label }
-      : { type: props.type, label, icon: form.icon, iconId: form.iconId }
+      : { type: props.type, label, icon: form.icon, iconId: form.iconId, groupId: form.groupId }
     const result = await action.run(
       `category:${props.category?.id ?? 'new'}`,
       body,
@@ -144,6 +154,8 @@ async function save() {
       emit('saved', {
         ...props.category,
         ...form,
+        groupLabel: groups.value.find((group) => group.id === form.groupId)?.label,
+        groupSortOrder: groups.value.find((group) => group.id === form.groupId)?.sortOrder,
         id: result.id,
         type: props.category?.type ?? props.type,
         label,
@@ -173,13 +185,18 @@ async function save() {
   >
     <form class="category-form" @submit.prevent="save">
       <fieldset :disabled="busy">
-        <label class="form-field"><span class="field-label">分类名称</span><input
-          ref="nameInput"
+        <label class="form-field"><span class="field-label">所属大类</span><SheetSelect
+          v-model="form.groupId"
+          :options="groupOptions"
+          label="选择大类"
+        /></label>
+        <label class="form-field"><span class="field-label">分类名称</span><FormControl
+          :ref="(el) => { nameInput = (el as { $el?: HTMLInputElement } | null)?.$el }"
           v-model="form.label"
           maxlength="40"
           required
           placeholder="例如：宠物、兼职"
-        ></label>
+        /></label>
         <div class="icon-heading">
           <span class="field-label">分类图标</span><span class="chosen-icon"><img
             v-if="preview"
@@ -238,15 +255,15 @@ async function save() {
         }}</span></FileTrigger>
         <p class="icon-hint">PNG、JPEG、WebP，最大 10 MB，自动压缩为图标。</p>
         <div v-if="category" class="category-options">
-          <label class="form-field"><span class="field-label">排序（越小越靠前）</span><input
+          <label class="form-field"><span class="field-label">排序（越小越靠前）</span><FormControl
             v-model.number="form.sortOrder"
             type="number"
             min="0"
             max="100000"
             required
-          ></label>
+          /></label>
           <div class="category-checks">
-            <label><input v-model="form.active" type="checkbox">启用分类</label><label><input v-model="form.pinned" type="checkbox">置顶分类</label>
+            <label><FormControl v-model="form.active" type="checkbox" />启用分类</label><label><FormControl v-model="form.pinned" type="checkbox" />置顶分类</label>
           </div>
         </div>
         <p

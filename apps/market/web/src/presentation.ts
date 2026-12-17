@@ -15,6 +15,7 @@ export const matchesFilter = (entry: MarketApp, filter: MarketFilter) => filter 
 
 const permissions: Record<string, string> = {
   'calculator.calculate': '执行数学计算',
+  'storage.sync': '将指定的本地记录同步到当前账号的云端空间',
   'storage': '保存应用偏好与本地记录',
   'api.request': '访问本应用的数据',
   'files': '上传与读取你选择的文件',
@@ -26,6 +27,13 @@ const permissions: Record<string, string> = {
 }
 export const permissionLabel = (permission: string) => permissions[permission] || permission
 /** Keep every executable grant intact; summarize app-owned methods without leaking RPC names into consent UI. */
-export function permissionItems(entry: MarketApp) {
-  return [...new Set(entry.release.permissions.map((permission) => permissions[permission] || (permission.startsWith(`${entry.release.appId}.`) ? `访问「${entry.release.manifest.name}」内的数据与功能` : permission.startsWith('events.') ? '接收本应用的数据变更通知' : permission)))]
+export function permissionItems(entry: MarketApp, addedOnly = false) {
+  const grants = entry.installation?.grants ?? []
+  const required = addedOnly ? entry.release.permissions.filter((permission) => !grants.includes(permission)) : entry.release.permissions
+  return [...new Set(required.map((permission) => permissions[permission] || (permission.startsWith(`${entry.release.appId}.`) ? `访问「${entry.release.manifest.name}」内的数据与功能` : permission.startsWith('events.') ? '接收本应用的数据变更通知' : permission)))]
+}
+
+export function permissionReviewKey(entry: MarketApp) {
+  const { installation, release } = entry
+  return JSON.stringify([release.releaseId, installation?.status, installation?.releaseId, installation?.generation, [...(installation?.grants ?? [])].sort()])
 }

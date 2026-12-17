@@ -5,7 +5,7 @@ import {
 } from '@t-box/errors'
 
 const apiErrors = defineApiErrors({
-  ACCOUNT_LOGIN_REQUIRED: { statusCode: 409, message: '至少保留一种登录方式。解绑手机号前请绑定微信；解绑微信前请绑定手机号。' },
+  ACCOUNT_LOGIN_REQUIRED: { statusCode: 409, message: '至少保留一种可用的登录方式，请先绑定其他登录方式。' },
   ACCOUNT_BINDING_STALE: { statusCode: 409, message: '登录方式已变化，请重新打开账号设置后操作' },
   REVIEW_ACCOUNT_INVALID: { statusCode: 400, message: '请检查审核手机号、昵称及 6 位固定验证码' },
   REVIEW_ACCOUNT_ISOLATED: { statusCode: 403, message: '审核测试账号不能绑定、更换或关联其他登录账号' },
@@ -32,6 +32,8 @@ const apiErrors = defineApiErrors({
   CHECKOUT_ACCOUNT_MISMATCH: { statusCode: 409, message: '当前账号与下单账号不一致，请明确确认是否为对方付款' },
   CHECKOUT_PAYER_CHANGED: { statusCode: 409, message: '此订单已由另一微信账号发起支付，请返回原设备核对订单后重新下单' },
   PROFILE_AVATAR_INVALID: { statusCode: 400, message: '请选择不超过 2 MB 的 JPG、PNG 或 WebP 图片作为头像' },
+  APPLE_LOGIN_DISABLED: { statusCode: 503, message: '通过 Apple 登录暂不可用' },
+  APPLE_LOGIN_FAILED: { statusCode: 400, message: 'Apple 授权未完成或已过期，请重新登录' },
   WECHAT_LOGIN_DISABLED: { statusCode: 503, message: '微信登录尚未开放，请联系管理员完成公众号配置' },
   WECHAT_LOGIN_INVALID: { statusCode: 400, message: '微信登录请求无效，请重新发起登录' },
   WECHAT_LOGIN_EXPIRED: { statusCode: 410, message: '本次微信登录已失效，请重新获取二维码或授权' },
@@ -1266,6 +1268,7 @@ const internalErrors = defineInternalErrors('API', {
   INTERNAL_DUPLICATE_MODULE: '应用模块重复注册',
   INTERNAL_DUPLICATE_RESOURCE_ADAPTER: '资源适配器重复注册',
   INTERNAL_DUPLICATE_SKILL: '技能重复注册',
+  INTERNAL_DUPLICATE_WRITE_ACTION: 'Duplicate write action',
   INTERNAL_EMPTY_APPLICATION_RESPONSE: 'Empty application response',
   INTERNAL_ENABLED_ADMINISTRATOR_NOT_FOUND: 'Enabled administrator not found',
   INTERNAL_ENCRYPTED_PAYMENT_RESOURCE_HAS_NO_PAYLOAD:

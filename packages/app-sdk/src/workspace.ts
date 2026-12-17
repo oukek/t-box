@@ -46,13 +46,14 @@ export function workspaceClient(call: Call, listen: (handler: (event: Applicatio
         return entry
       },
       /** The business writer must use revision as an idempotency key. Failed drafts remain pending. */
-      synchronize<T>(write: (draft: Draft<T>) => Promise<void>, onError: (error: unknown) => void) {
+      synchronize<T>(write: (draft: Draft<T>, signal: AbortSignal) => Promise<void>, onError: (error: unknown) => void) {
+        const controller = new AbortController()
+        const { signal } = controller
         let running = false
-        let stopped = false
         let reachable = false
         let pending = false
         async function flush() {
-          if (stopped) {
+          if (signal.aborted) {
             return
           }
           if (running) {
@@ -62,23 +63,27 @@ export function workspaceClient(call: Call, listen: (handler: (event: Applicatio
           running = true
           try {
             for (const draft of await list<T>()) {
-              if (stopped) {
+              if (signal.aborted) {
                 break
               }
               try {
-                await write(draft)
-                if (!stopped) {
+                await write(draft, signal)
+                if (!signal.aborted) {
                   await remove(draft.key, draft.revision)
                 }
               } catch (error) {
-                onError(error)
+                if (!signal.aborted) {
+                  onError(error)
+                }
               }
             }
           } catch (error) {
-            onError(error)
+            if (!signal.aborted) {
+              onError(error)
+            }
           } finally {
             running = false
-            if (pending && !stopped) {
+            if (pending && !signal.aborted) {
               pending = false
               void flush()
             }
@@ -103,7 +108,7 @@ export function workspaceClient(call: Call, listen: (handler: (event: Applicatio
           }
         })
         function stop() {
-          stopped = true
+          controller.abort(SdkErrorCode.REQUEST_CANCELLED())
           changes.delete(changed)
           unsubscribe()
           endSession()

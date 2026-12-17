@@ -43,7 +43,9 @@ connectAppClient({
           h(Page, { ...runtime.params, openRevision: runtime.revision }),
         ]),
     }).mount(root)
-    connection.ready()
+    connection.ready({ resources: { onSleepChange: (value) => {
+      runtime.sleeping = value
+    } } })
     void loadPreferences()
     window.addEventListener('pagehide', () => connection.client.dispose(), {
       once: true,

@@ -13,12 +13,12 @@ export function createMomentsModule(): ApplicationModule {
   }
 }
 
+export { accountLifecycle } from './account-lifecycle.js'
 export { momentsEntities } from './entities.js'
+export { momentsRoutes } from './public-routes.js'
+
 export { applicationRelease } from './release.js'
+
 export { momentsSchema } from './schema.js'
 
 export { MomentsService } from './workspace.js'
-
-export { accountLifecycle } from './account-lifecycle.js'
-
-export { momentsRoutes } from './public-routes.js'

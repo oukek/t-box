@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CalendarEvent, CalendarException, CalendarOccurrence, CalendarTodo } from '@t-box/calendar-contracts'
+import { focusCommandInput } from '@t-box/app-web-sdk'
 import {
   calendarDayInfo,
   calendarKinds,
@@ -16,7 +17,9 @@ import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import { calendarCells } from '@t-box/ui-kit/calendar'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { calendarApi } from './api'
 import CalendarBackup from './CalendarBackup.vue'
 import CalendarEventEditor from './CalendarEventEditor.vue'
@@ -55,6 +58,7 @@ const todosByDay = computed(() => {
 })
 const events = ref<CalendarEvent[]>([])
 const loading = ref(false)
+const loadError = ref('')
 const error = ref('')
 const kind = ref('')
 const truncated = ref(false)
@@ -65,11 +69,24 @@ const detailEvent = ref<CalendarEvent | null>(null)
 const deleting = ref(false)
 const deleteOpen = ref(false)
 const mutationBusy = ref(false)
-const systemCalendarAvailable = ref(false)
+const loadProgress = ref(0)
+watch(() => {
+  if (loading.value) {
+    return { state: 'busy', progress: loadProgress.value } as const
+  }
+  if (mutationBusy.value || deleting.value) {
+    return { state: 'busy' } as const
+  }
+  return error.value ? { state: 'error' } as const : {}
+}, (status) => {
+  void application.client.dock.set(status).catch(() => {})
+})
+const systemCalendarLabel = ref('')
 const exportNotice = ref('')
 let exportKey = crypto.randomUUID()
 void application.client.device.getCapabilities().then((environment) => {
-  systemCalendarAvailable.value = environment.capabilities.some((capability) => capability.capability === 'calendar.presentCreate' && capability.declared && (capability.supported || environment.platform === 'web'))
+  const entry = environment.capabilities.find((item) => item.capability === 'calendar.presentCreate' && item.declared)
+  systemCalendarLabel.value = entry?.supported ? '添加到系统日历' : entry?.fallback === 'native-download' ? '在 App 中添加到系统日历' : ''
 }).catch(() => {})
 watch([details, detailEvent], () => {
   exportKey = crypto.randomUUID()
@@ -266,6 +283,7 @@ function edit() {
 }
 async function load() {
   const ticket = ++loadVersion
+  loadError.value = ''
   todos.value = []
   todoError.value = false
   if (!identity.signedIn) {
@@ -277,7 +295,11 @@ async function load() {
   if (view.value !== 'anniversaries' && (!kind.value || kind.value === 'task')) {
     void calendarApi.todos(range.value.from, range.value.to).then((result) => {
       if (ticket === loadVersion) {
-        todos.value = result.data
+        if (Array.isArray(result?.data)) {
+          todos.value = result.data
+        } else {
+          todoError.value = true
+        }
       }
     }).catch(() => {
       if (ticket === loadVersion) {
@@ -285,9 +307,16 @@ async function load() {
       }
     })
   }
+  loadProgress.value = 0
   loading.value = true
   error.value = ''
   try {
+    function completed<T>(value: T) {
+      if (ticket === loadVersion && loading.value) {
+        loadProgress.value += 50
+      }
+      return value
+    }
     const [result, list] = await Promise.all([
       calendarApi.occurrences(
         range.value.from,
@@ -295,10 +324,15 @@ async function load() {
         timezone,
         search.value,
         kind.value,
-      ),
-      calendarApi.events(search.value),
+      ).then(completed),
+      calendarApi.events(search.value).then(completed),
     ])
     if (ticket !== loadVersion) {
+      return
+    }
+    // Validate both responses before replacing either half of the current view.
+    if (!Array.isArray(result?.data?.occurrences) || typeof result.data.truncated !== 'boolean' || !Array.isArray(list?.data)) {
+      loadError.value = '日程数据格式异常，请重新读取'
       return
     }
     occurrences.value = result.data.occurrences
@@ -306,7 +340,7 @@ async function load() {
     truncated.value = result.data.truncated
   } catch (cause) {
     if (ticket === loadVersion) {
-      error.value = cause instanceof Error ? cause.message : '日历读取失败'
+      loadError.value = cause instanceof Error ? cause.message : '日历读取失败'
     }
   } finally {
     if (ticket === loadVersion) {
@@ -326,34 +360,60 @@ watch(search, () => {
 })
 watch(
   () => [props.date, props.view, props.eventId, props.openRevision],
-  async () => {
+  async (_, _previous, onCleanup) => {
+    const eventId = props.eventId
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
     selected.value = props.date ?? today()
     view.value = props.view ?? 'month'
     await load()
-    if (props.eventId) {
+    if (current && eventId) {
       try {
-        detailEvent.value = (await calendarApi.get(props.eventId)).data
-        details.value =
-          occurrences.value.find((o) => o.event.id === props.eventId) ?? null
+        const event = (await calendarApi.get(eventId)).data
+        if (current) {
+          detailEvent.value = event
+          details.value = occurrences.value.find((o) => o.event.id === eventId) ?? null
+        }
       } catch (cause) {
-        error.value = cause instanceof Error ? cause.message : '读取事件失败'
+        if (current) {
+          error.value = cause instanceof Error ? cause.message : '读取事件失败'
+        }
       }
     }
   },
   { immediate: true },
 )
-function refreshVisible() {
-  if (!document.hidden && identity.signedIn) {
+watch([selected, view], ([date, view]) => {
+  void application.client.navigation.setRestorePoint({ date, view }).catch(() => {})
+}, { immediate: true })
+const searchBox = ref<HTMLElement>()
+const commands = application.client.commands.register([
+  { id: 'new', title: '新建日程', shortcut: 'Mod+Enter', run: newEvent },
+  { id: 'search', title: '搜索日程', shortcut: 'Mod+/', run: () => focusCommandInput(searchBox.value?.querySelector('input')) },
+]).catch(() => undefined)
+let initialized = false
+const stopLifecycle = application.client.system.subscribe('lifecycle', (state) => {
+  if (initialized && state === 'active' && identity.signedIn) {
     void load()
   }
-}
-onMounted(() => {
-  window.addEventListener('focus', refreshVisible)
-  document.addEventListener('visibilitychange', refreshVisible)
+  initialized = true
 })
+const reminders = useTemplateRef<InstanceType<typeof ReminderSettings>>('reminders')
+const settings = application.client.settings.register([{
+  id: 'reminders',
+  title: '提醒设置',
+  async open() {
+    await nextTick()
+    reminders.value?.reveal()
+  },
+}]).catch(() => undefined)
 onBeforeUnmount(() => {
-  window.removeEventListener('focus', refreshVisible)
-  document.removeEventListener('visibilitychange', refreshVisible)
+  void settings.then((group) => group?.dispose()).catch(() => {})
+  void commands.then((group) => group?.dispose()).catch(() => {})
+  void application.client.dock.clear().catch(() => {})
+  stopLifecycle()
   holidayController?.abort()
   loadVersion++
   clearTimeout(searchTimer)
@@ -458,11 +518,11 @@ async function remove() {
       <button class="button button-secondary" @click="application.client.navigation.open({ appId: 'profile' })">登录</button>
     </p>
     <div class="calendar-tools">
-      <label class="calendar-search"><AppIcon name="search" :size="16" /><input
+      <label ref="searchBox" class="calendar-search"><AppIcon name="search" :size="16" /><FormControl
         v-model="search"
         aria-label="搜索日历事件"
         placeholder="搜索标题、地点、备注"
-      ></label><SheetSelect
+      /></label><SheetSelect
         v-model="kind"
         :options="[{ value: '', label: '全部类型' }, ...calendarKinds]"
         label="筛选事件类型"
@@ -478,6 +538,14 @@ async function remove() {
         <AppIcon name="refresh" :size="18" />
       </button>
     </div>
+    <p
+      v-if="loadError"
+      class="temporal-error"
+      role="alert"
+    >
+      {{ loadError }}
+      <button class="temporal-text-button" @click="load">重试</button>
+    </p>
     <p
       v-if="error"
       class="temporal-error"
@@ -783,7 +851,7 @@ async function remove() {
           {{ event.recurrence.frequency === "none" ? "单次" : "重复" }}</small>
       </button>
     </section>
-    <ReminderSettings />
+    <ReminderSettings ref="reminders" />
     <CalendarBackup @changed="load" />
     <CalendarEventEditor
       :open="editorOpen"
@@ -906,10 +974,10 @@ async function remove() {
             跳过这一次
           </button>
         </div>
-        <details v-if="singleStates.length" class="calendar-backup">
-          <summary>
+        <Disclosure v-if="singleStates.length" class="calendar-backup">
+          <template #summary>
             已完成 / 跳过的单次日程（{{ singleStates.length }}）
-          </summary>
+          </template>
           <div
             v-for="state in singleStates"
             :key="state.date"
@@ -924,15 +992,15 @@ async function remove() {
               恢复
             </button>
           </div>
-        </details>
+        </Disclosure>
         <p v-if="exportNotice" role="status">{{ exportNotice }}</p>
         <div class="temporal-actions">
           <button
-            v-if="systemCalendarAvailable"
+            v-if="systemCalendarLabel"
             class="button button-secondary"
             :disabled="mutationBusy"
             @click="exportSystemCalendar"
-          >添加到系统日历</button>
+          >{{ systemCalendarLabel }}</button>
           <button
             class="button button-secondary"
             :disabled="mutationBusy"

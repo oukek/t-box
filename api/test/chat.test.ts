@@ -319,6 +319,38 @@ test('fixture executes skill → server write → client request, waits for owne
   assert.equal((events.at(-1) as { code: string }).code, 'REQUEST_ID_CONFLICT')
 })
 
+test('large category receipts use journal pages before writing a single bill', async (t) => {
+  const categories = fakeCategories()
+  const original = await categories.list()
+  const extra = Array.from({ length: 85 }, (_, i) => ({
+    ...original[0]!,
+    id: randomUUID(),
+    label: `自定义分类 ${i}`,
+    groupId: 'expense-food',
+    groupLabel: '吃喝餐饮',
+  }))
+  // The first page offers only fallbacks, and an exact match on the second
+  // page should stop paging despite additional categories still being available.
+  const catalog = [...extra.slice(0, 42), ...original, ...extra.slice(42)]
+  const { connection, events, rows } = setup(t, {
+    capabilityLoading: 'deferred',
+    categories: { ...categories, list: async () => catalog },
+  })
+  send(connection, '午餐 28')
+  await until(() => events.some((event) => event.type === 'tool.request' || event.type === 'run.finished'))
+  const completed = events.flatMap((event) => event.type === 'tool.update' && event.tool.status === 'completed' ? [event.tool.name] : [])
+  assert.equal(completed.filter((name) => name === 'categories_list').length, 1)
+  assert.equal(completed.filter((name) => name === 'tool_result_read').length, 2)
+  assert.equal(completed.filter((name) => name === 'bills_create').length, 1)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0]?.category, 'food')
+  const request = events.find((event) => event.type === 'tool.request')
+  assert.ok(request && request.name === 'app_open')
+  await connection.receive({ type: 'tool.result', runId: request.runId, callId: request.callId, result: { ok: true, data: { appId: 'ledger' } } })
+  await until(() => finished(events).length === 1)
+  assert.equal(finished(events)[0]!.status, 'completed', JSON.stringify(finished(events)[0]!.snapshot.messages.at(-1)?.error))
+})
+
 test('fixture rejects ambiguous/negative/conditional/multiple-amount text and asks before a missing amount write', async (t) => {
   const { connection, events, rows } = setup(t)
   for (const text of [

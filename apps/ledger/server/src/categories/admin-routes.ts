@@ -6,6 +6,15 @@ export function registerLedgerCategoryAdministration(
   service: CategoryPresetAdministration,
   authenticate: (r: FastifyRequest) => Promise<{ id: string }>,
 ) {
+  app.get('/ledger/category-groups', async () => ({ data: await service.groups() }))
+  app.post('/ledger/category-groups', async (r) => {
+    await authenticate(r)
+    return { data: await service.saveGroup(r.body) }
+  })
+  app.patch<{ Params: { id: string } }>('/ledger/category-groups/:id', async (r) => {
+    await authenticate(r)
+    return { data: await service.saveGroup(r.body, r.params.id) }
+  })
   app.get('/ledger/category-presets', async () => ({
     data: await service.list(),
   }))

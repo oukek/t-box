@@ -12,6 +12,7 @@ import {
 } from '@t-box/baby-diary-contracts'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import DateField from '@t-box/ui-kit/DateSheetField.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { reactive, ref } from 'vue'
 import MediaThumb from './MediaThumb.vue'
 import {
@@ -194,7 +195,7 @@ async function save() {
       </div>
       <template v-if="draft.measurement">
         <div class="measurement-inputs">
-          <label>身长 / 身高 · cm<input
+          <label>身长 / 身高 · cm<FormControl
             v-model="height"
             type="number"
             min="10"
@@ -202,7 +203,7 @@ async function save() {
             step="0.1"
             inputmode="decimal"
             placeholder="例如 65.5"
-          ></label><label>体重 · kg<input
+          /></label><label>体重 · kg<FormControl
             v-model="weight"
             type="number"
             min="0.1"
@@ -210,7 +211,7 @@ async function save() {
             step="0.001"
             inputmode="decimal"
             placeholder="例如 7.25"
-          ></label><label>头围 · cm<input
+          /></label><label>头围 · cm<FormControl
             v-model="head"
             type="number"
             min="10"
@@ -218,7 +219,7 @@ async function save() {
             step="0.1"
             inputmode="decimal"
             placeholder="例如 42.0"
-          ></label>
+          /></label>
         </div>
         <label>测量方式<SheetSelect
           v-model="draft.measurement.method"
@@ -231,14 +232,14 @@ async function save() {
         /></label>
       </template>
       <label>{{ kind === "measurement" ? "标题（可选）" : "标题"
-      }}<input
+      }}<FormControl
         v-model="draft.title"
         maxlength="100"
         :required="kind !== 'measurement'"
         :placeholder="
           kind === 'milestone' ? '今天有了哪个第一次？' : '给今天起个小标题'
         "
-      ></label>
+      /></label>
       <div v-if="kind === 'milestone'" class="chips">
         <button
           v-for="title in milestonePresets"
@@ -251,18 +252,19 @@ async function save() {
         </button>
       </div>
       <label>{{ kind === "measurement" ? "测量备注" : "这一刻，想记住…"
-      }}<textarea
+      }}<FormControl
         v-model="draft.text"
+        multiline
         rows="5"
         maxlength="10000"
         placeholder="一些小细节，以后回看也会很珍贵。"
       />
       </label>
-      <label>标签（用逗号分隔）<input
+      <label>标签（用逗号分隔）<FormControl
         v-model="tagText"
         maxlength="210"
         placeholder="日常，开心的一天"
-      ></label>
+      /></label>
       <div class="section-heading">
         <h3>
           照片与附件 <small>{{ draft.assetIds.length }}/20</small>

@@ -4,6 +4,10 @@ import {
 } from '@t-box/errors'
 
 const apiErrors = defineApiErrors({
+  RECOGNITION_INVALID: { statusCode: 422, message: '未能识别有效账单，请补充交易信息或手动记账' },
+  RECOGNITION_PENDING: { statusCode: 409, message: '账单正在识别，请稍候，不要重复提交' },
+  RECOGNITION_FAILED: { statusCode: 409, message: '识别未完成，请重新发起识别' },
+  RECOGNITION_UNAVAILABLE: { statusCode: 503, message: '账单识别服务尚未配置' },
   BATCH_SCOPE: {
     statusCode: 403,
     message: '批量操作不能跨账本或用户',

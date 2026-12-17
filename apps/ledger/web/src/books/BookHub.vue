@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { LedgerInput } from '@t-box/ledger-contracts'
+import type { SharedReceipt } from '../incomingShare'
 import { AppIcon, BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { requestApplicationAuthorization } from '../applicationAuthorization'
 import LedgerPage from '../bills/LedgerPage.vue'
 import LedgerTools from '../features/LedgerTools.vue'
-import { sharedAttachmentError, sharedAttachments } from '../incomingShare'
+import { sharedAttachmentError, sharedAttachments, sharedReceipt } from '../incomingShare'
 import {
   backFromApplication,
   navigation,
@@ -18,6 +20,7 @@ import { booksApi } from './booksApi'
 import BookSettings from './BookSettings.vue'
 import { bookState, loadBooks, selectBook, selectedBook } from './bookStore'
 import DebtsPanel from './DebtsPanel.vue'
+import SharedReceiptBookPicker from './SharedReceiptBookPicker.vue'
 import StatisticsPanel from './StatisticsPanel.vue'
 
 const props = defineProps<{
@@ -25,9 +28,17 @@ const props = defineProps<{
   month?: string
   billId?: string
   openRevision?: number
+  incomingShare?: string
 }>()
 const toolsRef = ref<InstanceType<typeof LedgerTools>>()
+const receiptPicker = ref<InstanceType<typeof SharedReceiptBookPicker>>()
 const bookId = ref(props.ledgerId || '')
+const receiptTarget = ref<{ ledgerId: string, receipt: SharedReceipt }>()
+const receiptForBook = computed(() =>
+  receiptTarget.value?.ledgerId === bookId.value && receiptTarget.value.receipt.id === sharedReceipt.value?.id
+    ? receiptTarget.value.receipt
+    : undefined,
+)
 const tab = ref<'records' | 'debts' | 'statistics' | 'settings' | 'tools'>(
   'records',
 )
@@ -94,6 +105,15 @@ async function enter(id: string) {
   password.value = ''
   error.value = ''
   await openApplication({ appId: 'ledger', params: { ledgerId: id } })
+}
+async function enterSharedReceipt(ledgerId: string, shareId: string) {
+  if (sharedReceipt.value?.id === shareId) {
+    await enter(ledgerId)
+    const receipt = sharedReceipt.value
+    if (bookId.value === ledgerId && receipt?.id === shareId) {
+      receiptTarget.value = { ledgerId, receipt: { ...receipt } }
+    }
+  }
 }
 async function back() {
   if (tab.value === 'tools' && toolsRef.value?.hasSelection) {
@@ -187,8 +207,17 @@ async function lock() {
   }
 }
 watch(
-  () => props.ledgerId,
-  (id) => {
+  () => sharedReceipt.value?.id,
+  () => {
+    receiptTarget.value = undefined
+  },
+)
+watch(
+  () => [props.ledgerId, props.incomingShare] as const,
+  ([id, incoming]) => {
+    if (!id && incoming) {
+      return
+    }
     bookId.value = id || ''
     if (id) {
       selectBook(id)
@@ -226,7 +255,16 @@ watch(
 <template>
   <section class="book-hub">
     <p
-      v-if="sharedAttachments"
+      v-if="sharedReceipt"
+      class="feature-hint"
+      role="status"
+    >已收到分享图片。<button
+      type="button"
+      class="text-button"
+      @click="receiptPicker?.show()"
+    >选择账本记账</button></p>
+    <p
+      v-else-if="sharedAttachments"
       class="feature-hint"
       role="status"
     >已收到分享。请选择可记账的账本，在收支页面导入附件并填写账单。</p>
@@ -340,31 +378,31 @@ watch(
         <h2>解锁账本</h2>
         <p>你已是成员。解锁后查看记录和统计。</p>
         <form v-if="!resetVisible" @submit.prevent="unlock">
-          <label class="form-field">账本密码<input
+          <label class="form-field">账本密码<FormControl
             v-model="password"
             type="password"
             autocomplete="off"
             required
             maxlength="128"
-          ></label><button class="button button-primary" :disabled="busy">
+          /></label><button class="button button-primary" :disabled="busy">
             {{ busy ? "正在解锁…" : "解锁账本" }}
           </button>
         </form>
         <form v-else @submit.prevent="reset">
-          <label class="form-field">你的账号密码<input
+          <label class="form-field">你的账号密码<FormControl
             v-model="accountPassword"
             type="password"
             autocomplete="current-password"
             required
             maxlength="128"
-          ></label><label class="form-field">新账本密码<input
+          /></label><label class="form-field">新账本密码<FormControl
             v-model="nextPassword"
             type="password"
             autocomplete="new-password"
             minlength="6"
             maxlength="128"
             placeholder="留空可关闭账本密码"
-          ></label><button class="button button-primary" :disabled="busy">
+          /></label><button class="button button-primary" :disabled="busy">
             重置账本密码
           </button>
         </form>
@@ -434,6 +472,7 @@ watch(
           :month="month"
           :bill-id="billId"
           :open-revision="openRevision"
+          :shared-receipt="receiptForBook"
         /><DebtsPanel
           v-if="tab === 'debts' && book.template !== 'daily'"
           :key="book.id"
@@ -465,6 +504,7 @@ watch(
       <p>账本不存在或你已不再是成员。</p>
     </div>
   </section>
+  <SharedReceiptBookPicker ref="receiptPicker" @choose="enterSharedReceipt" />
   <BottomSheet
     :open="modal !== null"
     :title="modal === 'create' ? '创建账本' : '加入账本'"
@@ -477,12 +517,12 @@ watch(
       <fieldset class="form-fields" :disabled="busy">
         <legend class="sr-only">账本信息</legend>
         <template v-if="modal === 'create'">
-          <label class="form-field">账本名称<input
+          <label class="form-field">账本名称<FormControl
             v-model="form.name"
             required
             maxlength="40"
             placeholder="例如：家庭日常、朋友往来"
-          ></label><label class="form-field">账本类型<SheetSelect
+          /></label><label class="form-field">账本类型<SheetSelect
             v-model="form.template"
             label="选择账本类型"
             :disabled="busy"
@@ -503,25 +543,25 @@ watch(
                 description: '管理应收、应付和收还款',
               },
             ]"
-          /></label><label class="form-field">账本密码（选填）<input
+          /></label><label class="form-field">账本密码（选填）<FormControl
             v-model="newPassword"
             type="password"
             autocomplete="new-password"
             minlength="6"
             maxlength="128"
             placeholder="至少 6 个字符"
-          ></label>
+          /></label>
           <p class="muted">
             收入和支出分类会复制一份默认分类到此账本，之后可自行添加。
           </p>
         </template><label
           v-else
           class="form-field"
-        >邀请链接或邀请码<input
+        >邀请链接或邀请码<FormControl
           v-model="joinLink"
           required
           placeholder="粘贴朋友分享的邀请链接"
-        ></label>
+        /></label>
       </fieldset>
       <p
         v-if="error"

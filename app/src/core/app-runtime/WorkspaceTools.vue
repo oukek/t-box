@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Capacitor } from '@capacitor/core'
-import { SdkErrorCode } from '@t-box/app-sdk'
 import { Modal } from '@t-box/ui-kit'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { copyText } from '../clipboard'
-import { openApplication } from '../navigation'
-import { identity } from '../session'
-import { appCatalog } from './catalog'
-import { assignShare, clearAssignedShare, dismissIncoming, filePanel, incomingShare, shareAwaitingReceipt } from './workspacePanel'
+import { hasWindowBar } from '../viewport'
+import { beginFileDrag, endFileDrag, fileDrag, finishFileDrag, prepareFileDrag } from './fileDrag'
+import { chooseFileReceiver } from './incomingShares'
+import { filePanel } from './workspacePanel'
+import { clipboardRoutes, currentFileRoutes, exportWorkspaceFile } from './workspaceRoutes'
 
 const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
 const url = ref('')
@@ -15,19 +15,38 @@ const text = ref('')
 const error = ref('')
 const zoom = ref(false)
 const busy = ref(false)
+const shareFailed = ref(false)
+const routes = computed(() => filePanel.value?.file && currentFileRoutes(filePanel.value.file))
+const saveLabel = computed(() => routes.value?.save === 'download' ? '下载文件' : '另存为')
+const unavailable = computed(() => {
+  const panel = filePanel.value
+  if (!panel || panel.action === 'preview') {
+    return ''
+  }
+  if (panel.action === 'share') {
+    return routes.value?.share ? '' : '当前环境不支持分享此文件。'
+  }
+  if (panel.action === 'save') {
+    return routes.value?.save ? '' : '当前环境不支持保存文件。'
+  }
+  const clipboard = clipboardRoutes(navigator.clipboard, globalThis.ClipboardItem, typeof document.execCommand === 'function')
+  if (panel.action === 'read') {
+    return clipboard.read ? '' : '当前环境不支持读取剪贴板，请在应用内手动粘贴。'
+  }
+  if (typeof panel.value === 'string') {
+    return clipboard.text ? '' : '请选中下方文字手动复制。'
+  }
+  return clipboard.png ? '' : '当前环境不支持复制图片。'
+})
 const labels = { read: '读取剪贴板', write: '复制到剪贴板', preview: '附件预览', save: '另存为', share: '分享文件' }
-const targets = computed(() => appCatalog.entries.filter((entry) => {
-  const permissions = (entry.installedRelease ?? entry.release).permissions
-  const share = incomingShare.value
-  return entry.installation?.status === 'active' && share && (!share.text || permissions.includes('shares.receive.text')) && share.files.every((file) => permissions.includes('shares.receive.files') || (file.type.startsWith('image/') && permissions.includes('shares.receive.images')))
-}))
-watch(() => identity.user?.id, clearAssignedShare)
 watch(filePanel, async (panel, _, onCleanup) => {
+  fileDrag.value = undefined
   busy.value = false
   url.value = ''
   text.value = ''
   error.value = ''
   zoom.value = false
+  shareFailed.value = false
   if (panel?.action !== 'preview' || !panel.file) {
     return
   }
@@ -42,17 +61,33 @@ watch(filePanel, async (panel, _, onCleanup) => {
     }
   }
 })
-async function perform(action?: 'save' | 'share') {
+function dragSupported() {
+  return hasWindowBar.value && 'draggable' in HTMLElement.prototype && window.matchMedia('(any-pointer: fine)').matches
+}
+async function perform(action?: 'save' | 'share' | 'open-with' | 'drag') {
   const p = filePanel.value
   if (!p || busy.value) {
     return
   }
   busy.value = true
+  error.value = ''
   const operation = action || p.action
   try {
     p.check()
     if (operation === 'preview') {
       return p.finish(true)
+    }
+    if (operation === 'open-with' && p.file) {
+      chooseFileReceiver(p.file)
+      return p.finish(true)
+    }
+    if (operation === 'drag' && p.file && p.windowKey) {
+      if (!dragSupported()) {
+        chooseFileReceiver(p.file)
+        return p.finish(true)
+      }
+      prepareFileDrag(p.windowKey, p.file, p.check, () => p.finish(true))
+      return
     }
     if (operation === 'write') {
       if (typeof p.value === 'string') {
@@ -61,46 +96,21 @@ async function perform(action?: 'save' | 'share') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': p.value! })])
       }
     } else if (operation === 'read') {
-      const items = navigator.clipboard.read ? await navigator.clipboard.read() : []
+      const items = typeof navigator.clipboard.read === 'function' ? await navigator.clipboard.read() : []
       const png = items.find((i) => i.types.includes('image/png'))
       const plain = items.find((i) => i.types.includes('text/plain'))
-      const result = { text: plain ? await (await plain.getType('text/plain')).text() : items.length ? '' : await navigator.clipboard.readText(), image: png && await png.getType('image/png') }
+      const result = { text: plain ? await (await plain.getType('text/plain')).text() : items.length || !navigator.clipboard.readText ? '' : await navigator.clipboard.readText(), image: png && await png.getType('image/png') }
       p.check()
       if (filePanel.value === p) {
         p.finish(result)
       }
       return
-    } else {
-      const file = p.file!
-      if (Capacitor.getPlatform() === 'ios' || window.__TBOX_DESKTOP_KEY__) {
-        const { exportNativeFile } = await import('./exportNativeFile')
-        const done = await exportNativeFile(file, operation)
-        if (filePanel.value === p) {
-          p.finish(done)
-        }
-        return
+    } else if (operation === 'save' || operation === 'share') {
+      const done = await exportWorkspaceFile(p.file!, operation, p.signal, p.check)
+      if (filePanel.value === p) {
+        p.finish(done && (p.action !== 'share' || operation === 'share'))
       }
-      if (operation === 'share') {
-        if (!navigator.canShare?.({ files: [file] })) {
-          throw SdkErrorCode.DEVICE_UNSUPPORTED('当前浏览器不支持分享此文件，可使用另存为')
-        }
-        await navigator.share({ files: [file] })
-      } else {
-        const picker = (window as Window & { showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-        if (picker) {
-          const handle = await picker.call(window, { suggestedName: file.name })
-          const stream = await handle.createWritable()
-          await stream.write(file)
-          await stream.close()
-        } else {
-          const link = document.createElement('a')
-          const href = URL.createObjectURL(file)
-          link.href = href
-          link.download = file.name
-          link.click()
-          setTimeout(() => URL.revokeObjectURL(href), 60000)
-        }
-      }
+      return
     }
     if (filePanel.value === p) {
       p.finish(true)
@@ -110,9 +120,12 @@ async function perform(action?: 'save' | 'share') {
       return
     }
     if (cause instanceof DOMException && cause.name === 'AbortError') {
-      p.finish(false)
+      p.finish(p.action === 'read' ? null : false)
     } else {
-      error.value = cause instanceof Error ? cause.message : '操作失败'
+      if (operation === 'share') {
+        shareFailed.value = true
+      }
+      error.value = cause instanceof DOMException && cause.name === 'NotAllowedError' ? '系统未允许此操作，请检查权限后重试。' : cause instanceof Error ? cause.message : '操作失败'
     }
   } finally {
     if (filePanel.value === p) {
@@ -120,66 +133,11 @@ async function perform(action?: 'save' | 'share') {
     }
   }
 }
-async function receive(app: string) {
-  assignShare(app, identity.user?.id)
-  await openApplication({ appId: app, params: { incomingShare: '1' } })
-}
-let timer: ReturnType<typeof setInterval> | undefined
-let reading = false
-async function pollNative() {
-  if (reading || document.hidden) {
-    return
-  }
-  reading = true
-  try {
-    const { collectNativeIncoming } = await import('./incomingNative')
-    const value = await collectNativeIncoming(!incomingShare.value && !shareAwaitingReceipt())
-    if (value) {
-      incomingShare.value = value
-    }
-  } catch { /* Older released shells may not implement receiving. */ } finally {
-    reading = false
-  }
-}
-onBeforeUnmount(() => {
-  clearInterval(timer)
-  window.removeEventListener('focus', pollNative)
-})
-onMounted(async () => {
-  if (window.__TBOX_DESKTOP_KEY__ || Capacitor.getPlatform() === 'ios') {
-    void pollNative()
-    window.addEventListener('focus', pollNative)
-    timer = setInterval(pollNative, 5000)
-  }
-  const match = /^#receive-share=([a-f0-9-]{36})$/.exec(location.hash)
-  if (!('caches' in window) || (!match && !(await caches.has('tbox-incoming-share-v1')))) {
-    return
-  }
-  if (match) {
-    history.replaceState(null, '', location.pathname + location.search)
-  }
-  const cache = await caches.open('tbox-incoming-share-v1')
-  const keys = match ? [new URL('/__incoming/' + match[1], location.origin).href] : (await cache.keys()).map((request) => request.url)
-  for (const key of keys) {
-    const response = await cache.match(key)
-    if (!response) {
-      continue
-    }
-    if (Date.now() - Number(response.headers.get('x-received')) > 600000) {
-      await cache.delete(key)
-      continue
-    }
-    const id = new URL(key).pathname.split('/').pop()!
-    const data = await response.formData()
-    incomingShare.value = { id, discard: () => cache.delete(key), text: ['title', 'text', 'url'].map((k) => data.get(k)).filter(Boolean).join('\n'), files: data.getAll('files').filter((f): f is File => f instanceof File) }
-    break
-  }
-})
 </script>
 
 <template>
   <Modal
-    :open="!!filePanel"
+    :open="!!filePanel && !fileDrag"
     :title="filePanel ? labels[filePanel.action] : ''"
     @close="filePanel?.finish(filePanel.action === 'read' ? null : false)"
   >
@@ -197,41 +155,82 @@ onMounted(async () => {
         <pre v-else-if="text">{{ text }}</pre>
         <p v-else>此文件暂无可显示的预览。</p>
       </div>
+      <p v-if="unavailable">{{ unavailable }}</p>
+      <FormControl
+        v-if="filePanel.action === 'write' && typeof filePanel.value === 'string' && (unavailable || error)"
+        :model-value="filePanel.value"
+        aria-label="手动复制内容"
+        multiline
+        readonly
+      />
       <p v-if="error" role="alert">{{ error }}</p>
     </template>
     <template #footer>
       <button
-        v-if="filePanel?.action === 'preview'"
+        v-if="routes?.save && (filePanel?.action === 'preview' || (filePanel?.action === 'share' && (shareFailed || unavailable)))"
         class="button"
         :disabled="busy"
         @click="perform('save')"
-      >另存为</button>
+      >{{ saveLabel }}</button>
       <button
-        v-if="filePanel?.action === 'preview'"
+        v-if="filePanel?.action === 'preview' && routes?.share"
         class="button"
         :disabled="busy"
         @click="perform('share')"
       >分享</button>
       <button
+        v-if="filePanel?.action === 'preview'"
+        class="button button-secondary"
+        :disabled="busy"
+        @click="perform('open-with')"
+      >打开方式</button>
+      <button
+        v-if="filePanel?.action === 'preview' && filePanel.windowKey && dragSupported()"
+        class="button button-secondary"
+        :disabled="busy"
+        @click="perform('drag')"
+      >拖放到其他应用</button>
+      <button
+        v-if="unavailable"
+        class="button button-secondary"
+        :disabled="busy"
+        @click="filePanel?.finish(filePanel.action === 'read' ? null : false)"
+      >关闭</button>
+      <button
+        v-else
         class="button"
         :disabled="busy"
         @click="perform()"
-      >{{ filePanel?.action === 'preview' ? '完成' : '继续' }}</button></template>
+      >{{ filePanel?.action === 'preview' ? '完成' : filePanel?.action === 'save' ? saveLabel : '继续' }}</button></template>
   </Modal>
-  <Modal
-    :open="!!incomingShare"
-    title="用哪个应用接收？"
-    @close="dismissIncoming"
-  >
-    <p>{{ incomingShare?.files.map(f => f.name).join('、') || incomingShare?.text.slice(0, 160) }}</p>
-    <button
-      v-for="m in targets"
-      :key="m.release.manifest.id"
-      class="button"
-      @click="receive(m.release.manifest.id)"
-    >{{ m.release.manifest.name }}</button>
-    <p v-if="!targets.length">当前应用无法接收这种内容。</p>
-  </Modal>
+  <Teleport to="body">
+    <section
+      v-if="fileDrag"
+      class="workspace-file-drag"
+      aria-label="在应用间传递文件"
+    >
+      <div
+        class="workspace-file-handle"
+        draggable="true"
+        @dragstart="beginFileDrag"
+        @dragend="endFileDrag"
+      >{{ fileDrag.share.files[0]?.name }}</div>
+      <p v-if="fileDrag.error" role="alert">{{ fileDrag.error }}</p>
+      <p v-else>把文件拖到另一个已打开的窗口。</p>
+      <div class="workspace-file-actions">
+        <button
+          type="button"
+          class="button button-secondary"
+          @click="filePanel?.finish(false)"
+        >取消</button>
+        <button
+          type="button"
+          class="button"
+          @click="finishFileDrag()"
+        >打开方式</button>
+      </div>
+    </section>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -255,5 +254,33 @@ onMounted(async () => {
 .workspace-preview pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.workspace-file-drag {
+  position: fixed;
+  z-index: 80;
+  inset-block-start: calc(var(--tbox-topbar-bottom) + 12px);
+  inset-inline-end: 16px;
+  width: min(300px, calc(100% - 32px));
+  padding: 12px;
+  border: 1px solid var(--border, #e4e8ec);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  box-shadow: 0 8px 24px #0d213a30;
+}
+.workspace-file-handle {
+  padding: 8px;
+  border: 1px dashed var(--accent, #315d50);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  cursor: grab;
+}
+.workspace-file-drag p {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.workspace-file-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>

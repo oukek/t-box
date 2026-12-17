@@ -7,12 +7,14 @@ import sharp from 'sharp'
 import { createVault, digest } from '../src/admin/crypto.js'
 import { createApp } from '../src/app.js'
 import { createDataSource } from '../src/db/data-source.js'
+import { CredentialAccount } from '../src/identity/account-entities.js'
 import { NativeActionSessions } from '../src/identity/native-sessions.js'
 import { WechatAccountConfiguration } from '../src/identity/wechat-configuration.js'
-import { WechatAccountEntity, WechatFlowEntity } from '../src/identity/wechat-entities.js'
+import { WechatFlowEntity } from '../src/identity/wechat-entities.js'
 import { WechatLoginService } from '../src/identity/wechat-login.js'
 import { PlatformService } from '../src/platform/service.js'
 import { assertDisposableDatabase, cleanupUsers } from './fixtures.js'
+import { cleanupWechatLogins, fixtureAppId } from './wechat-fixtures.js'
 
 const source = await createDataSource().initialize()
 assertDisposableDatabase(source.options.database)
@@ -44,7 +46,8 @@ const service = new WechatLoginService(configuration, platform.identity, transpo
 Object.assign(platform, { wechatLogin: service })
 const app = createApp({ platform, bills: {} as any, health: async () => ({ mysql: 'up', redis: 'down' }), taskWorker: false })
 const sockets: Awaited<ReturnType<typeof app.injectWS>>[] = []
-const account = { enabled: true, appId: 'wx1234567890abcdef', appSecret: 'fixtureSecret1234567890', frontendUrl: 'https://tboxos.cn', revision: 0 }
+const account = { enabled: true, appId: fixtureAppId(), appSecret: 'fixtureSecret1234567890', frontendUrl: 'https://tboxos.cn', revision: 0 }
+const alternateId = fixtureAppId()
 const secret = () => randomBytes(32).toString('hex')
 async function start(kind: WechatLoginFlow['kind'], parentId?: string, silent = false) {
   const proof = secret()
@@ -137,9 +140,9 @@ try {
   assert.equal(scanned.session, undefined, 'Scanning alone cannot issue either device session')
   assert.equal((await poll(qr)).session, undefined, 'Scanning alone does not log in the desktop')
   assert.equal(scanned.user!.id, direct.user!.id, 'The same WeChat identity on another device restores the same account')
-  assert.equal(scanned.user!.nickname, wxNickname, 'A successful profile authorization replaces the station nickname')
-  assert.equal(scanned.user!.avatarUrl, wxAvatar, 'A successful profile authorization replaces the station avatar')
-  assert.equal((await app.inject({ url: avatarUrl })).statusCode, 404, 'An uploaded avatar replaced by WeChat is no longer publicly served')
+  assert.equal(scanned.user!.nickname, '我的昵称', 'Reauthorizing a shared credential must preserve the business account nickname')
+  assert.equal(scanned.user!.avatarUrl, avatarUrl, 'Reauthorizing must preserve the uploaded avatar')
+  assert.equal((await app.inject({ url: avatarUrl })).statusCode, 200)
   const confirmations = await Promise.all([0, 1].map(() => service.confirm({ id: scan.id, secret: scan.secret, approve: true })))
   await pushed('complete')
   assert.ok(updates.find((event) => event.data?.status === 'complete')?.data.session?.token)
@@ -187,8 +190,9 @@ try {
     assert.equal((await app.inject({ method: 'POST', url: `/api/v1/auth/${path}`, payload: {} })).statusCode, 404)
   }
   const me = await app.inject({ url: '/api/v1/auth/me', headers: { authorization: `Bearer ${desktop.token}` } })
-  assert.equal(me.json().data.avatarUrl, wxAvatar)
-  assert.equal((await platform.billing.users(wxNickname))[0]!.avatarUrl, wxAvatar, 'The administration user list includes the authorized WeChat avatar and nickname')
+  assert.equal(me.json().data.nickname, '我的昵称')
+  assert.equal(me.json().data.avatarUrl, avatarUrl)
+  assert.equal((await platform.billing.users('我的昵称'))[0]!.avatarUrl, avatarUrl, 'The administration list shows the business account profile')
   const reset = await app.inject({ method: 'DELETE', url: '/api/v1/auth/avatar', headers: { authorization: `Bearer ${desktop.token}` } })
   assert.equal(reset.statusCode, 200)
   assert.equal(reset.json().data.avatarUrl, '')
@@ -205,14 +209,25 @@ try {
   const silentProof = { id: silent.id, secret: silent.secret }
   await assert.rejects(service.authorizeProfile(silentProof), /无效/, 'Profile authorization cannot skip the silent identity check')
   const usersBeforeSilent = await source.getRepository(AppUserEntity).count()
+  const bindingsBeforeSilent = await source.getRepository(CredentialAccount).count()
   const profilesBeforeSilent = profileRequests
   unionid = 'union_fixture_existing'
   const identified = await exchange(silent, 'silent')
   const [link] = await source.query('SELECT unionid_hash,unionid_cipher FROM wechat_union_identities WHERE app_id=? AND openid_hash=?', [account.appId, digest('openid_fixture_123456789')])
+  assert.ok(link, 'Silent login must retain a verified UnionID for an existing credential')
   assert.equal(link.unionid_hash, digest(unionid))
   assert.equal(vault.decrypt(link.unionid_cipher), unionid)
+  const unknown = await start('login', undefined, true)
+  const unconfirmed = await exchange(unknown, 'silent_unknown')
+  assert.equal(unconfirmed.requiresProfileAuthorization, true, 'UnionID alone cannot authorize an unknown OpenID')
+  assert.equal(unconfirmed.session, undefined)
+  assert.equal((await poll(unknown)).session, undefined)
   unionid = 'union_fixture_conflict'
-  await assert.rejects(exchange(await start('login', undefined, true), 'silent'), /关联冲突/)
+  const conflict = await start('login', undefined, true)
+  await assert.rejects(exchange(conflict, 'silent'), /关联冲突/)
+  assert.equal((await poll(conflict)).status, 'failed')
+  assert.equal((await poll(conflict)).session, undefined)
+  assert.equal(await source.getRepository(CredentialAccount).count(), bindingsBeforeSilent, 'Silent login never links or merges accounts')
   unionid = undefined
   assert.ok(identified.session)
   assert.equal(identified.requiresProfileAuthorization, undefined)
@@ -261,7 +276,6 @@ try {
   await source.getRepository(WechatFlowEntity).update({ id: silentExpired.id }, { expiresAt: new Date(Date.now() - 1) })
   await assert.rejects(service.authorizeProfile({ id: silentExpired.id, secret: silentExpired.secret }), /失效/)
   // Simulate another verified AppID returning the same UnionID and a different OpenID.
-  const alternateId = 'wxabcdef1234567890'
   await configuration.save({ ...account, appId: alternateId, revision: saved.revision }, randomUUID())
   unionid = 'union_fixture_existing'
   const linked = await exchange(await start('login'), 'fixture_another')
@@ -274,9 +288,7 @@ try {
 } finally {
   sockets.forEach((socket) => socket.terminate())
   await app.close()
-  await source.query('DELETE FROM wechat_union_identities WHERE app_id IN (?,?)', [account.appId, 'wxabcdef1234567890'])
-  await source.query('DELETE FROM wechat_login_flows')
+  await cleanupWechatLogins(source, account.appId, alternateId)
   await cleanupUsers(source, [...users])
-  await source.getRepository(WechatAccountEntity).clear()
   await source.destroy()
 }

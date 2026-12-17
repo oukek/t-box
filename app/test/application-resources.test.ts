@@ -67,6 +67,7 @@ test('bad version is quarantined without a retry loop, repair clears it, actual 
   await f.manager.open(pkg('b'))
   f.manager.quarantine(pkg('b'))
   await assert.rejects(f.manager.open(pkg('b')), /启动失败/)
+  await f.manager.open(pkg('b'), undefined, { subject: 'alice', generation: 2 })
   await f.manager.repair(pkg('b'))
   await f.manager.open(pkg('b'))
   f.manager.healthy('alice', pkg('b'))
@@ -116,7 +117,10 @@ test('recovery never commits after account/navigation changes, does not fake pen
   assert.equal(await recovery.recover(runtime, ports), true)
   assert.equal(await recovery.recover(runtime, ports), false)
   assert.equal(calls, 1)
-  assert.ok(f.manager.journal().quarantined.includes(pkg('b').entryUrl))
+  assert.ok(f.manager.isQuarantined(pkg('b'), runtime))
+  await assert.rejects(f.manager.open(pkg('b'), undefined, runtime), /启动失败/)
+  await f.manager.open(pkg('b'), undefined, { subject: 'bob', generation: 1 })
+  await f.manager.open(pkg('b'), undefined, { subject: 'alice', generation: 2 })
 })
 
 test('opening the current version keeps its background update package and prunes only older unused versions', async () => {
@@ -158,4 +162,58 @@ test('desktop opens bundled or installed resources offline and never downloads o
   await assert.rejects(manager.open(pkg('b')), /missing package/)
   await manager.prepare(pkg('b'))
   assert.equal((await manager.open(pkg('b'))).source, 'local')
+})
+
+test('rollback never crosses installation generations, uses a shipped baseline or retries identical bytes', async () => {
+  const { LaunchRecovery } = await import('../src/core/app-runtime/resources/recovery')
+  const f = fixture()
+  f.manager.healthy('alice', pkg('a'), 3)
+  const runtime = { ...pkg('b'), integrity: `sha256-${pkg('b').digest}`, origin: 'https://apps.test', protocol: 1 as const, generation: 4, subject: 'alice', permissions: [], clientTools: [] }
+  const recovery = new LaunchRecovery(f.manager)
+  const ports = { current: () => true, started() {
+    assert.fail('invalid fallback')
+  }, rollback: async () => assert.fail('unexpected rollback') }
+  assert.equal(await recovery.recover(runtime, ports), false)
+  assert.equal(await recovery.recover({ ...runtime, generation: 3, localOnly: true }, ports), false)
+  f.manager.healthy('alice', { ...pkg('b'), releaseId: 'other' }, 4)
+  assert.equal(await recovery.recover(runtime, ports), false)
+  assert.equal(f.manager.fallback('alice', 'notes', 'fail', 3)?.releaseId, 'notes-a')
+  assert.equal(f.manager.fallback('alice', 'notes', 'fail', 4)?.releaseId, 'other')
+})
+
+test('failed repair preserves the verified copy, quarantine and rollback selection', async () => {
+  const f = fixture()
+  const scope = { subject: 'alice', generation: 1 }
+  for (const version of ['a', 'b']) {
+    await f.manager.prepare(pkg(version))
+    f.manager.healthy('alice', pkg(version))
+  }
+  f.manager.quarantine(pkg('b'), scope)
+  const before = f.manager.journal()
+  f.break()
+  await assert.rejects(f.manager.repair(pkg('b'), scope))
+  assert.deepEqual(f.manager.journal(), before)
+  assert.deepEqual([...f.prepared], [pkg('a').digest, pkg('b').digest])
+})
+
+test('manual cache cleanup protects installed, pending, rollback and other account packages', async () => {
+  const f = fixture()
+  f.manager.adapter.inspect = async () => ({ state: 'ready' })
+  for (const version of ['a', 'b', 'c']) {
+    await f.manager.prepare(pkg(version))
+    f.manager.healthy(version === 'c' ? 'bob' : 'alice', pkg(version))
+  }
+  for (const version of ['d', 'e', 'f']) {
+    await f.manager.prepare(pkg(version))
+  }
+  const clean = (current: boolean) => f.manager.clean(pkg('d'), () => [pkg('e').digest], () => current)
+  await clean(false)
+  assert.equal(f.prepared.size, 6)
+  f.manager.adapter.inspect = async () => ({ state: 'damaged' })
+  await assert.rejects(clean(true))
+  assert.equal(f.prepared.size, 6)
+  f.manager.adapter.inspect = async () => ({ state: 'ready' })
+  await clean(true)
+  assert.deepEqual([...f.prepared], ['a', 'b', 'c', 'd', 'e'].map((id) => pkg(id).digest))
+  assert.equal(f.manager.fallback('alice', 'notes', 'notes-b')?.digest, pkg('a').digest)
 })

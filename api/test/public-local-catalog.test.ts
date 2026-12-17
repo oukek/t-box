@@ -18,7 +18,10 @@ const release: AppRelease = {
   platforms: ['web'],
   manifest: { id: 'math', name: '数学', description: '', icon: 'apps', color: 'blue', version: '1.0.0', skillIds: ['math'] },
   backend: { type: 'local', binding: 'math' },
-  permissions: ['storage', 'math.write'],
+  permissions: ['storage', 'math.write', 'shares.receive.files'],
+  actions: [{ id: 'write', title: '写入', description: '', version: 1, effect: 'write', background: false, inputSchema: { type: 'object', properties: {} } }],
+  receiveFileTypes: ['.txt'],
+  receivers: { fileTypes: ['text/plain'] },
   clientTools: ['math.create'],
   runtime: { type: 'web', entryUrl: `https://assets.test/math/${digest}/`, integrity: `sha256-${digest}` },
 }
@@ -27,6 +30,9 @@ test('public local releases require a trusted app declaration and a published im
   assert.equal(entry?.guestAccess, 'local')
   assert.deepEqual(entry?.permissions, ['storage'])
   assert.deepEqual(entry?.backend, { type: 'none', binding: '' })
+  assert.equal(entry?.actions, undefined)
+  assert.equal(entry?.receiveFileTypes, undefined)
+  assert.equal(entry?.receivers, undefined)
   assert.deepEqual(entry?.clientTools, release.clientTools)
   assert.deepEqual(entry?.manifest.skillIds, [])
   assert.deepEqual(publicLocalReleases([release], new Set()), [])

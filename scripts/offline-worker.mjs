@@ -40,6 +40,11 @@ export function createOfflineWorker(manifest) {
     globalThis.addEventListener('activate', (event) => {
       event.waitUntil((async () => {
         const previous = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== name)
+        // The first page still needs lazy window chunks after going offline.
+        // Updates retain the existing shell's explicit activation policy.
+        if (!manifest.application && !previous.length) {
+          await globalThis.clients.claim()
+        }
         for (const key of previous.slice(0, -1)) {
           await caches.delete(key)
         }
@@ -123,18 +128,29 @@ export function createOfflineWorker(manifest) {
           return await cache.match(key) || fetch(request)
         }
         const prepared = await caches.open(packageName)
-        const cached = await cache.match(key) || (await prepared.match(marker) && await prepared.match(key))
+        const refreshing = request.cache === 'reload' && request.destination === ''
+        const cached = !refreshing && (await cache.match(key) || (await prepared.match(marker) && await prepared.match(key)))
         try {
-          const response = cached || await fetch(request, { credentials: 'omit', redirect: 'error' })
+          let response = cached || await fetch(request, { credentials: 'omit', redirect: 'error' })
           if (!response.ok || response.type === 'opaque') {
             return Response.error()
           }
-          const bytes = await response.clone().arrayBuffer()
-          const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-          if (digest !== file.sha256) {
-            return Response.error()
+          const valid = async (item) => {
+            const bytes = await item.clone().arrayBuffer()
+            const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+            return digest === file.sha256
           }
-          if (!cached) {
+          if (!await valid(response)) {
+            // A corrupt bootstrap must not prevent the installer from repairing itself.
+            if (!cached || !['tbox-maintenance.html', 'tbox-resource.js'].includes(path)) {
+              return Response.error()
+            }
+            response = await fetch(request, { credentials: 'omit', redirect: 'error', cache: 'reload' })
+            if (!response.ok || !await valid(response)) {
+              return Response.error()
+            }
+          }
+          if (!cached && !refreshing) {
             await cache.put(key, response.clone())
           }
           return response

@@ -7,5 +7,6 @@ export interface ReminderCandidate {
 }
 export interface NotificationSource {
   appId: string
+  available?(userId: string, params: Record<string, string>): Promise<boolean>
   reminders(userId: string, since: number): Promise<ReminderCandidate[]>
 }

@@ -16,8 +16,8 @@ export interface CreativeModel {
   image(input: CreativeInput, signal: AbortSignal): Promise<string>
 }
 export class CreativeService {
-  private readonly ephemeral = new Map<string, { subject: string, expires: number, record: Creation }>()
-  async temporary(r: BackendInvocation) {
+  private readonly ephemeral = new Map<string, { subject: string, expires: number, record: Creation, done: Promise<void> }>()
+  async temporary(r: BackendInvocation, signal?: AbortSignal) {
     const args = r.arguments as Record<string, unknown>
     for (const [id, item] of this.ephemeral) {
       if (item.expires < Date.now()) {
@@ -31,15 +31,20 @@ export class CreativeService {
       const entry = this.ephemeral.get(String(args.id))
       return entry?.subject === r.subject ? entry.record : null
     }
-    if (args.action !== 'create' || !this.model) {
+    const managed = args.action === 'process'
+    if ((!managed && args.action !== 'create') || !this.model) {
       throw ShopError.invalid('创作服务不可用')
     }
     const input = parseCreativeInput(args.input)
-    const id = fingerprint(['temporary', r.subject, r.invocationId])
+    const id = fingerprint([managed ? 'process' : 'temporary', r.subject, r.invocationId])
     const prior = this.ephemeral.get(id)
     if (prior) {
       if (fingerprint(prior.record.input) !== fingerprint(input)) {
         throw ShopError.replay()
+      }
+      if (managed) {
+        await prior.done
+        return prior.record
       }
       return { id }
     }
@@ -47,11 +52,21 @@ export class CreativeService {
       throw ShopError.invalid('临时创作任务繁忙，请稍后重试')
     }
     const record: Creation = { id, input, output: {}, status: 'running', errors: [], createdAt: new Date().toISOString() }
-    this.ephemeral.set(id, { subject: r.subject, expires: Date.now() + 30 * 60000, record })
-    void this.generate(record, this.model(r), false).catch(() => {
+    signal?.throwIfAborted()
+    const done = this.generate(record, this.model(r), false, managed ? signal : undefined).catch(() => {
       record.errors.push('任务中断')
+    }).finally(() => {
       record.status = 'finished'
+      if (managed && record.errors.length && !Object.keys(record.output).length) {
+        this.ephemeral.delete(id)
+      }
     })
+    this.ephemeral.set(id, { subject: r.subject, expires: Date.now() + 30 * 60000, record, done })
+    if (managed) {
+      await done
+      signal?.throwIfAborted()
+      return record
+    }
     return { id }
   }
 
@@ -100,9 +115,24 @@ export class CreativeService {
     return { id }
   }
 
-  private async generate(entry: Creation, model: CreativeModel, persist = true) {
+  async process(request: BackendInvocation, signal: AbortSignal, report: (progress: number) => Promise<void>) {
+    if (!this.model) {
+      throw ShopError.invalid('创作服务不可用')
+    }
+    const input = parseCreativeInput(request.arguments)
+    const entry: Creation = { id: fingerprint(['process', request.subject, request.invocationId]), input, output: {}, status: 'running', errors: [], createdAt: new Date().toISOString() }
+    await this.generate(entry, this.model(request), false, signal, report)
+    if (!Object.keys(entry.output).length) {
+      throw ShopError.invalid(entry.errors[0] || '未能生成优化结果')
+    }
+    entry.status = 'finished'
+    return entry
+  }
+
+  private async generate(entry: Creation, model: CreativeModel, persist = true, cancellation?: AbortSignal, report?: (progress: number) => Promise<void>) {
     const repo = this.source.getRepository(CreativeEntity)
-    const signal = AbortSignal.timeout(10 * 60000)
+    const timeout = AbortSignal.timeout(10 * 60000)
+    const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout
     const operations: [string, () => Promise<Creation['output']>][] = []
     if (entry.input.fields.some((f) => f !== 'image')) {
       operations.push(['文案', () => model.text(entry.input, signal)])
@@ -110,9 +140,14 @@ export class CreativeService {
     if (entry.input.fields.includes('image')) {
       operations.push(['图片', async () => ({ image: await model.image(entry.input, signal) })])
     }
+    let completed = 0
     for (const [label, run] of operations) {
+      await report?.(Math.floor(90 * completed++ / operations.length) + 5)
       try {
-        Object.assign(entry.output, await run())
+        signal.throwIfAborted()
+        const output = await run()
+        signal.throwIfAborted()
+        Object.assign(entry.output, output)
       } catch (e) {
         entry.errors.push(label + '生成失败，' + (e instanceof Error ? e.message.slice(0, 200) : '请重试'))
       }

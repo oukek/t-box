@@ -570,3 +570,23 @@
   min-height: 100%;
   display: flex;
 }
+
+.settings-icon-size + .settings-icon-size {
+  margin-top: 12px;
+}
+.settings-layout .settings-icon-size {
+  gap: 20px;
+}
+.settings-layout .settings-icon-size h3 {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.settings-layout .settings-icon-size > .sheet-select-trigger {
+  width: min(100%, 340px);
+  flex: 0 1 340px;
+}
+@media (max-width: 760px) {
+  .settings-layout .settings-icon-size > .sheet-select-trigger {
+    width: 100%;
+  }
+}

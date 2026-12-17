@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { StopwatchState } from './stopwatch'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { application, identity, preferences } from './runtime'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { application, identity, preferences, runtime } from './runtime'
 import {
   durationLabel,
   parseStopwatch,
@@ -64,11 +64,17 @@ function resetStopwatch() {
   stopwatch.value = { elapsed: 0, startedAt: null, laps: [] }
   persistStopwatch()
 }
-onMounted(() => {
+watch(() => runtime.sleeping, (sleeping, _, onCleanup) => {
+  if (sleeping) {
+    return
+  }
+  now.value = Date.now()
   ticker = setInterval(() => (now.value = Date.now()), 40)
-})
+  onCleanup(() => {
+    clearInterval(ticker)
+  })
+}, { immediate: true })
 onBeforeUnmount(() => {
-  clearInterval(ticker)
   persistStopwatch()
 })
 </script>

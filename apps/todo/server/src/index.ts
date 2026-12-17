@@ -13,10 +13,10 @@ export function createTodoModule(): ApplicationModule {
   }
 }
 
+export { accountLifecycle } from './account-lifecycle.js'
 export { todoEntities } from './entities.js'
 export { applicationRelease } from './release.js'
+
 export { todoSchema } from './schema.js'
 
 export { TodoService } from './workspace.js'
-
-export { accountLifecycle } from './account-lifecycle.js'

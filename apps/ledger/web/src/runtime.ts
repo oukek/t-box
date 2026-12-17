@@ -11,6 +11,7 @@ export const runtime = reactive({
   params: {} as Record<string, string>,
   revision: 0,
   hostUrl: '',
+  ios: false,
 })
 let client: AppClient | undefined
 export const application = {
@@ -26,6 +27,7 @@ export function configureRuntime(
   context: ApplicationContext,
 ) {
   client = value
+  runtime.ios = context.platform === 'ios'
   runtime.params = { ...context.params }
   runtime.hostUrl = context.hostUrl || ''
   value.runtime.onNavigate((params) => {
@@ -45,4 +47,15 @@ export function openApplication(input: {
     throw ErrorCode.INTERNAL_CROSS_APPLICATION_NAVIGATION_DENIED()
   }
   return application.client.navigation.open(input.params || {})
+}
+
+const closeChecks = new Set<() => boolean>()
+export function registerCloseCheck(check: () => boolean) {
+  closeChecks.add(check)
+  return () => {
+    closeChecks.delete(check)
+  }
+}
+export function canCloseLedger() {
+  return [...closeChecks].every((check) => check())
 }

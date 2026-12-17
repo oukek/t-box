@@ -47,13 +47,15 @@ connectAppClient({
               ]
             : []),
           h(CalculatorPage, {
+            client: connection.client,
+            windowState: connection.context.windowState,
             kind: runtime.kind,
             expression: runtime.expression || undefined,
             openRevision: runtime.revision,
           }),
         ]),
     }).mount(node)
-    connection.ready({ appNavigation: ownsNavigation })
+    connection.ready({ resources: { releaseWhilePristine: !connection.context.windowState }, appNavigation: ownsNavigation })
     const historyRevision = runtime.historyRevision
     void connection.client.storage.get('calculator.history.v1').then((saved) => {
       restoreHistory(connection.context.subject, saved, historyRevision)

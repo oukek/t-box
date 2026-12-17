@@ -2,6 +2,7 @@
 import type { CareInput, CareKind, CareRecord, FeedingPart } from '@t-box/baby-diary-contracts/care'
 import { careInput, parseCare } from '@t-box/baby-diary-contracts/care'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import CareGlyph from './CareGlyph.vue'
 import CareTimeField from './CareTimeField.vue'
@@ -124,7 +125,7 @@ async function submit() {
               label="奶类"
               :options="[{ value: 'formula', label: '配方奶' }, { value: 'breast_milk', label: '母乳瓶喂' }]"
             />
-            <label class="care-amount">实际喝下的奶量 <span><input
+            <label class="care-amount">实际喝下的奶量 <span><FormControl
               :value="part.amountMl"
               inputmode="numeric"
               type="number"
@@ -133,7 +134,7 @@ async function submit() {
               step="1"
               placeholder="未知可不填"
               @input="amount(part, $event)"
-            > mL</span></label>
+            /> mL</span></label>
             <p class="subtle">填写实际喝下的奶液量；不知道时留空。</p>
           </template>
           <template v-else>
@@ -178,7 +179,7 @@ async function submit() {
         >{{ item.label }}</button>
       </div>
       <template v-if="kind === 'sleep' || (kind === 'feeding' && nursing)">
-        <label class="care-check"><input v-model="finished" type="checkbox">{{ kind === 'sleep' ? '已经醒来，补记完整睡眠' : '本次喂养已经结束' }}</label>
+        <label class="care-check"><FormControl v-model="finished" type="checkbox" />{{ kind === 'sleep' ? '已经醒来，补记完整睡眠' : '本次喂养已经结束' }}</label>
         <CareTimeField
           v-if="finished"
           v-model="form.endedAt"
@@ -186,8 +187,9 @@ async function submit() {
           label="结束时间"
         />
       </template>
-      <label>备注（可选）<textarea
+      <label>备注（可选）<FormControl
         v-model="form.note"
+        multiline
         maxlength="500"
         rows="2"
         placeholder="想补充的情况…"

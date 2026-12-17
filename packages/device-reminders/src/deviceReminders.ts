@@ -3,11 +3,13 @@ import type { ReminderPlan } from './planner'
 import { Capacitor } from '@capacitor/core'
 import { identity, request } from '@t-box/app-shell-sdk'
 import { reactive, ref, watch } from 'vue'
+import { getDesktopReminderDevice } from './desktopDevice'
 import { ErrorCode } from './error-codes.js'
 import { mergeReminderSources, planReminders } from './planner'
+import { alertsEnabled, loadNotificationPreferences, saveAlertsEnabled } from './preferences'
 
 export const reminderStatus = reactive({
-  state: 'foreground' as 'foreground' | 'granted' | 'denied' | 'unavailable',
+  state: 'foreground' as 'foreground' | 'prompt' | 'granted' | 'denied' | 'unavailable',
   scheduled: 0,
   truncated: false,
   exact: false,
@@ -22,6 +24,7 @@ let queue = Promise.resolve()
 let serverOffset = 0
 const planKey = 'tbox.reminders.plan.v2'
 const seen = new Set<string>()
+const scheduledDesktopReminders = new Map<string, number>()
 const native = () => Capacitor.isNativePlatform()
 function loadPlan(): ReminderPlan {
   try {
@@ -45,15 +48,30 @@ function storePlan(plan: ReminderPlan) {
 async function plugin() {
   return (await import('@capacitor/local-notifications')).LocalNotifications
 }
+async function permission(request = false) {
+  const desktopReminderDevice = getDesktopReminderDevice()
+  if (desktopReminderDevice) {
+    return desktopReminderDevice.permission(request)
+  }
+  const api = await plugin()
+  const { display } = request ? await api.requestPermissions() : await api.checkPermissions()
+  return display === 'prompt-with-rationale' ? 'prompt' : display
+}
+async function cancelAlarms(ids: number[]) {
+  const desktopReminderDevice = getDesktopReminderDevice()
+  if (desktopReminderDevice) {
+    await desktopReminderDevice.cancel(ids)
+  } else {
+    await (await plugin()).cancel({ notifications: ids.map((id) => ({ id })) })
+  }
+}
 async function clearNative() {
-  if (!native()) {
+  if (!native() && !getDesktopReminderDevice()) {
     return
   }
   const plan = readPlan()
   if (plan.notifications.length) {
-    await (
-      await plugin()
-    ).cancel({ notifications: plan.notifications.map((n) => ({ id: n.id })) })
+    await cancelAlarms(plan.notifications.map((n) => n.id))
   }
   storePlan({ owner: '', notifications: [] })
 }
@@ -67,9 +85,11 @@ watch(
   (id, previous) => {
     version++
     owner = id ?? ''
+    loadNotificationPreferences(owner)
     inflight = undefined
     items = []
     seen.clear()
+    scheduledDesktopReminders.clear()
     dueReminder.value = null
     reminderStatus.scheduled = 0
     reminderStatus.error = ''
@@ -92,18 +112,17 @@ watch(
       })
     }
   },
-  { flush: 'sync' },
+  { flush: 'sync', immediate: true },
 )
 export async function enableDeviceReminders() {
-  if (!native()) {
+  if (!native() && !getDesktopReminderDevice()) {
     reminderStatus.state = 'foreground'
     return syncDeviceReminders(true)
   }
   try {
-    const permission = await (await plugin()).requestPermissions()
-    reminderStatus.state =
-      permission.display === 'granted' ? 'granted' : 'denied'
-    if (permission.display === 'granted') {
+    reminderStatus.error = ''
+    reminderStatus.state = await permission(true)
+    if (reminderStatus.state === 'granted') {
       return syncDeviceReminders(true)
     }
   } catch (error) {
@@ -126,6 +145,7 @@ const failed = (state: string): SyncResult => ({
   truncated: false,
 })
 export async function syncDeviceReminders(force = false): Promise<SyncResult> {
+  const desktopReminderDevice = getDesktopReminderDevice()
   if (inflight) {
     if (!force) {
       return inflight
@@ -187,7 +207,7 @@ export async function syncDeviceReminders(force = false): Promise<SyncResult> {
               title: t.label,
               body: '倒计时已结束',
               at: t.deadline!,
-              destination: { appId: 'time', params: { tab: 'timers' } },
+              destination: { appId: 'time', params: { tab: 'timers', timerId: t.id } },
             }))
         : null
     items = mergeReminderSources(
@@ -208,7 +228,7 @@ export async function syncDeviceReminders(force = false): Promise<SyncResult> {
     if (calendar.status === 'fulfilled') {
       reminderStatus.truncated = calendar.value.data.truncated
     }
-    if (!native()) {
+    if (!native() && !desktopReminderDevice) {
       reminderStatus.state = 'foreground'
       reminderStatus.error = syncError
       return {
@@ -218,44 +238,66 @@ export async function syncDeviceReminders(force = false): Promise<SyncResult> {
         truncated: reminderStatus.truncated,
       }
     }
-    const api = await plugin()
-    const permissions = await api.checkPermissions()
-    reminderStatus.state =
-      permissions.display === 'granted' ? 'granted' : 'denied'
-    if (permissions.display !== 'granted') {
+    const state = await permission()
+    if (identity.user?.id !== uid || version !== revision) {
+      return failed('account_changed')
+    }
+    reminderStatus.state = state
+    if (reminderStatus.state !== 'granted') {
+      if (desktopReminderDevice) {
+        reminderStatus.scheduled = 0
+        scheduledDesktopReminders.clear()
+      }
+      reminderStatus.error = syncError
       return failed('permission_required')
     }
     await serial(async () => {
       if (identity.user?.id !== uid || version !== revision) {
         return
       }
-      const pending = await api.getPending()
+      const pending = desktopReminderDevice
+        ? await desktopReminderDevice.pending()
+        : (await (await plugin()).getPending()).notifications.map((n) => n.id)
       const diff = planReminders(
         uid,
-        items,
+        items.filter((item) => alertsEnabled(item.destination.appId)),
         readPlan(),
-        pending.notifications.map((n) => n.id),
+        pending,
         now,
       )
       if (diff.cancel.length) {
-        await api.cancel({ notifications: diff.cancel.map((id) => ({ id })) })
+        await cancelAlarms(diff.cancel)
       }
       // Persist before scheduling so partial failures remain recoverable on the next refresh.
       storePlan(diff.plan)
       if (diff.schedule.length) {
-        await api.schedule({
-          notifications: diff.schedule.map((n) => ({
-            id: n.id,
-            title: n.title,
-            body: n.body,
-            schedule: { at: new Date(Date.parse(n.at) - serverOffset) },
-            extra: { owner: uid, key: n.key, destination: n.destination },
-          })),
-        })
+        if (desktopReminderDevice) {
+          await desktopReminderDevice.schedule(diff.schedule, uid, serverOffset)
+        } else {
+          await (await plugin()).schedule({
+            notifications: diff.schedule.map((n) => ({
+              id: n.id,
+              title: n.title,
+              body: n.body,
+              schedule: { at: new Date(Date.parse(n.at) - serverOffset) },
+              extra: { owner: uid, key: n.key, destination: n.destination },
+            })),
+          })
+        }
       }
       if (identity.user?.id !== uid || version !== revision) {
         await clearNative()
         return
+      }
+      if (desktopReminderDevice) {
+        for (const [key, at] of scheduledDesktopReminders) {
+          if (at > now || now - at >= 10 * 60000) {
+            scheduledDesktopReminders.delete(key)
+          }
+        }
+        for (const item of diff.plan.notifications) {
+          scheduledDesktopReminders.set(item.key, Date.parse(item.at))
+        }
       }
       reminderStatus.scheduled = diff.plan.notifications.length
       reminderStatus.truncated ||= diff.truncated
@@ -263,7 +305,7 @@ export async function syncDeviceReminders(force = false): Promise<SyncResult> {
       if (Capacitor.getPlatform() === 'android') {
         try {
           reminderStatus.exact =
-            (await api.checkExactNotificationSetting()).exact_alarm ===
+            (await (await plugin()).checkExactNotificationSetting()).exact_alarm ===
             'granted'
         } catch {
           reminderStatus.exact = false
@@ -295,6 +337,36 @@ export async function syncDeviceReminders(force = false): Promise<SyncResult> {
     }
   }
 }
+export async function changeAlerts(appId: string, enabled: boolean) {
+  const uid = identity.user?.id
+  if (!uid || !saveAlertsEnabled(uid, appId, enabled)) {
+    return
+  }
+  if (enabled) {
+    await syncDeviceReminders(true)
+    return
+  }
+  if (dueReminder.value?.destination.appId === appId) {
+    dueReminder.value = null
+  }
+  // Cancel queued alarms even when a source is offline. Never touch another owner's plan.
+  await serial(async () => {
+    const plan = readPlan()
+    if (identity.user?.id !== uid || plan.owner !== uid || alertsEnabled(appId)) {
+      return
+    }
+    const removed = plan.notifications.filter((item) => item.destination.appId === appId)
+    if (removed.length && (native() || getDesktopReminderDevice())) {
+      await cancelAlarms(removed.map((item) => item.id))
+      for (const item of removed) {
+        scheduledDesktopReminders.delete(item.key)
+      }
+      const remaining = plan.notifications.filter((item) => item.destination.appId !== appId)
+      storePlan({ owner: uid, notifications: remaining })
+      reminderStatus.scheduled = remaining.length
+    }
+  })
+}
 export function checkDueReminders() {
   const now = Date.now() + serverOffset
   if (!owner || owner !== identity.user?.id) {
@@ -304,7 +376,9 @@ export function checkDueReminders() {
     const at = Date.parse(item.at)
     if (at <= now && now - at < 10 * 60000 && !seen.has(item.key)) {
       seen.add(item.key)
-      dueReminder.value = item
+      if (alertsEnabled(item.destination.appId) && (reminderStatus.state !== 'granted' || scheduledDesktopReminders.get(item.key) !== at)) {
+        dueReminder.value = item
+      }
     }
   }
   try {
@@ -313,6 +387,12 @@ export function checkDueReminders() {
       JSON.stringify([...seen].slice(-100)),
     )
   } catch {}
+}
+export function markDeviceReminderSeen(key: string) {
+  seen.add(key)
+  if (dueReminder.value?.key === key) {
+    dueReminder.value = null
+  }
 }
 export function validateSyncArguments(value: unknown) {
   if (

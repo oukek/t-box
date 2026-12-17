@@ -1,7 +1,17 @@
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { application } from './runtime'
 
 export const sharedAttachments = shallowRef<{ id: string, text: string, files: File[] }>()
+export interface SharedReceipt {
+  id: string
+  file: File
+}
+export const sharedReceipt = computed<SharedReceipt | undefined>(() => {
+  const share = sharedAttachments.value
+  if (share?.files.length === 1 && share.files[0]?.type.startsWith('image/')) {
+    return { id: share.id, file: share.files[0] }
+  }
+})
 export const sharedAttachmentError = shallowRef('')
 let savedShare = ''
 let generation = 0

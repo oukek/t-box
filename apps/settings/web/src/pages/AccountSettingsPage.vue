@@ -4,6 +4,7 @@ import { legalDocuments } from '@t-box/shared'
 import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
 import { computed, ref } from 'vue'
 import { application } from '../sdk'
@@ -183,15 +184,15 @@ async function signOut() {
       @opened="nicknameInput?.focus()"
     >
       <form id="nickname-form" @submit.prevent="saveNickname">
-        <label class="form-field">昵称<input
-          ref="nicknameInput"
+        <label class="form-field">昵称<FormControl
+          :ref="(el) => { nicknameInput = (el as { $el?: HTMLInputElement } | null)?.$el }"
           v-model="nickname"
           autocomplete="nickname"
           required
           maxlength="40"
           :disabled="nicknameBusy"
           placeholder="怎么称呼你？"
-        ></label>
+        /></label>
         <p class="muted">最多 40 个字符，共享账本的成员也会看到此昵称。</p>
         <p
           v-if="nicknameError"

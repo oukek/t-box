@@ -11,9 +11,10 @@ export interface ApplicationFileContent {
   file: ApplicationFile
   base64: string
 }
+export type FilePickerSource = 'photos' | 'camera' | 'files'
 export interface FilePickOptions {
   source?: 'photos' | 'files'
-  sources?: ('photos' | 'camera' | 'files')[]
+  sources?: FilePickerSource[]
   accept?: string
   multiple?: boolean
 }

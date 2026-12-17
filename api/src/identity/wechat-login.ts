@@ -1,6 +1,7 @@
 import type { Actor } from '@t-box/app-server-sdk'
 import type { AppUser, UserSession, WechatLoginFlow, WechatLoginResult } from '@t-box/shared'
 import type { EntityManager } from 'typeorm'
+import type { LoginCredentialRow } from './account-entities.js'
 import type { IdentityService } from './service.js'
 import type { WechatAccountConfiguration } from './wechat-configuration.js'
 import type { WechatFlowRow } from './wechat-entities.js'
@@ -217,28 +218,35 @@ export class WechatLoginService {
     return binding
   }
 
-  private async upsertUser(db: EntityManager, appId: string, profile: WechatProfile, flowId: string, targetUserId?: string) {
-    await this.identity.accounts.lock(db)
-    const account = await db.getRepository(WechatAccountEntity).findOne({ where: { id: 1 }, lock: { mode: 'pessimistic_write' } })
-    if (!account?.enabled || account.appId !== appId) {
-      throw ErrorCode.WECHAT_LOGIN_DISABLED()
+  /** Caller holds the account guard. Recording provider evidence never creates an account link. */
+  private async recordUnion(db: EntityManager, appId: string, openidHash: string, unionid: string) {
+    const unions = db.getRepository(WechatUnionIdentity)
+    const unionidHash = digest(unionid)
+    const known = await unions.findOneBy({ appId, openidHash })
+    const sameApp = await unions.findOneBy({ appId, unionidHash })
+    if ((known && known.unionidHash !== unionidHash) || (sameApp && sameApp.openidHash !== openidHash)) {
+      throw ErrorCode.WECHAT_LOGIN_FAILED('微信身份关联冲突，请重新授权')
     }
+    if (!known) {
+      await unions.insert({ appId, openidHash, unionidHash, unionidCipher: this.configuration.vault.encrypt(unionid) })
+    }
+    return unionidHash
+  }
+
+  private async upsertUser(db: EntityManager, appId: string, profile: WechatProfile, flowId: string, targetUserId?: string) {
     const openidHash = digest(profile.openid)
     const id = credentialId('wechat', appId, openidHash)
     const existed = await db.getRepository(LoginCredential).existsBy({ id })
     const credential = await this.identity.accounts.credential(db, { kind: 'wechat', scope: appId, identifierHash: openidHash, cipher: this.configuration.vault.encrypt(profile.openid), label: '微信' })
     if (profile.unionid) {
-      const unions = db.getRepository(WechatUnionIdentity)
-      const unionidHash = digest(profile.unionid)
-      const known = await unions.findOneBy({ appId, openidHash })
-      const sameApp = await unions.findOneBy({ appId, unionidHash })
-      if ((known && known.unionidHash !== unionidHash) || (sameApp && sameApp.openidHash !== openidHash)) {
-        throw ErrorCode.WECHAT_LOGIN_FAILED('微信身份关联冲突，请重新授权')
-      }
+      const unionidHash = await this.recordUnion(db, appId, openidHash, profile.unionid)
       if (!existed && !targetUserId) {
-        const related = await unions.findBy({ unionidHash })
+        const related = await db.getRepository(WechatUnionIdentity).findBy({ unionidHash })
         const owners = new Set<string>()
         for (const link of related) {
+          if (link.appId === appId) {
+            continue
+          }
           const links = await db.getRepository(CredentialAccount).findBy({ credentialId: credentialId('wechat', link.appId, link.openidHash) })
           for (const owner of links) {
             owners.add(owner.userId)
@@ -247,9 +255,6 @@ export class WechatLoginService {
         for (const userId of owners) {
           await this.identity.accounts.attach(db, credential, userId)
         }
-      }
-      if (!known) {
-        await unions.insert({ appId, openidHash, unionidHash, unionidCipher: this.configuration.vault.encrypt(profile.unionid) })
       }
     }
     let choice = await this.identity.accounts.choice(db, id)
@@ -297,7 +302,7 @@ export class WechatLoginService {
       const account = await this.account(row.appId)
       const silent = authorization?.scope === 'snsapi_base'
       const profile = silent ? null : await fetchWechatProfile(account.appId, account.appSecret, input.code, this.transport)
-      const { openid } = profile ?? await fetchWechatIdentity(account.appId, account.appSecret, input.code, this.transport)
+      const { openid, unionid } = profile ?? await fetchWechatIdentity(account.appId, account.appSecret, input.code, this.transport)
       const openidHash = digest(openid)
       if (profile && authorization && authorization.openidHash !== openidHash) {
         throw ErrorCode.WECHAT_LOGIN_FAILED('两次微信授权的账号不一致，请使用同一个微信重新登录')
@@ -314,29 +319,37 @@ export class WechatLoginService {
             throw ErrorCode.WECHAT_LOGIN_BUSY()
           }
         }
+        // Read bindings only after taking the guard. Under REPEATABLE READ an earlier
+        // snapshot can miss a concurrently registered credential even after waiting.
+        const revision = await this.identity.accounts.lock(db)
+        const configured = await db.getRepository(WechatAccountEntity).findOne({ where: { id: 1 }, lock: { mode: 'pessimistic_write' } })
+        if (!configured?.enabled || configured.appId !== row.appId) {
+          throw ErrorCode.WECHAT_LOGIN_DISABLED()
+        }
         const binding = await this.binding(db, row)
         let user: AppUser
-        let credential: Awaited<ReturnType<typeof this.upsertUser>>['credential']
+        let credential: LoginCredentialRow
         if (profile) {
           const resolved = await this.upsertUser(db, row.appId, profile, row.id, binding?.userId)
           user = resolved.user
           credential = resolved.credential
         } else {
-          await this.identity.accounts.lock(db)
-          const configured = await this.account(row.appId)
-          credential = (await db.getRepository(LoginCredential).findOneBy({ id: credentialId('wechat', configured.appId, openidHash) }))!
-          if (!credential) {
+          const known = await db.getRepository(LoginCredential).findOneBy({ id: credentialId('wechat', configured.appId, openidHash) })
+          if (!known) {
             await db.getRepository(WechatAuthorizationEntity).update({ flowId: row.id }, { openidHash })
             await db.getRepository(WechatFlowEntity).update({ id: row.id }, { status: 'pending', stateHash: null })
             return
           }
+          credential = known
           const choice = await this.identity.accounts.choice(db, credential.id)
           if (!choice.accounts.length) {
             throw ErrorCode.UNAUTHENTICATED('此账号已停用，请重新授权')
           }
+          if (unionid) {
+            await this.recordUnion(db, configured.appId, openidHash, unionid)
+          }
           user = choice.accounts[0]!
         }
-        const revision = await this.identity.accounts.lock(db)
         await db.getRepository(WechatAccountFlow).upsert({ flowId: row.id, credentialId: credential.id, revision }, ['flowId'])
         if (parent) {
           await db.getRepository(WechatAccountFlow).upsert({ flowId: parent.id, credentialId: credential.id, revision }, ['flowId'])

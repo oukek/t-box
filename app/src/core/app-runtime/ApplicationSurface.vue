@@ -3,15 +3,15 @@ import type { ApplicationDestination } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import { computed } from 'vue'
-import { applicationModules } from '../../applications/registry'
+import { applicationModules, desktopRegistration } from '../../applications/registry'
 import LoginGate from '../../features/identity/LoginGate.vue'
 import { getApplication } from '../applications'
-import { backFromApplication, navigation, openApplication, tabLabel } from '../navigation'
+import { backFromApplication, navigation, openMarket, tabLabel } from '../navigation'
 import { identity } from '../session'
 import ApplicationLaunch from './ApplicationLaunch.vue'
 import ApplicationView from './ApplicationView.vue'
 import { appCatalog, isInstalled, repairInstallation } from './catalog'
-import { shellVersionCompatible } from './compatibility'
+import { canOpenMarket, hostCompatible } from './entryPoints'
 import { localApplications } from './localApplications'
 
 const props = defineProps<{ destination: ApplicationDestination, openRevision: number, embedded?: boolean }>()
@@ -20,11 +20,6 @@ const module = computed(() => applicationModules.find((module) => module.manifes
 const installation = computed(() => appCatalog.entries.find((entry) => entry.release.appId === props.destination.appId)?.installation)
 const loginRequired = computed(() => !identity.user && !localApplications.releases.some((release) => release.appId === props.destination.appId))
 const isWebHost = !window.Capacitor?.isNativePlatform?.()
-function hostCompatible(appId: string) {
-  const entry = appCatalog.entries.find((entry) => entry.release.appId === appId)
-  const target = applicationModules.find((module) => module.manifest.id === appId)
-  return entry?.release.runtime.type !== 'shell' || !entry.installation?.version || !!(target && shellVersionCompatible(entry.installation.version, target.manifest.version, target.shellCompatibility?.minimumVersion))
-}
 const compatible = computed(() => hostCompatible(props.destination.appId))
 const error = computed(() => appCatalog.error || installation.value?.error || '')
 async function repair() {
@@ -58,15 +53,15 @@ function reloadHost() {
     :open-revision="openRevision"
     :embedded="embedded"
   />
-  <section v-else-if="application" class="application-unavailable">
+  <section v-else class="application-unavailable">
     <ApplicationHeader
       v-if="!embedded"
-      :title="application.name"
+      :title="application?.name || '应用'"
       :back-label="tabLabel(navigation.backTo)"
       @back="backFromApplication"
     />
     <ApplicationLaunch
-      v-if="appCatalog.loading || installation?.status === 'installing'"
+      v-if="application && (appCatalog.loading || installation?.status === 'installing')"
       :application="application"
       stage="resolving"
     />
@@ -85,9 +80,9 @@ function reloadHost() {
         @click="repair"
       >重试安装</button>
       <button
-        v-if="application.id !== 'market' && isInstalled('market') && hostCompatible('market')"
+        v-if="destination.appId !== desktopRegistration.market && canOpenMarket(destination.appId)"
         class="button button-primary"
-        @click="openApplication({ appId: 'market' })"
+        @click="openMarket(destination.appId)"
       >打开应用市场</button>
     </div>
   </section>

@@ -1,14 +1,25 @@
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
 import {
   enableDeviceReminders,
   reminderStatus,
   requestExactAlarms,
   syncDeviceReminders,
 } from './client'
+
+const panel = useTemplateRef<HTMLDetailsElement>('panel')
+defineExpose({
+  reveal() {
+    if (panel.value) {
+      panel.value.open = true
+      panel.value.scrollIntoView({ block: 'center' })
+    }
+  },
+})
 </script>
 
 <template>
-  <details class="reminder-settings">
+  <details ref="panel" class="reminder-settings">
     <summary>提醒设置</summary>
     <template v-if="reminderStatus.platform === 'web'">
       <p>网页版仅在页面打开时显示提醒；关闭页面后不会发出通知。</p>
@@ -19,7 +30,9 @@ import {
         {{
           reminderStatus.state === "granted"
             ? `已授权系统通知，已安排 ${reminderStatus.scheduled} 条本机提醒。`
-            : "尚未启用本机系统通知。"
+            : reminderStatus.state === "denied" && reminderStatus.platform === "macos"
+              ? "系统通知已被拒绝，请在「系统设置 → 通知」中允许方舟发送通知。"
+              : "尚未启用本机系统通知。"
         }}{{
           reminderStatus.truncated
             ? "仅安排最近 48 条，打开应用后会继续补充。"

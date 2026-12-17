@@ -1,111 +1,147 @@
-import type { ApplicationPackage, ResourceAdapter, ResourceProgress } from './contracts'
+import type { ApplicationPackage, PackageInspection, ResourceAdapter, ResourceLocation, ResourceProgress } from './contracts'
 import { SdkErrorCode } from '@t-box/app-sdk'
 import { ErrorCode } from '../../../error-codes'
 
-/** The hidden installer is platform code generated into each artifact, not an app SDK feature. */
-export class WebResourceAdapter implements ResourceAdapter {
-  private ready = new Set<string>()
-  async prepare(pkg: ApplicationPackage, progress?: (value: ResourceProgress) => void): Promise<'ready' | 'unsupported'> {
-    if (!('serviceWorker' in navigator) || !window.isSecureContext) {
-      if (!navigator.onLine) {
-        throw SdkErrorCode.NETWORK_REQUIRED('此浏览器无法离线保存应用资源，请联网后使用')
-      }
-      return 'unsupported'
+const cacheName = 'tbox.verified-web-packages.v1'
+const maxFile = 5 * 1024 * 1024
+const maxPackage = 20 * 1024 * 1024
+const invalid = () => ErrorCode.INTERNAL_APPLICATION_RESOURCES_FAILED('应用资源校验失败，请联网修复')
+type Progress = (value: ResourceProgress) => void
+
+async function sha(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
+}
+
+async function download(pkg: ApplicationPackage, path: string) {
+  const response = await fetch(new URL(path, pkg.entryUrl), {
+    credentials: 'omit',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!response.ok || Number(response.headers.get('content-length')) > maxFile) {
+    throw invalid()
+  }
+  return response.blob()
+}
+
+// The authenticated descriptor pins the manifest, including every executable byte.
+// Never execute an installer or service worker supplied by an application.
+async function verify(pkg: ApplicationPackage, stored?: FormData, progress?: Progress) {
+  async function read(path: string) {
+    const file = stored ? stored.get(path) : await download(pkg, path)
+    if (!(file instanceof Blob) || file.size > maxFile) {
+      throw invalid()
     }
-    const nonce = crypto.randomUUID()
-    const frame = document.createElement('iframe')
-    frame.hidden = true
-    frame.setAttribute('aria-hidden', 'true')
-    frame.sandbox.add('allow-scripts', 'allow-same-origin')
-    const url = new URL('tbox-resource.html', pkg.entryUrl)
-    url.searchParams.set('host', location.origin)
-    url.searchParams.set('nonce', nonce)
-    const origin = url.origin
-    const result = await new Promise<'ready' | 'unsupported'>((resolve, reject) => {
-      let available = false
-      let legacy: ReturnType<typeof setTimeout> | undefined
-      let timer: ReturnType<typeof setTimeout>
-      let settled = false
-      function done(error?: Error, state: 'ready' | 'unsupported' = 'ready') {
-        if (settled) {
-          return
-        }
-        settled = true
-        clearTimeout(timer)
-        clearTimeout(legacy)
-        window.removeEventListener('message', receive)
-        frame.remove()
-        frame.onload = null
-        error ? reject(error) : resolve(state)
+    return file
+  }
+  const manifest = await read('artifact.json')
+  const { protocol, appId, digest, files } = JSON.parse(await manifest.text())
+  if (protocol !== 1 || appId !== pkg.appId || digest !== pkg.digest || !files?.['index.html'] ||
+    await sha(new TextEncoder().encode(JSON.stringify(files))) !== pkg.digest) {
+    throw invalid()
+  }
+  const paths = Object.keys(files)
+  if (paths.length > 2000 || paths.some((path) => path.length > 240 || /[^\w./@-]/.test(path) ||
+    path === 'artifact.json' || path.split('/').some((part) => !part || part === '.' || part === '..'))) {
+    throw invalid()
+  }
+  const bundle = new Map<string, Blob>()
+  let bytes = 0
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(4, paths.length) }, async () => {
+    while (cursor < paths.length) {
+      const path = paths[cursor++]
+      const file = await read(path)
+      bytes += file.size
+      if (bytes > maxPackage || await sha(await file.arrayBuffer()) !== files[path]) {
+        throw invalid()
       }
-      // Overall bound also covers a bootstrap page that never executes (404/CSP/storage denial).
-      timer = setTimeout(() => done(navigator.onLine ? ErrorCode.INTERNAL_APPLICATION_RESOURCES_TIMEOUT() : SdkErrorCode.NETWORK_REQUIRED('本机没有完整的应用资源，请联网打开一次后再离线使用')), navigator.onLine ? 120_000 : 5000)
-      const ready = this.ready
-      function receive(event: MessageEvent) {
-        const data = event.data
-        if (event.source !== frame.contentWindow || event.origin !== origin || !data || data.protocol !== 'tbox.resources.v1' || data.nonce !== nonce || data.digest !== pkg.digest) {
-          return
-        }
-        if (data.status === 'available') {
-          available = true
-        } else if (data.status === 'progress' && Number.isSafeInteger(data.completed) && Number.isSafeInteger(data.total) && data.total > 0 && data.completed >= 0 && data.completed <= data.total && Number.isSafeInteger(data.bytes)) {
-          progress?.({ completed: data.completed, total: data.total, bytes: data.bytes })
-        } else if (data.status === 'ready') {
-          ready.add(pkg.entryUrl)
-          done()
-        } else if (data.status === 'unsupported') {
-          done(navigator.onLine ? undefined : SdkErrorCode.NETWORK_REQUIRED('应用资源尚未在此浏览器保存，请联网后重试'), 'unsupported')
-        } else if (data.status === 'failed') {
-          done(ErrorCode.INTERNAL_APPLICATION_RESOURCES_FAILED(typeof data.message === 'string' ? data.message.slice(0, 160) : undefined))
+      bundle.set(path, file)
+      progress?.({ completed: bundle.size, total: paths.length, bytes })
+    }
+  }))
+  return { bundle, bytes, manifest }
+}
+
+async function storage() {
+  try {
+    return await caches.open(cacheName)
+  } catch { /* Private browsing can forbid persistent caches. */ }
+}
+
+export class WebResourceAdapter implements ResourceAdapter {
+  // A single cache record makes replacement atomic, even during a failed repair.
+  private recent = new WeakMap<ApplicationPackage, WeakRef<Map<string, Blob>>>()
+
+  async prepare(pkg: ApplicationPackage, progress?: Progress, repair = false): Promise<'ready' | 'unsupported'> {
+    if (new URL(pkg.entryUrl).origin === location.origin) {
+      throw ErrorCode.INTERNAL_APPLICATION_ORIGIN_REQUIRED()
+    }
+    const cache = await storage()
+    const cached = !repair && await cache?.match(pkg.entryUrl).catch(() => undefined)
+    if (cached) {
+      try {
+        const { bundle } = await verify(pkg, await cached.formData(), progress)
+        this.recent.set(pkg, new WeakRef(bundle))
+        return 'ready'
+      } catch {
+        if (!navigator.onLine) {
+          throw invalid()
         }
       }
-      window.addEventListener('message', receive)
-      frame.onload = () => {
-        legacy = setTimeout(() => {
-          if (!available) {
-            done(navigator.onLine ? undefined : SdkErrorCode.NETWORK_REQUIRED('本机没有完整的应用资源，请联网打开一次后再离线使用'), 'unsupported')
-          }
-        }, 1000)
+    }
+    if (!navigator.onLine) {
+      throw SdkErrorCode.NETWORK_REQUIRED('请联网打开一次以保存此版本的应用资源')
+    }
+    const { bundle, manifest } = await verify(pkg, undefined, progress)
+    this.recent.set(pkg, new WeakRef(bundle))
+    if (cache) {
+      const record = new FormData()
+      record.append('artifact.json', manifest)
+      for (const [path, file] of bundle) {
+        record.append(path, file)
       }
-      frame.src = url.href
-      document.body.append(frame)
-    })
-    return result
+      try {
+        await cache.put(pkg.entryUrl, new Response(record))
+        return 'ready'
+      } catch { /* A verified online launch is still possible without quota. */ }
+    }
+    return 'unsupported'
   }
 
-  async open(pkg: ApplicationPackage) {
-    return { entryUrl: pkg.entryUrl, origin: new URL(pkg.entryUrl).origin, source: this.ready.has(pkg.entryUrl) ? 'local' as const : 'network' as const }
+  async inspect(pkg: ApplicationPackage): Promise<PackageInspection> {
+    const cache = await storage()
+    if (!cache) {
+      return { state: 'unsupported' }
+    }
+    const cached = await cache.match(pkg.entryUrl)
+    if (!cached) {
+      return { state: 'missing' }
+    }
+    try {
+      const { bytes } = await verify(pkg, await cached.formData())
+      return { state: 'ready', bytes, redundant: 0 }
+    } catch {
+      return { state: 'damaged' }
+    }
   }
 
   async remove(pkg: ApplicationPackage) {
-    this.ready.delete(pkg.entryUrl)
-    // A fresh installer request asks its own origin to remove only this digest.
-    await this.prepareRemoval(pkg)
+    this.recent.delete(pkg)
+    await (await caches.open(cacheName)).delete(pkg.entryUrl)
   }
 
-  private async prepareRemoval(pkg: ApplicationPackage) {
-    const frame = document.createElement('iframe')
-    frame.hidden = true
-    const url = new URL('tbox-resource.html', pkg.entryUrl)
-    url.searchParams.set('host', location.origin)
-    url.searchParams.set('nonce', crypto.randomUUID())
-    url.searchParams.set('remove', '1')
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(finish, 5000)
-      function finish() {
-        clearTimeout(timer)
-        window.removeEventListener('message', receive)
-        frame.remove()
-        resolve()
+  async open(pkg: ApplicationPackage, source: 'local' | 'network' = 'local'): Promise<ResourceLocation> {
+    let bundle = this.recent.get(pkg)?.deref()
+    if (!bundle) {
+      const cached = source === 'local' && await (await storage())?.match(pkg.entryUrl)
+      if (!cached && !navigator.onLine) {
+        throw SdkErrorCode.NETWORK_REQUIRED()
       }
-      function receive(event: MessageEvent) {
-        if (event.source === frame.contentWindow && event.origin === url.origin && event.data?.nonce === url.searchParams.get('nonce') && event.data?.status === 'removed') {
-          finish()
-        }
-      }
-      window.addEventListener('message', receive)
-      frame.src = url.href
-      document.body.append(frame)
-    })
+      bundle = (await verify(pkg, cached ? await cached.formData() : undefined)).bundle
+    }
+    return { entryUrl: pkg.entryUrl, origin: new URL(pkg.entryUrl).origin, source, bundle }
   }
 }

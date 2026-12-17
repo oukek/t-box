@@ -1,8 +1,67 @@
+#[cfg(target_os = "macos")]
+fn build_compositor() {
+    use std::{env, path::PathBuf, process::Command};
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        "x86_64" => "x86_64",
+        _ => panic!("Unsupported macOS target"),
+    };
+    let swift = Command::new("xcrun")
+        .args(["--find", "swiftc"])
+        .output()
+        .unwrap();
+    let compiler = PathBuf::from(String::from_utf8(swift.stdout).unwrap().trim());
+    let libs = compiler.parent().unwrap().join("../lib/swift/macosx");
+    let sources = [
+        "../../native/apple/AppleWebLogin.swift",
+        "../../native/apple/RuntimeWebViews.swift",
+        "../../native/apple/WindowCompositor.swift",
+    ];
+    for file in sources {
+        println!("cargo:rerun-if-changed={file}");
+    }
+    let sdk = Command::new("xcrun")
+        .args(["--sdk", "macosx", "--show-sdk-path"])
+        .output()
+        .unwrap();
+    let status = Command::new(compiler)
+        .arg("-sdk")
+        .arg(String::from_utf8(sdk.stdout).unwrap().trim())
+        .args([
+            "-parse-as-library",
+            "-emit-library",
+            "-static",
+            "-O",
+            "-target",
+        ])
+        .arg(format!("{arch}-apple-macos11.0"))
+        .args(sources)
+        .arg("-o")
+        .arg(out.join("libark_views.a"))
+        .status()
+        .expect("compile Apple window compositor");
+    assert!(status.success(), "Apple window compositor failed");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-search=native={}", libs.display());
+    println!("cargo:rustc-link-search=native=/usr/lib/swift");
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=ark_views");
+    println!("cargo:rustc-link-lib=framework=WebKit");
+    println!("cargo:rustc-link-lib=framework=QuartzCore");
+    println!("cargo:rustc-link-lib=framework=AuthenticationServices");
+}
+
 fn main() {
+    #[cfg(target_os = "macos")]
+    build_compositor();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/notification.m");
         println!("cargo:rerun-if-changed=src/workspace.m");
+        println!("cargo:rerun-if-changed=src/file_picker.m");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,UniformTypeIdentifiers");
         cc::Build::new()
+            .file("src/file_picker.m")
             .file("src/notification.m")
             .file("src/workspace.m")
             .flag("-fobjc-arc")
@@ -16,14 +75,20 @@ fn main() {
             "desktop_login_identity",
             "desktop_version",
             "post_notification",
+            "pick_files",
+            "cancel_pick",
             "export_file",
+            "cancel_file_export",
             "cancel_notification",
             "take_workspace_event",
             "notification_permission",
+            "open_notification_settings",
+            "pending_reminder_ids",
             "check_system",
             "apply_system",
             "desktop_transfer",
             "system_ready",
+            "inspect_package",
             "prepare_package",
             "open_package",
             "remove_package",

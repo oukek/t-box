@@ -6,6 +6,7 @@ import {
   formatNumber,
 } from '@t-box/calculator-contracts'
 import { AppIcon } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 
 const props = defineProps<{
@@ -16,6 +17,7 @@ const props = defineProps<{
   revision: number
 }>()
 const emit = defineEmits<{
+  draft: [fields: Record<string, string>]
   calculated: [input: CalculationInput, result: CalculationResult]
 }>()
 const expression = ref('')
@@ -43,6 +45,9 @@ watch(
   },
   { immediate: true },
 )
+watch([expression, angle, ans], () => {
+  emit('draft', { expression: expression.value, angle: angle.value, ans: ans.value })
+}, { immediate: true })
 const preview = computed(() => {
   if (completed.value) {
     return completedResult.value
@@ -194,9 +199,11 @@ function typed() {
         </div>
         <span v-else>数学表达式</span>
       </div>
-      <textarea
-        ref="input"
+      <FormControl
+        :ref="(el) => { input = (el as { $el?: HTMLTextAreaElement } | null)?.$el }"
         v-model="expression"
+        multiline
+        flat
         aria-label="计算公式"
         placeholder="0"
         rows="2"
@@ -268,7 +275,7 @@ function typed() {
       </button>
     </div>
     <p class="calc-keyboard-hint">
-      本地计算，不扣额度 · Enter 计算 · ANS 使用上次结果
+      本地计算 · Enter 计算 · ANS 使用上次结果
     </p>
   </div>
 </template>

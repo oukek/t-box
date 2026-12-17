@@ -5,8 +5,10 @@ import type {
   LedgerMember,
 } from '@t-box/ledger-contracts'
 import { AppIcon, BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { identity, runtime } from '../runtime'
+import { application, identity, runtime } from '../runtime'
 import { booksApi } from './booksApi'
 import { bookState, loadBooks } from './bookStore'
 import { formatTimestamp } from './format'
@@ -204,7 +206,9 @@ async function makeInvite() {
 }
 async function copy() {
   try {
-    await navigator.clipboard.writeText(link.value)
+    if (!await application.client.clipboard.write(link.value)) {
+      return
+    }
     notice.value = '邀请链接已复制'
   } catch {
     notice.value = '请选中邀请链接手动复制'
@@ -385,10 +389,10 @@ onBeforeUnmount(() => {
       <p class="settings-caption">
         所有成员使用同一份记录，往来方向以账本为主体。
       </p>
-      <details v-if="canManage && invites.length" class="settings-invites">
-        <summary>
+      <Disclosure v-if="canManage && invites.length" class="settings-invites">
+        <template #summary>
           邀请记录 <span>{{ invites.length }} 条</span><AppIcon name="down" :size="15" />
-        </summary>
+        </template>
         <article
           v-for="item in invites"
           :key="item.id"
@@ -408,7 +412,7 @@ onBeforeUnmount(() => {
             撤销
           </button>
         </article>
-      </details>
+      </Disclosure>
     </section>
     <section class="settings-card">
       <header class="settings-card-heading">
@@ -429,8 +433,8 @@ onBeforeUnmount(() => {
         解锁有效期 10 分钟；修改密码后成员需要重新解锁。
       </p>
     </section>
-    <details class="settings-card settings-audit">
-      <summary>最近操作<AppIcon name="down" :size="16" /></summary>
+    <Disclosure class="settings-card settings-audit">
+      <template #summary>最近操作<AppIcon name="down" :size="16" /></template>
       <ol>
         <li v-for="row in history" :key="row.id">
           <span>{{ row.actor || "历史记录" }} ·
@@ -438,9 +442,9 @@ onBeforeUnmount(() => {
         </li>
       </ol>
       <p v-if="!history.length" class="settings-caption">暂无操作记录。</p>
-    </details>
-    <details v-if="canManage" class="settings-card settings-maintenance">
-      <summary>账本管理<AppIcon name="down" :size="16" /></summary>
+    </Disclosure>
+    <Disclosure v-if="canManage" class="settings-card settings-maintenance">
+      <template #summary>账本管理<AppIcon name="down" :size="16" /></template>
       <button
         v-if="book.role === 'owner'"
         class="settings-row"
@@ -460,7 +464,7 @@ onBeforeUnmount(() => {
         <span>校验并重建统计</span><AppIcon name="right" :size="16" />
       </button>
       <p class="settings-caption">从原始记录重新汇总，账单与往来余额会保留。</p>
-    </details>
+    </Disclosure>
     <button
       v-if="book.role !== 'owner'"
       class="settings-leave"
@@ -498,12 +502,12 @@ onBeforeUnmount(() => {
       id="book-name-form"
       @submit.prevent="rename"
     >
-      <label class="form-field">账本名称<input
+      <label class="form-field">账本名称<FormControl
         v-model="name"
         required
         maxlength="40"
         :disabled="busy"
-      ></label>
+      /></label>
     </form>
     <template v-else-if="editor === 'invite'">
       <form id="book-invite-form" @submit.prevent="makeInvite">
@@ -525,13 +529,13 @@ onBeforeUnmount(() => {
                 { value: 7, label: '7 天' },
               ]"
               :disabled="busy"
-            /></label><label class="form-field">加入人数<input
+            /></label><label class="form-field">加入人数<FormControl
               v-model.number="invite.maxUses"
               type="number"
               min="1"
               max="20"
               required
-            ></label>
+            /></label>
           </div>
         </fieldset>
       </form>
@@ -539,11 +543,11 @@ onBeforeUnmount(() => {
         对方登录后即可加入；有密码的账本仍需单独解锁。
       </p>
       <div v-if="link" class="settings-share-link">
-        <label class="form-field">邀请链接<input
+        <label class="form-field">邀请链接<FormControl
           :value="link"
           readonly
           @focus="($event.target as HTMLInputElement).select()"
-        ></label><button
+        /></label><button
           type="button"
           class="button button-secondary"
           @click="copy"
@@ -562,23 +566,24 @@ onBeforeUnmount(() => {
     </template>
     <template v-else-if="editor === 'password'">
       <form id="book-password-form" @submit.prevent="setPassword()">
-        <input
+        <FormControl
+          flat
           class="sr-only"
           :value="identity.user?.username"
           autocomplete="username"
           readonly
           tabindex="-1"
           aria-label="账号"
-        >
+        />
         <fieldset class="form-fields" :disabled="busy">
           <legend class="sr-only">密码设置</legend>
-          <label class="form-field">你的账号密码<input
+          <label class="form-field">你的账号密码<FormControl
             v-model="accountPassword"
             type="password"
             autocomplete="current-password"
             required
             maxlength="128"
-          ></label><label class="form-field">新账本密码<input
+          /></label><label class="form-field">新账本密码<FormControl
             v-model="bookPassword"
             type="password"
             autocomplete="new-password"
@@ -586,7 +591,7 @@ onBeforeUnmount(() => {
             maxlength="128"
             required
             placeholder="至少 6 个字符"
-          ></label>
+          /></label>
         </fieldset>
       </form>
       <p class="settings-caption">

@@ -11,6 +11,12 @@ export interface ClientApplicationModule {
   /** Build-time trusted declarations, never supplied by model output or a remote manifest. */
   sdk?: {
     restPrefixes?: readonly string[]
+    /** Display and navigation only. Execution is registered by the server module. */
+    backgroundTasks?: Readonly<Record<string, {
+      title: string
+      method: string
+      resultParams(taskId: string): Record<string, string>
+    }>>
     methodCapabilities?: Readonly<Record<string, 'ai'>>
     loginIntent?(params: Readonly<Record<string, unknown>>): boolean
     storage?: boolean

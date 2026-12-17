@@ -9,7 +9,7 @@ export function parseCategoryInput(value: unknown): CategoryInput {
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
-      (key) => !['label', 'type', 'icon', 'iconId'].includes(key),
+      (key) => !['label', 'type', 'icon', 'iconId', 'groupId'].includes(key),
     )
   ) {
     invalid('body', '不支持的字段')
@@ -35,6 +35,7 @@ export function parseCategoryInput(value: unknown): CategoryInput {
     ...(input.iconId === undefined
       ? {}
       : { iconId: input.iconId === null ? null : parseId(input.iconId) }),
+    ...(input.groupId === undefined ? {} : { groupId: String(input.groupId) }),
     type: input.type,
     label: input.label.trim(),
     ...(input.icon === undefined ? {} : { icon: input.icon as string }),

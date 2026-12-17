@@ -2,6 +2,7 @@ import type { Principal } from '../ledgers/types.js'
 import { invalid } from '@t-box/server-foundation/errors'
 import { booleanValue } from '@t-box/server-foundation/input'
 import { In } from 'typeorm'
+import { setCategoryGroup } from '../categories/hierarchy.js'
 import { validateCategoryIcon } from '../categories/icons.js'
 import { LedgerEventEntity } from '../domain-entities.js'
 import { BillEntity, CategoryEntity } from '../entities.js'
@@ -28,6 +29,7 @@ export class CategoryManagement extends FeatureService {
     value: unknown,
   ) {
     const v = object(value, [
+      'groupId',
       'label',
       'icon',
       'iconId',
@@ -112,6 +114,7 @@ export class CategoryManagement extends FeatureService {
                 : integer(v.sortOrder, '排序', 0, 100000),
           },
         )
+        await setCategoryGroup(db, 'category', id, r.type, v.groupId)
         return { id }
       },
     )

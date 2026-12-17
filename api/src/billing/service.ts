@@ -92,6 +92,12 @@ export const usageFields = {
 export class BillingService {
   readonly inventory = new QuotaInventory()
   readonly catalog: QuotaCatalog
+  private readonly blockedListeners = new Set<(userId: string, code: string) => void>()
+  onBlocked(listener: (userId: string, code: string) => void) {
+    this.blockedListeners.add(listener)
+    return () => this.blockedListeners.delete(listener)
+  }
+
   private readonly listeners = new Set<(userId: string) => void>()
   constructor(
     readonly source: DataSource,
@@ -225,6 +231,16 @@ export class BillingService {
         retry_index: input.retryIndex ?? 0,
       })
       return mode
+    }).catch((cause) => {
+      const code = (cause as { code?: string })?.code
+      if (code === 'QUOTA_INSUFFICIENT' || code === 'BALANCE_INSUFFICIENT' || code === 'QUOTA_TASK_LIMIT') {
+        for (const listener of this.blockedListeners) {
+          try {
+            listener(input.userId, code)
+          } catch { /* Notifications do not change admission outcomes. */ }
+        }
+      }
+      throw cause
     })
     this.changed(input.userId)
     return result
@@ -370,12 +386,19 @@ export class BillingService {
   }
 
   /** Known failed attempt: compensate any early usage charge, preserve upstream costs and usage. */
-  async failed(userId: string, id: string) {
+  failed(userId: string, id: string) {
+    return this.compensate(userId, id)
+  }
+
+  private async compensate(userId: string, id: string, staleBefore?: string) {
     await this.source.transaction(async (db) => {
       await this.lock(db, userId)
       const row = await db.getRepository(BillingUsageEntity).findOne({
         select: { status: true },
-        where: { id, user_id: userId },
+        // The worker may have settled or renewed after the recovery scan.
+        where: staleBefore
+          ? { id, user_id: userId, status: 'reserved', updated_at: LessThan(staleBefore) }
+          : { id, user_id: userId },
         lock: { mode: 'pessimistic_write' },
       })
       if (!row || ['released', 'reversed'].includes(row.status)) {
@@ -430,21 +453,14 @@ export class BillingService {
   }
 
   async recover() {
+    const cutoff = new Date(Date.now() - 10 * 60000).toISOString().replace('T', ' ').slice(0, -1)
     const rows = await this.source.getRepository(BillingUsageEntity).find({
       select: { id: true, user_id: true },
-      where: {
-        status: 'reserved',
-        updated_at: LessThan(
-          new Date(Date.now() - 10 * 60000)
-            .toISOString()
-            .replace('T', ' ')
-            .slice(0, -1),
-        ),
-      },
+      where: { status: 'reserved', updated_at: LessThan(cutoff) },
       take: 100,
     })
     for (const row of rows) {
-      await this.failed(row.user_id, row.id)
+      await this.compensate(row.user_id, row.id, cutoff)
     }
   }
 

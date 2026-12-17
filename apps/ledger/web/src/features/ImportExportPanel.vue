@@ -11,6 +11,7 @@ import { parseCsv } from '@t-box/ledger-contracts'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onMounted, ref } from 'vue'
 import { localDate } from '../bills/format'
 import { ErrorCode } from '../error-codes.js'
@@ -205,8 +206,9 @@ async function exportCsv() {
         .map(([k, v]) => [k, String(v)]),
     )
     const result = await api.get<LedgerExport>('/export?' + params)
-    await download(result.filename, result.csv)
-    exportOpen.value = false
+    if (await download(result.filename, result.csv)) {
+      exportOpen.value = false
+    }
   } catch (e) {
     action.error.value = (e as Error).message
   }
@@ -264,7 +266,7 @@ onMounted(async () => {
         </button>
       </div>
       <p class="feature-hint">
-        分类使用当前账本的分类名称或 ID；账户 ID 可留空。AI
+        分类使用当前账本的分类名称或 ID；账户 ID 可留空。
         从图片或文件提取的记录也必须先进入导入草稿。
       </p>
     </div>
@@ -305,20 +307,20 @@ onMounted(async () => {
         默认不勾选错误和重复行。可以修正后手动勾选；提交时后端会再次校验。草稿有效期为
         24 小时。
       </p>
-      <label class="feature-check"><input
+      <label class="feature-check"><FormControl
         v-model="allowDuplicates"
         type="checkbox"
-      >明确允许导入重复记录</label>
+      />明确允许导入重复记录</label>
       <div
         v-for="row in rows"
         :key="row.index"
         class="feature-import-row"
       >
-        <input
+        <FormControl
           v-model="row.selected"
           type="checkbox"
           :aria-label="`选择第 ${row.index} 行`"
-        >
+        />
         <div>
           <strong>第 {{ row.index }} 行{{
             row.duplicate ? " · 检测到重复" : ""
@@ -334,11 +336,11 @@ onMounted(async () => {
                 { value: 'expense', label: '支出' },
                 { value: 'income', label: '收入' },
               ]"
-            /><input
+            /><FormControl
               v-model="row.editable.amount"
               inputmode="decimal"
               aria-label="导入金额"
-            ><SheetSelect
+            /><SheetSelect
               v-model="row.editable.category"
               label="选择分类"
               :options="
@@ -351,11 +353,11 @@ onMounted(async () => {
             /><DateSheetField
               v-model="row.editable.date"
               label="选择日期"
-            /><input
+            /><FormControl
               v-model="row.editable.note"
               maxlength="200"
               aria-label="导入备注"
-            >
+            />
           </div>
         </div>
       </div>

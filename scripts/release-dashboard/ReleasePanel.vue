@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { createMarkdownRenderer } from '../../app/src/core/markdown'
-import Modal from '../../packages/ui-kit/src/Modal.vue'
+import Modal from '../../packages/ui-kit/src/dialog/components/Modal.vue'
 import { connected, onEvent, request } from './connection.js'
 import { drawGraph } from './graph.js'
 

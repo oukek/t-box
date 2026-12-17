@@ -1,10 +1,19 @@
-import type { ApplicationPackage, ResourceAdapter, ResourceProgress } from './contracts'
+import type { ApplicationPackage, PackageInspection, ResourceAdapter, ResourceProgress } from './contracts'
 import { SdkErrorCode } from '@t-box/app-sdk'
 import { AppResources } from '@t-box/capacitor-app-resources'
 import { ErrorCode } from '../../../error-codes'
 
 /** Native owns durable files and loopback serving; applications never receive filesystem access. */
 export class NativeResourceAdapter implements ResourceAdapter {
+  async inspect(pkg: ApplicationPackage): Promise<PackageInspection> {
+    const result = await AppResources.has({ ...pkg, inspectOnly: true })
+    return {
+      state: result.ready ? 'ready' : result.damaged ? 'damaged' : 'missing',
+      bytes: result.bytes,
+      localRepair: result.localRepair,
+    }
+  }
+
   async prepare(pkg: ApplicationPackage, progress?: (value: ResourceProgress) => void): Promise<'ready'> {
     if ((await AppResources.has(pkg)).ready) {
       return 'ready'

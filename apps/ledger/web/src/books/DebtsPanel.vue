@@ -8,6 +8,7 @@ import type {
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { formatMoney, localDate, normalizeAmount } from '../bills/format'
 import { ErrorCode } from '../error-codes.js'
@@ -447,18 +448,18 @@ onBeforeUnmount(() => generation++)
           /></label><label
             v-if="!form.contactId"
             class="form-field"
-          >往来对象<input
+          >往来对象<FormControl
             v-model="form.counterparty"
             required
             maxlength="80"
             placeholder="姓名或公司，不必是账本成员"
-          ></label><label class="form-field">金额<input
+          /></label><label class="form-field">金额<FormControl
             v-model="form.amount"
             inputmode="decimal"
             required
             maxlength="12"
             placeholder="0.00"
-          ></label><label class="form-field">发生日期<DateSheetField
+          /></label><label class="form-field">发生日期<DateSheetField
             v-model="form.date"
             label="选择往来发生日期"
             :max="localDate()"
@@ -486,10 +487,10 @@ onBeforeUnmount(() => generation++)
                 description: '只建立往来余额，不记录资金流',
               },
             ]"
-          /></label><label class="form-field">备注<input
+          /></label><label class="form-field">备注<FormControl
             v-model="form.note"
             maxlength="200"
-          ></label>
+          /></label>
           <label
             v-if="form.cashMovement"
             class="form-field"
@@ -517,30 +518,30 @@ onBeforeUnmount(() => generation++)
             :key="row.id"
             class="allocation-row"
           >
-            <label><input
+            <label><FormControl
               type="checkbox"
               :checked="row.id in allocations"
               @change="changeAllocation(row, $event)"
-            >{{ row.date }} · {{ row.note || "往来"
+            />{{ row.date }} · {{ row.note || "往来"
             }}<small>剩余 {{ formatMoney(row.remaining) }}</small></label><label
               v-if="row.id in allocations"
               class="form-field"
-            >分配金额<input
+            >分配金额<FormControl
               v-model="allocations[row.id]"
               inputmode="decimal"
               required
               :aria-label="`${row.date} 分配金额`"
-            ></label>
+            /></label>
           </div>
           <label class="form-field">收还款日期<DateSheetField
             v-model="settleDate"
             label="选择收还款日期"
             :max="localDate()"
             :disabled="busy || uploadingAttachments"
-          /></label><label class="form-field">备注<input
+          /></label><label class="form-field">备注<FormControl
             v-model="settleNote"
             maxlength="200"
-          ></label>
+          /></label>
           <label class="form-field">资金账户<SheetSelect
             v-model="settleAccount"
             label="选择资金账户"

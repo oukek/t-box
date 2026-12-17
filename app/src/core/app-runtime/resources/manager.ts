@@ -1,5 +1,5 @@
-import type { DeviceResourceState } from '@t-box/app-contracts'
-import type { ApplicationPackage, JournalStorage, ResourceAdapter, ResourceProgress } from './contracts'
+import type { DeviceResourceState, RuntimeDescriptor } from '@t-box/app-contracts'
+import type { ApplicationPackage, JournalStorage, PackageInspection, ResourceAdapter, ResourceProgress } from './contracts'
 import { ErrorCode } from '../../../error-codes'
 
 export function applicationPackage(value: { appId: string, releaseId: string, entryUrl: string, integrity?: string }, requireLocalPackage = false): ApplicationPackage | undefined {
@@ -17,6 +17,12 @@ export function applicationPackage(value: { appId: string, releaseId: string, en
   return { appId: value.appId, releaseId: value.releaseId, entryUrl: url.href, digest }
 }
 
+type Installation = Pick<RuntimeDescriptor, 'subject' | 'generation'>
+
+function quarantineKey(pkg: ApplicationPackage, installation?: Installation) {
+  return installation ? `${installation.subject}:${installation.generation}|${pkg.entryUrl}` : pkg.entryUrl
+}
+
 /** Public static resources are device scoped; healthy bindings are isolated by authenticated subject. */
 export class ApplicationResourceManager {
   private preparing = new Map<string, Promise<'ready' | 'unsupported'>>()
@@ -26,7 +32,7 @@ export class ApplicationResourceManager {
     return this.storage.read() ?? { prepared: [], healthy: {}, quarantined: [] }
   }
 
-  prepare(pkg: ApplicationPackage, progress?: (value: ResourceProgress) => void) {
+  prepare(pkg: ApplicationPackage, progress?: (value: ResourceProgress) => void, repair = false) {
     const key = pkg.entryUrl
     let listeners = this.listeners.get(key)
     if (!listeners) {
@@ -46,7 +52,7 @@ export class ApplicationResourceManager {
       for (const listener of this.listeners.get(key) ?? []) {
         listener(value)
       }
-    }).then((state) => {
+    }, repair).then((state) => {
       this.notify(pkg, { status: state })
       if (state === 'ready') {
         const journal = this.journal()
@@ -65,8 +71,15 @@ export class ApplicationResourceManager {
     return task
   }
 
-  async open(pkg: ApplicationPackage, progress?: (value: ResourceProgress) => void) {
-    if (this.journal().quarantined.includes(pkg.entryUrl)) {
+  isQuarantined(pkg: ApplicationPackage, installation?: Installation) {
+    const blocked = this.journal().quarantined
+    // Old device-wide records have no installation identity. Do not let
+    // them prevent a different account or a fresh install from starting.
+    return blocked.includes(quarantineKey(pkg, installation))
+  }
+
+  async open(pkg: ApplicationPackage, progress?: (value: ResourceProgress) => void, installation?: Installation) {
+    if (this.isQuarantined(pkg, installation)) {
       throw ErrorCode.INTERNAL_APPLICATION_VERSION_QUARANTINED()
     }
     if (this.adapter.localLaunch) {
@@ -74,14 +87,12 @@ export class ApplicationResourceManager {
     }
     // Adapter always checks the real completion marker. Browser eviction cannot leave a false "installed" flag.
     const state = await this.prepare(pkg, progress)
-    return state === 'ready'
-      ? this.adapter.open(pkg)
-      : { entryUrl: pkg.entryUrl, origin: new URL(pkg.entryUrl).origin, source: 'network' as const }
+    return this.adapter.open(pkg, state === 'ready' ? 'local' : 'network')
   }
 
-  healthy(subject: string, pkg: ApplicationPackage) {
+  healthy(subject: string, pkg: ApplicationPackage, generation = 1) {
     const journal = this.journal()
-    const key = `${subject}:${pkg.appId}`
+    const key = this.healthKey(subject, pkg.appId, generation)
     const previous = journal.healthy[key]
     journal.healthy[key] = {
       current: pkg,
@@ -92,34 +103,80 @@ export class ApplicationResourceManager {
     this.storage.write(journal)
     const previousDigest = journal.healthy[key]?.previous?.digest
     const update = journal.prepared.filter((p) => p.appId === pkg.appId && p.digest !== pkg.digest && p.digest !== previousDigest).at(-1)
-    const keep = new Set([pkg.digest, previousDigest, update?.digest])
-    for (const old of journal.prepared.filter((p) => p.appId === pkg.appId && !keep.has(p.digest))) {
-      void this.adapter.remove(old).then(() => {
-        const current = this.journal()
-        current.prepared = current.prepared.filter((p) => p.entryUrl !== old.entryUrl)
-        this.storage.write(current)
-      }).catch(() => {})
+    for (const old of this.disposable(pkg, update ? [update.digest] : [])) {
+      void this.removeOld(old).catch(() => {})
     }
   }
 
-  fallback(subject: string, appId: string, failedReleaseId: string) {
-    const healthy = this.journal().healthy[`${subject}:${appId}`]
-    return healthy?.current.releaseId === failedReleaseId ? healthy.previous : healthy?.current
+  // Packages are shared across identities. Even another account's rollback
+  // copy must survive cleanup, without exposing its binding to the caller.
+  disposable(pkg: ApplicationPackage, protectedDigests: string[]) {
+    const journal = this.journal()
+    const keep = new Set([pkg.digest, ...protectedDigests])
+    for (const { current, previous } of Object.values(journal.healthy)) {
+      for (const item of [current, previous]) {
+        if (item?.appId === pkg.appId) {
+          keep.add(item.digest)
+        }
+      }
+    }
+    return journal.prepared.filter((item) => item.appId === pkg.appId && !keep.has(item.digest) && !this.preparing.has(item.entryUrl))
   }
 
-  quarantine(pkg: ApplicationPackage) {
+  private async removeOld(old: ApplicationPackage) {
+    await this.adapter.remove(old)
+    const journal = this.journal()
+    journal.prepared = journal.prepared.filter((item) => item.entryUrl !== old.entryUrl)
+    this.storage.write(journal)
+  }
+
+  async inspect(pkg: ApplicationPackage): Promise<PackageInspection> {
+    await this.preparing.get(pkg.entryUrl)?.catch(() => {})
+    return this.adapter.inspect?.(pkg) ?? { state: 'unsupported' }
+  }
+
+  async clean(pkg: ApplicationPackage, protect: () => string[], current: () => boolean) {
+    if (!current() || !this.adapter.inspect) {
+      return
+    }
+    const checked = await this.adapter.inspect(pkg, true)
+    if (checked.state !== 'ready') {
+      throw ErrorCode.INTERNAL_APPLICATION_RESOURCES_FAILED('请先修复当前资源包')
+    }
+    for (const old of this.disposable(pkg, protect())) {
+      if (current() && this.disposable(pkg, protect()).some((item) => item.entryUrl === old.entryUrl)) {
+        await this.removeOld(old)
+      }
+    }
+  }
+
+  private healthKey(subject: string, appId: string, generation: number) {
+    return `${subject}:${appId}:${generation}`
+  }
+
+  fallback(subject: string, appId: string, failedReleaseId: string, generation = 1) {
+    const healthy = this.journal().healthy[this.healthKey(subject, appId, generation)]
+    const candidate = healthy?.current.releaseId === failedReleaseId ? healthy.previous : healthy?.current
+    return candidate?.appId === appId && candidate.releaseId !== failedReleaseId ? candidate : undefined
+  }
+
+  quarantine(pkg: ApplicationPackage, installation?: Installation) {
     this.notify(pkg, { status: 'failed' })
     const journal = this.journal()
-    journal.quarantined = [...new Set([...journal.quarantined, pkg.entryUrl])].slice(-128)
+    journal.quarantined = [...new Set([...journal.quarantined, quarantineKey(pkg, installation)])].slice(-128)
     this.storage.write(journal)
   }
 
-  async repair(pkg: ApplicationPackage) {
-    await this.adapter.remove(pkg)
+  async repair(pkg: ApplicationPackage, installation?: Installation) {
+    // Never evict the last usable package before a replacement is verified.
+    await this.preparing.get(pkg.entryUrl)?.catch(() => {})
+    const state = await this.prepare(pkg, undefined, true)
+    if (state !== 'ready') {
+      throw ErrorCode.INTERNAL_APPLICATION_RESOURCES_FAILED('当前应用包不支持修复，请更新应用后重试')
+    }
     const journal = this.journal()
-    journal.quarantined = journal.quarantined.filter((entry) => entry !== pkg.entryUrl)
-    journal.prepared = journal.prepared.filter((entry) => entry.entryUrl !== pkg.entryUrl)
+    journal.quarantined = journal.quarantined.filter((entry) => entry !== pkg.entryUrl && entry !== quarantineKey(pkg, installation))
     this.storage.write(journal)
-    return this.prepare(pkg)
+    return state
   }
 }

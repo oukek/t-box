@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T extends string | number | boolean">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import AppIcon from './AppIcon.vue'
-import BottomSheet from './BottomSheet.vue'
+import BottomSheet from './dialog/components/BottomSheet.vue'
 
 const props = defineProps<{
   modelValue: T
@@ -18,7 +18,7 @@ const props = defineProps<{
   desktopModal?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const hasSuffix = computed(() => props.options.some((option) => option.suffix))
 const selected = computed(() =>
   props.options.find((option) => option.value === props.modelValue),

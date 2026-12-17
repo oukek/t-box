@@ -24,7 +24,7 @@ export const PromotionSourceEntity = new EntitySchema<PromotionSourceRow>({
     descriptionNote: { type: 'varchar', length: 300, name: 'description_note', default: '' },
     enabled: { type: Boolean, default: true },
     revision: { type: Number, default: 1 },
-    createdAt: { type: 'datetime', precision: 3, name: 'created_at', createDate: true },
+    createdAt: { type: 'datetime', precision: 3, name: 'created_at', createDate: true, default: () => 'UTC_TIMESTAMP(3)' },
   },
 })
 
@@ -40,7 +40,7 @@ export const PromotionRegistrationEntity = new EntitySchema<PromotionRegistratio
   columns: {
     userId: { type: 'char', length: 36, name: 'user_id', primary: true },
     sourceId: { type: 'char', length: 36, name: 'source_id' },
-    createdAt: { type: 'datetime', precision: 3, name: 'created_at', createDate: true },
+    createdAt: { type: 'datetime', precision: 3, name: 'created_at', createDate: true, default: () => 'UTC_TIMESTAMP(3)' },
   },
 })
 
@@ -82,7 +82,7 @@ export const PromotionAssetEntity = new EntitySchema<PromotionAssetRow>({
     height: { type: Number },
     size: { type: Number },
     uploadedBy: { type: 'char', length: 36, name: 'uploaded_by', nullable: true },
-    createdAt: { type: 'datetime', precision: 3, name: 'created_at', createDate: true },
+    createdAt: { type: 'datetime', precision: 3, name: 'created_at', createDate: true, default: () => 'UTC_TIMESTAMP(3)' },
   },
 })
 

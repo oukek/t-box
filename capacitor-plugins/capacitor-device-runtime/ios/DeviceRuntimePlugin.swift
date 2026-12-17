@@ -2,27 +2,86 @@ import Capacitor
 import EventKit
 import EventKitUI
 import UIKit
+import UserNotifications
 
 @objc(DeviceRuntimePlugin)
-public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDelegate {
+public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol, EKEventEditViewDelegate {
   public let identifier = "DeviceRuntimePlugin"
   public let jsName = "TBoxDeviceRuntime"
-  public let pluginMethods: [CAPPluginMethod] = ["templates", "saveTemplate", "removeTemplate", "sessionStatus", "environment", "permissions", "grant", "revoke", "invoke", "configureApplications", "pending", "acknowledge", "setSession", "clearSession"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+  public let pluginMethods: [CAPPluginMethod] = ["pushState", "templates", "saveTemplate", "removeTemplate", "sessionStatus", "environment", "openAppSettings", "permissions", "grant", "revoke", "invoke", "cancel", "calendarPermission", "configureApplications", "pending", "acknowledge", "setSession", "clearSession"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
   private let store = DeviceRuntimeStore.shared
   private let events = EKEventStore()
   private let supported = ["phone.dial", "calendar.presentCreate", "calendar.create", "calendar.list", "calendar.update", "calendar.remove", "share.present", "system.openSettings"]
   // Notifications use LocalNotifications for delivery and the same native grant store as other capabilities.
   private var grantable: [String] { supported + ["notifications.post"] }
+  // APNs tokens are refreshed by the OS. Only an inbox id crosses the native bridge.
+  public static var pushToken: String?
+  public static func savePushClick(_ response: UNNotificationResponse) {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+          response.notification.request.trigger is UNPushNotificationTrigger,
+          let id = response.notification.request.content.userInfo["arkInbox"] as? String,
+          UUID(uuidString: id) != nil else { return }
+    UserDefaults.standard.set(id, forKey: "arkPushClick")
+  }
+  public func didReceive(response: UNNotificationResponse) {
+    Self.savePushClick(response)
+  }
+  public func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions {
+    return [] // The foreground inbox owns presentation.
+  }
+  @objc public func pushState(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      if call.getBool("register") == true { UIApplication.shared.registerForRemoteNotifications() }
+      var result = JSObject()
+      if let token = Self.pushToken { result["token"] = token }
+      if call.getBool("take") == true, let click = UserDefaults.standard.string(forKey: "arkPushClick") {
+        result["click"] = click
+        UserDefaults.standard.removeObject(forKey: "arkPushClick")
+      }
+      call.resolve(result)
+    }
+  }
   public override func load() {
+    NotificationCenter.default.addObserver(self, selector: #selector(memoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    bridge?.notificationRouter.pushNotificationHandler = self
     NotificationCenter.default.addObserver(self, selector: #selector(openRequest), name: NSNotification.Name("TBoxOpenRequest"), object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(openRequest), name: UIApplication.didBecomeActiveNotification, object: nil)
   }
   deinit { NotificationCenter.default.removeObserver(self) }
+  @objc private func memoryWarning() {
+    bridge?.webView?.evaluateJavaScript("window.dispatchEvent(new Event('ark-memory-pressure'))", completionHandler: nil)
+  }
   @objc private func openRequest() { notifyListeners("openRequest", data: [:]) }
   private var activeCall: CAPPluginCall?
   private var activeScope = ""
   private var activeRequest = ""
   private var editor: EKEventEditViewController?
+  private weak var shareSheet: UIActivityViewController?
+
+  @objc public func calendarPermission(_ call: CAPPluginCall) {
+    let status = EKEventStore.authorizationStatus(for: .event)
+    let value: String
+    if status == .notDetermined { value = "prompt" }
+    else if status == .restricted { value = "restricted" }
+    else if status == .denied { value = "denied" }
+    else if #available(iOS 17.0, *), status == .writeOnly, call.getBool("full") == true { value = "prompt" }
+    else { value = "granted" }
+    call.resolve(["status": value])
+  }
+
+  @objc public func cancel(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      defer { call.resolve() }
+      guard let active = self.activeCall, self.activeScope == call.getString("scope"),
+            self.activeRequest == call.getString("requestId") else { return }
+      self.editor?.editViewDelegate = nil
+      self.editor?.dismiss(animated: true)
+      self.shareSheet?.completionWithItemsHandler = nil
+      self.shareSheet?.dismiss(animated: true)
+      active.reject("操作已取消", "REQUEST_CANCELLED")
+      self.reset()
+    }
+  }
 
   private func reject(_ call: CAPPluginCall, _ error: Error) {
     if let error = error as? DeviceRuntimeFailure { call.reject(error.message, error.code) }
@@ -45,7 +104,13 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
     guard let id = call.getString("id") else { call.reject("动作标识无效", "INVALID_ARGUMENTS"); return }
     do { try store.removeTemplate(id); call.resolve() } catch { reject(call, error) }
   }
-  @objc public func environment(_ call: CAPPluginCall) { call.resolve(["platform": "ios", "capabilities": grantable]) }
+  @objc public func environment(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      let canDial = UIApplication.shared.canOpenURL(URL(string: "tel:")!)
+      let capabilities = self.grantable.filter { $0 != "phone.dial" || canDial }
+      call.resolve(["platform": "ios", "capabilities": capabilities])
+    }
+  }
   @objc public func permissions(_ call: CAPPluginCall) {
     guard let scope = call.getString("scope"), !scope.isEmpty, scope.count <= 200 else { call.reject("权限范围无效", "INVALID_ARGUMENTS"); return }
     call.resolve(["capabilities": store.permissions(scope)])
@@ -88,6 +153,7 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
       self.activeCall = call; self.activeScope = scope; self.activeRequest = requestId
       Task { @MainActor in
         do {
+          guard self.activeCall === call else { return }
           try self.validate(capability, args)
           if capability != "calendar.list", let result = try self.store.begin(scope: scope, requestId: requestId, capability: capability, arguments: args) {
             self.finish(result); return
@@ -99,16 +165,16 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
           case "system.openSettings": await self.open(URL(string: UIApplication.openSettingsURLString)!)
           case "share.present": try self.share(args)
           case "calendar.presentCreate":
-            if #unavailable(iOS 17.0) { try await self.authorize(full: false) }
+            if #unavailable(iOS 17.0) { try await self.authorize(call, full: false) }
             try self.presentEvent(args)
           case "calendar.create":
-            try await self.authorize(full: false)
+            try await self.authorize(call, full: false)
             let event = EKEvent(eventStore: self.events); event.calendar = self.events.defaultCalendarForNewEvents
             try self.fill(event, args)
             try self.events.save(event, span: .thisEvent, commit: true)
             self.finish(["status": "saved", "id": event.eventIdentifier ?? ""])
           case "calendar.list":
-            try await self.authorize(full: true)
+            try await self.authorize(call, full: true)
             let from = try self.date(args["from"]), to = try self.date(args["to"])
             let result = self.events.events(matching: self.events.predicateForEvents(withStart: from, end: to, calendars: nil))
             var entries: [[String: Any]] = [], bytes = 0
@@ -120,7 +186,7 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
             }
             self.finish(["events": entries, "truncated": result.count > entries.count])
           case "calendar.update", "calendar.remove":
-            try await self.authorize(full: true)
+            try await self.authorize(call, full: true)
             guard let id = args["id"] as? String, let event = self.events.event(withIdentifier: id) else { throw DeviceRuntimeFailure("DEVICE_EVENT_NOT_FOUND", "系统日历事件不存在或已被删除") }
             if capability == "calendar.remove" {
               try self.events.remove(event, span: .thisEvent, commit: true); self.finish(["status": "removed"])
@@ -131,6 +197,7 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
           default: throw DeviceRuntimeFailure("DEVICE_UNSUPPORTED", "当前设备不支持此能力")
           }
         } catch {
+          guard self.activeCall === call else { return }
           // Failures before/while authorization are known not to have written. Unknown OS write outcomes remain fenced.
           if let failure = error as? DeviceRuntimeFailure, ["INVALID_ARGUMENTS", "DEVICE_PERMISSION_DENIED", "DEVICE_EVENT_NOT_FOUND", "DEVICE_UNSUPPORTED"].contains(failure.code) {
             try? self.store.discard(scope: scope, requestId: requestId)
@@ -140,7 +207,7 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
       }
     }
   }
-  @MainActor private func authorize(full: Bool) async throws {
+  @MainActor private func authorize(_ call: CAPPluginCall, full: Bool) async throws {
     let status = EKEventStore.authorizationStatus(for: .event)
     let allowed: Bool
     if #available(iOS 17.0, *) {
@@ -154,6 +221,10 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
       allowed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
         events.requestAccess(to: .event) { granted, _ in continuation.resume(returning: granted) }
       }
+    }
+    guard activeCall === call, let capability = call.getString("capability"),
+          store.permissions(activeScope).contains(capability) else {
+      throw DeviceRuntimeFailure("DEVICE_PERMISSION_DENIED", "授权已失效")
     }
     guard allowed else { throw DeviceRuntimeFailure("DEVICE_PERMISSION_DENIED", "未获得系统日历权限，可在系统设置中调整") }
     events.reset()
@@ -217,12 +288,22 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
     try presenter().present(edit, animated: true)
   }
   public func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+    guard controller === editor, let call = activeCall else { return }
     var result: [String: Any] = ["status": action == .saved ? "saved" : "cancelled"]
     if action == .saved, let id = controller.event?.eventIdentifier { result["id"] = id }
-    controller.dismiss(animated: true) { self.finish(result) }
+    controller.dismiss(animated: true) { if self.activeCall === call { self.finish(result) } }
   }
+  @objc public func openAppSettings(_ call: CAPPluginCall) {
+    Task { @MainActor in
+      let opened = await UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+      call.resolve(["opened": opened])
+    }
+  }
+
   @MainActor private func open(_ url: URL) async {
+    guard let current = activeCall else { return }
     let opened = await UIApplication.shared.open(url)
+    guard activeCall === current else { return }
     if opened { finish(["status": "handed_off"]) }
     else if let call = activeCall { reject(call, DeviceRuntimeFailure("DEVICE_UNSUPPORTED", "此设备无法打开该系统功能")); try? store.discard(scope: activeScope, requestId: activeRequest); reset() }
   }
@@ -232,7 +313,11 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
     let parent = try presenter()
     controller.popoverPresentationController?.sourceView = parent.view
     controller.popoverPresentationController?.sourceRect = CGRect(x: parent.view.bounds.midX, y: parent.view.bounds.midY, width: 1, height: 1)
-    controller.completionWithItemsHandler = { _, completed, _, _ in self.finish(["status": completed ? "shared" : "cancelled"]) }
+    shareSheet = controller
+    controller.completionWithItemsHandler = { [weak self, weak controller] _, completed, _, _ in
+      guard let self, let controller, self.shareSheet === controller else { return }
+      self.finish(["status": completed ? "shared" : "cancelled"])
+    }
     parent.present(controller, animated: true)
   }
   private func finish(_ result: [String: Any]) {
@@ -241,5 +326,5 @@ public class DeviceRuntimePlugin: CAPPlugin, CAPBridgedPlugin, EKEventEditViewDe
     catch { reject(call, DeviceRuntimeFailure("DEVICE_RESULT_UNKNOWN", "系统操作已执行，但结果保存失败，请先核对")) }
     reset()
   }
-  private func reset() { activeCall = nil; activeScope = ""; activeRequest = ""; editor = nil }
+  private func reset() { activeCall = nil; activeScope = ""; activeRequest = ""; editor = nil; shareSheet = nil }
 }

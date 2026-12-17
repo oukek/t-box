@@ -1,6 +1,7 @@
 import { AppSdkError } from './sdk-error.js'
 
 const definitions = {
+  TASK_FAILED: '任务执行失败',
   DEVICE_BUSY: '另一个设备操作或授权窗口尚未结束',
   DEVICE_UNSUPPORTED: '当前设备不支持此功能',
   DEVICE_PERMISSION_DENIED: '未授权此应用使用该设备能力',
@@ -24,6 +25,10 @@ const definitions = {
   INVALID_API_PATH: '应用接口路径无效',
   INVALID_ARGUMENTS: '应用接口只接受 JSON 参数',
   INVALID_RESOURCE_BINDING: '应用资源绑定无效',
+  DATABASE_CONFLICT: '数据已变更，请刷新后重试',
+  DATABASE_VERSION: '数据库版本不匹配，请重新打开或更新应用',
+  DATABASE_QUOTA: '应用本地数据超过容量限制',
+  DATABASE_UNAVAILABLE: '本机数据库不可用',
   INVALID_STORAGE_KEY: '应用存储键无效',
   INVALID_STORAGE_VALUE: '存储内容无效或过大',
   INVALID_SUBSCRIPTION: '事件订阅无效或过多',

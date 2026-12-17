@@ -7,11 +7,13 @@ import type {
 } from '@t-box/baby-diary-contracts'
 import { babyScopes } from '@t-box/baby-diary-contracts'
 import { BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   baby,
   base,
   errorText,
+  host,
   invoke,
   onPrivateClear,
   runtime,
@@ -152,10 +154,12 @@ async function execute() {
 }
 async function copy() {
   try {
-    await navigator.clipboard.writeText(token.value)
+    if (!await host().clipboard.write(token.value)) {
+      return
+    }
     copied.value = true
   } catch {
-    error.value = '浏览器未允许复制，请长按选中邀请码复制'
+    error.value = '复制失败，请手动选中邀请码复制'
   }
 }
 onMounted(() => {
@@ -191,12 +195,12 @@ onBeforeUnmount(() => {
         <p>
           只发送给你信任的家人。对方在宝宝日记中选择「加入档案」，输入此码。
         </p>
-        <input
+        <FormControl
           :value="token"
           readonly
           aria-label="新生成的邀请码"
           @focus="($event.target as HTMLInputElement).select()"
-        ><button class="secondary small" @click="copy">
+        /><button class="secondary small" @click="copy">
           {{ copied ? "已复制" : "复制邀请码" }}
         </button>
       </div>
@@ -349,36 +353,36 @@ onBeforeUnmount(() => {
          v-for="value in babyScopes"
          :key="value"
          class="check-row"
-       ><input
+       ><FormControl
          v-model="form.scopes"
          type="checkbox"
          :value="value"
-       >{{
+       />{{
          scopeName(value)
        }}</label>
      </fieldset>
      <label
        v-if="form.role !== 'admin'"
        class="check-row"
-     ><input
+     ><FormControl
        v-model="form.allowExport"
        type="checkbox"
-     >允许下载原图和附件</label>
+     />允许下载原图和附件</label>
      <p v-else class="subtle">管理者拥有全部内容与原文件访问权限。</p>
      <div v-if="!edit" class="two-columns">
-       <label>有效天数<input
+       <label>有效天数<FormControl
          v-model.number="form.days"
          type="number"
          min="1"
          max="30"
          required
-       ></label><label>最多加入人数<input
+       /></label><label>最多加入人数<FormControl
          v-model.number="form.maxUses"
          type="number"
          min="1"
          max="100"
          required
-       ></label>
+       /></label>
      </div>
      <p
        v-if="error"

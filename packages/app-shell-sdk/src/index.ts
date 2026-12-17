@@ -7,7 +7,7 @@ import type {
   WallpaperSource,
 } from '@t-box/app-contracts'
 import type { AppTransport } from '@t-box/app-sdk'
-import type { ApplicationManifest, AppUser } from '@t-box/shared'
+import type { AccountBindingPreview, ApplicationManifest, AppUser } from '@t-box/shared'
 import type { DeepReadonly } from 'vue'
 import { defaultDesktopWallpapers } from '@t-box/app-contracts'
 import { createAppClient } from '@t-box/app-sdk'
@@ -41,17 +41,20 @@ export interface ShellServices {
   openApplication(value: unknown): Promise<unknown>
   backFromApplication(): void
   tabLabel(id: string): string
+  openApplicationSettings(): void
   openDevicePermissions(): void
   openSystemVersion(): void
   openShortcuts(): void
   openAccountSettings(): void
   openProfile(): Promise<unknown>
-  setPreference(key: 'iconSize', value: DesktopIconSize): void
+  setPreference(key: 'iconSize' | 'assistantPlacement', value: DesktopIconSize | 'floating' | 'left' | 'right'): void
   refreshDesktopAppearance(): Promise<void>
   saveDesktopWallpapers(value: DesktopWallpapers): Promise<void>
   uploadDesktopWallpaper(file: File): Promise<WallpaperSource>
   releaseWallpaperPreviews(): void
   bindWechat(): Promise<void>
+  appleLoginAvailable(): Promise<boolean>
+  bindApple(signal: AbortSignal): Promise<AccountBindingPreview | undefined>
   switchAccount(userId: string): Promise<void>
   logout(): Promise<void>
   updateNickname(value: string): Promise<void>
@@ -69,9 +72,9 @@ export interface ShellServices {
 export interface ShellState {
   identity: { user: AppUser | null, ready: boolean, error: string }
   navigation: { backTo: string }
-  preferences: { iconSize: DesktopIconSize }
+  preferences: { iconSize: DesktopIconSize, assistantPlacement?: 'floating' | 'left' | 'right' }
   desktopAppearance: DesktopAppearanceState
-  appInfo: { hasDevicePermissions?: boolean, name: string, englishName: string, version: string, description: string }
+  appInfo: { hasDevicePermissions?: boolean, hasShortcuts?: boolean, canConfigureAssistant?: boolean, name: string, englishName: string, version: string, description: string }
   appCatalog: {
     marketHidden?: boolean
     entries: MarketEntry[]
@@ -132,12 +135,13 @@ export const createRequestId = () => host().createRequestId()
 export const openApplication = (value: unknown) => host().openApplication(value)
 export const backFromApplication = () => host().backFromApplication()
 export const tabLabel = (id: string) => host().tabLabel(id)
+export const openApplicationSettings = () => host().openApplicationSettings()
 export const openDevicePermissions = () => host().openDevicePermissions()
 export const openSystemVersion = () => host().openSystemVersion()
 export const openShortcuts = () => host().openShortcuts()
 export const openAccountSettings = () => host().openAccountSettings()
 export const openProfile = () => host().openProfile()
-export const setPreference = (key: 'iconSize', value: DesktopIconSize) =>
+export const setPreference = (key: 'iconSize' | 'assistantPlacement', value: DesktopIconSize | 'floating' | 'left' | 'right') =>
   host().setPreference(key, value)
 export const refreshDesktopAppearance = () => host().refreshDesktopAppearance()
 export const saveDesktopWallpapers = (value: DesktopWallpapers) =>
@@ -147,6 +151,8 @@ export const uploadDesktopWallpaper = (file: File) =>
 export const releaseWallpaperPreviews = () => host().releaseWallpaperPreviews()
 export const switchAccount = (userId: string) => host().switchAccount(userId)
 export const bindWechat = () => host().bindWechat()
+export const appleLoginAvailable = () => host().appleLoginAvailable()
+export const bindApple = (signal: AbortSignal) => host().bindApple(signal)
 export const logout = () => host().logout()
 export const updateNickname = (value: string) => host().updateNickname(value)
 export const updateAvatar = (file: File | null) => host().updateAvatar(file)

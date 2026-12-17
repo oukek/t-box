@@ -1,5 +1,5 @@
-use crate::packages::valid_file;
-use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc, thread};
+use crate::packages::{read_verified, valid_file, Files};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc, thread};
 use tiny_http::{Header, Method, Response, Server};
 use uuid::Uuid;
 
@@ -25,7 +25,7 @@ impl Drop for PackageServer {
 }
 
 impl PackageServer {
-    pub fn start(dir: PathBuf, digest: &str, app_id: &str) -> Result<Self, String> {
+    pub fn start(dir: PathBuf, digest: &str, app_id: &str, files: Files) -> Result<Self, String> {
         let server = Arc::new(Server::http("127.0.0.1:0").map_err(|_| "无法打开本地资源服务")?);
         let address: SocketAddr = server.server_addr().to_ip().ok_or("本地服务地址无效")?;
         let prefix = format!("/{}/{digest}/", Uuid::new_v4());
@@ -53,7 +53,7 @@ impl PackageServer {
                     continue;
                 }
                 let path = file.unwrap();
-                if let Ok(bytes) = fs::read(dir.join(path)) {
+                if let Some(bytes) = read_verified(&dir, path, &files) {
                     let mime = mime_guess::from_path(path).first_or_octet_stream();
                     let mut response = Response::from_data(bytes);
                     for (name, value) in [
@@ -77,6 +77,8 @@ impl PackageServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+    use std::fs;
     #[test]
     fn only_commerce_can_load_remote_passive_media() {
         let policy = content_security_policy("shop-tools");
@@ -95,8 +97,16 @@ mod tests {
             "<img src='https://example.com/product.jpg'>",
         )
         .unwrap();
-        let server =
-            PackageServer::start(root.path().to_path_buf(), &"a".repeat(64), "shop-tools").unwrap();
+        let mut files = Files::new();
+        let hash = Sha256::digest(fs::read(root.path().join("index.html")).unwrap());
+        files.insert("index.html".into(), format!("{hash:x}").into());
+        let server = PackageServer::start(
+            root.path().to_path_buf(),
+            &"a".repeat(64),
+            "shop-tools",
+            files,
+        )
+        .unwrap();
         let response = reqwest::blocking::get(&server.url).unwrap();
         assert_eq!(response.status(), 200);
         assert_eq!(

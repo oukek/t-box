@@ -10,6 +10,7 @@ import type {
 } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
   backFromApplication,
@@ -23,6 +24,8 @@ import { usePaymentClock } from './paymentClock'
 import { useQuotaRefresh } from './quota-events'
 import { purchaseBlockReason, useWechatCheckout } from './wechatCheckout'
 import './wallet.css'
+
+defineProps<{ embedded?: boolean }>()
 
 const wallet = ref<Wallet | null>(null)
 const lots = ref<QuotaLot[]>([])
@@ -115,6 +118,7 @@ onMounted(() => load())
 <template>
   <section class="wallet-page">
     <ApplicationHeader
+      v-if="!embedded"
       title="我的额度"
       back-label="AI"
       @back="backFromApplication"
@@ -207,14 +211,14 @@ onMounted(() => load())
               </h3>
               <p>{{ date(r.createdAt) }} · {{ status[r.status] }}</p>
               <small v-if="r.mode === 'record_only' && r.status === 'settled'">应扣 {{ fee(r.fee) }} 额度，本次免扣</small>
-              <details v-if="r.allocations?.length">
-                <summary>资源包分摊</summary>
+              <Disclosure v-if="r.allocations?.length">
+                <template #summary>资源包分摊</template>
                 <small
                   v-for="a in r.allocations"
                   :key="a.lotId"
                 >{{ a.name }} · 扣 {{ fee(a.consumed) }} · 退
                   {{ fee(a.returned) }}</small>
-              </details>
+              </Disclosure>
             </div>
             <strong>{{ fee(r.charged) }}<small class="quota-unit"> 额度</small></strong>
           </li>

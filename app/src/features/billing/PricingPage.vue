@@ -2,6 +2,7 @@
 import type { QuotaTariff } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { backFromApplication } from '../../core/navigation'
 import { request } from '../../core/network'
@@ -69,7 +70,7 @@ onBeforeUnmount(() => controller?.abort())
         </article>
       </div>
       <section class="billing-settlement"><h2>一笔费用，怎样结算</h2><ol><li><span>1</span><div><strong>调用前预占</strong><p>暂时锁定本次任务需要的额度。</p></div></li><li><span>2</span><div><strong>按实际用量结算</strong><p>服务端收到用量后，立即记录费用。</p></div></li><li><span>3</span><div><strong>退回多余预占</strong><p>未使用的部分自动回到可用额度。</p></div></li></ol></section>
-      <div class="billing-pricing-notes"><details open><summary>哪些操作不消耗 AI 额度？</summary><p>标题生成、记忆整理和自动上下文压缩由平台承担。文件上传、本地工具和预览不消耗 AI 额度。</p></details><details><summary>失败或中断的任务怎么结算？</summary><p>失败调用不扣额度；任务部分成功时，保留已成功调用的费用。免费用户记录用量与应扣额度，实扣为零。</p></details><details><summary>额度使用顺序与单次上限</summary><p>优先消耗最早到期的资源包，可跨包结算。每个任务最多使用 {{ schedule.taskLimit }} 额度、生成 {{ schedule.imageLimit }} 张图片，文字与图片合并计算。输出包含服务商报告的推理用量，不重复计费。</p></details></div>
+      <div class="billing-pricing-notes"><Disclosure open><template #summary>哪些操作不消耗 AI 额度？</template><p>标题生成、记忆整理和自动上下文压缩由平台承担。文件上传、本地工具和预览不消耗 AI 额度。</p></Disclosure><Disclosure><template #summary>失败或中断的任务怎么结算？</template><p>失败调用不扣额度；任务部分成功时，保留已成功调用的费用。免费用户记录用量与应扣额度，实扣为零。</p></Disclosure><Disclosure><template #summary>额度使用顺序与单次上限</template><p>优先消耗最早到期的资源包，可跨包结算。每个任务最多使用 {{ schedule.taskLimit }} 额度、生成 {{ schedule.imageLimit }} 张图片，文字与图片合并计算。输出包含服务商报告的推理用量，不重复计费。</p></Disclosure></div>
       <p class="billing-rate-version">当前费率 v{{ schedule.version }} · 任务使用开始时固定的费率，后续调整不影响进行中的任务。</p>
     </template>
   </section>

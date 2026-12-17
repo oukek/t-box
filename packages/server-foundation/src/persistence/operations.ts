@@ -29,6 +29,7 @@ export async function mutateApplication<T>(
   key: unknown,
   payload: unknown,
   run: (db: EntityManager) => Promise<T>,
+  authorize?: (db: EntityManager) => Promise<void>,
 ): Promise<T> {
   if (typeof key !== 'string' || key.length < 8 || key.length > 200) {
     throw ErrorCode.IDEMPOTENCY_REQUIRED('请提供 8 至 200 字符的操作标识')
@@ -47,6 +48,8 @@ export async function mutateApplication<T>(
     if (!users.length) {
       throw ErrorCode.UNAUTHORIZED()
     }
+    // Recheck access under lock even when returning an earlier receipt.
+    await authorize?.(db)
     const repo = db.getRepository(ApplicationOperationEntity)
     const old = await repo.findOneBy({ userId, appId, operationKey })
     if (old) {

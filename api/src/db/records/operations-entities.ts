@@ -80,6 +80,36 @@ export const OperationsEventEntity = new EntitySchema<StoredOperationsEvent>({
   ],
 })
 
+// The published baseline still contains the original inbox. New deliveries use
+// system_notifications, whose source keys, payload and task linkage differ.
+interface LegacyUserNotification {
+  id: string
+  user_id: string
+  source_key: string
+  task_id: string
+  kind: string
+  read_at: string | null
+  created_at: string
+}
+export const LegacyUserNotificationEntity = new EntitySchema<LegacyUserNotification>({
+  name: 'LegacyUserNotification',
+  tableName: 'user_notifications',
+  columns: {
+    id: { type: 'char', length: 36, primary: true },
+    user_id: { type: 'char', length: 36 },
+    source_key: { type: 'varchar', length: 100 },
+    task_id: { type: 'char', length: 36 },
+    kind: { type: 'varchar', length: 24 },
+    read_at: { type: 'datetime', precision: 3, nullable: true, transformer: utcSqlDateTime },
+    created_at: { type: 'datetime', precision: 3, transformer: utcSqlDateTime, default: () => 'UTC_TIMESTAMP(3)' },
+  },
+  indices: [
+    { name: 'notification_source', columns: ['user_id', 'source_key'], unique: true },
+    { name: 'notification_inbox', columns: ['user_id', 'created_at', 'id'] },
+    { name: 'task_id', columns: ['task_id'] },
+  ],
+})
+
 export interface StoredUserNotification {
   id: string
   user_id: string
@@ -119,11 +149,12 @@ export const UserNotificationEntity = new EntitySchema<StoredUserNotification>({
   },
   indices: [
     { name: 'system_notification_inbox', columns: ['user_id', 'created_at', 'id'] },
+    { name: 'system_notification_unread', columns: ['user_id', 'read_at', 'created_at', 'id'] },
     {
       name: 'system_notification_source',
       columns: ['user_id', 'source_app_id', 'source_key'],
       unique: true,
     },
-    { name: 'task_id', columns: ['task_id'] },
+    { name: 'system_notification_task', columns: ['task_id'] },
   ],
 })

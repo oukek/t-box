@@ -6,6 +6,7 @@ import {
   fieldVisible,
 } from '@t-box/calculator-contracts'
 import { SheetSelect } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
 
 const props = defineProps<{
@@ -14,6 +15,7 @@ const props = defineProps<{
   revision: number
 }>()
 const emit = defineEmits<{
+  draft: [fields: Record<string, string>]
   calculated: [input: CalculationInput, result: CalculationResult]
 }>()
 const values = ref<Record<string, string>>({})
@@ -38,10 +40,11 @@ watch(
 watch(
   values,
   () => {
+    emit('draft', { ...values.value })
     result.value = null
     error.value = ''
   },
-  { deep: true },
+  { deep: true, immediate: true },
 )
 const fields = computed(() =>
   props.definition.fields.filter((field) => fieldVisible(field, values.value)),
@@ -79,18 +82,21 @@ function run() {
         v-model="values[field.key]!"
         :label="field.label"
         :options="field.options!"
-      /><textarea
+      /><FormControl
         v-else-if="field.type === 'textarea'"
         :id="`calc-${field.key}`"
         v-model="values[field.key]"
+        multiline
+        flat
         :aria-label="field.label"
         rows="4"
         maxlength="16000"
         spellcheck="false"
-      /><input
+      /><FormControl
         v-else
         :id="`calc-${field.key}`"
         v-model="values[field.key]"
+        flat
         :aria-label="field.label"
         :inputmode="field.type === 'number' ? 'decimal' : 'text'"
         type="text"
@@ -98,7 +104,7 @@ function run() {
         :placeholder="field.placeholder"
         autocomplete="off"
         spellcheck="false"
-      ></label>
+      /></label>
     </div>
     <p
       v-if="error"

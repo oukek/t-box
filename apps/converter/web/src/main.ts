@@ -15,9 +15,9 @@ connectAppClient({}).then((connection) => {
   root.textContent = ''
   createApp({ render: () => h('main', { class: 'application-frame' }, [
     h(ApplicationHeader, { applicationRoot: true, title: '单位换算', backLabel: 'OS', onBack: () => connection.client.navigation.back() }),
-    h(ConverterPage, { client: connection.client, params: state.params, revision: state.revision }),
+    h(ConverterPage, { windowState: connection.context.windowState, client: connection.client, params: state.params, revision: state.revision }),
   ]) }).mount(root)
-  connection.ready({ appNavigation: true })
+  connection.ready({ resources: { releaseWhilePristine: !connection.context.windowState }, appNavigation: true })
   window.addEventListener('pagehide', () => connection.client.dispose(), { once: true })
 }).catch((error) => {
   root.textContent = error instanceof Error ? error.message : '应用连接失败'

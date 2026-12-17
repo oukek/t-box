@@ -31,6 +31,7 @@ export function registerQuotaSocket(
       let revision = -1
       let busy = false
       let closed = false
+      let unsubscribeBlocked: (() => void) | undefined
       let unsubscribe: (() => void) | undefined
       const handshake = setTimeout(
         () => socket.close(1008, 'Authentication required'),
@@ -99,6 +100,11 @@ export function registerQuotaSocket(
                 send({ type: 'quota.changed' })
               }
             })
+            unsubscribeBlocked = platform.billing.onBlocked((id, code) => {
+              if (id === userId) {
+                send({ type: 'quota.blocked', code })
+              }
+            })
             send({ type: 'ready' })
           } catch {
             socket.close(1008, 'Authentication failed')
@@ -112,6 +118,7 @@ export function registerQuotaSocket(
         clearTimeout(handshake)
         clearInterval(timer)
         unsubscribe?.()
+        unsubscribeBlocked?.()
       }
       socket.once('close', close)
       socket.once('error', close)

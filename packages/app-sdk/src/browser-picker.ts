@@ -1,4 +1,5 @@
-import type { FilePickOptions } from '@t-box/app-contracts'
+import type { FilePickerSource, FilePickOptions } from '@t-box/app-contracts'
+import { browserDevice } from './browser-device.js'
 import { SdkErrorCode } from './error-codes.js'
 
 export function pickerOptions(options: FilePickOptions) {
@@ -14,6 +15,60 @@ export function pickerOptions(options: FilePickOptions) {
   const sources = options.sources && [...new Set(options.sources)]
   const imagesOnly = options.source === 'photos' || (sources && !sources.includes('files'))
   return { accept: options.accept || (imagesOnly ? 'image/*' : ''), multiple: !!options.multiple, source: options.source, ...(sources ? { sources } : {}) }
+}
+
+type Device = Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'>
+
+/** Browser capture is a picker hint. Never infer a camera from a narrow window or a touchscreen PC. */
+export function browserFileSources(device: Device = navigator, input = document.createElement('input')): FilePickerSource[] {
+  if (!('files' in input)) {
+    return []
+  }
+  if (browserDevice(device).audience === 'desktop') {
+    return ['files']
+  }
+  return 'capture' in input ? ['camera', 'photos', 'files'] : ['photos', 'files']
+}
+
+function imageTypes(accept: string) {
+  const tokens = accept.toLowerCase().split(',').map((type) => type.trim()).filter(Boolean)
+  if (!tokens.length || tokens.includes('*/*')) {
+    return ['image/*']
+  }
+  return tokens.filter((type) => type.startsWith('image/') || /^\.(?:jpe?g|png|webp|gif|heic|heif|avif|bmp|tiff?|svg|ico|dng)$/.test(type))
+}
+
+export function pickerSources(options: FilePickOptions, available: FilePickerSource[], native = false): FilePickerSource[] {
+  const { sources, source, accept } = pickerOptions(options)
+  const requested = sources ?? [source ?? 'files']
+  const images = imageTypes(accept)
+  // A desktop image picker substitutes for a library, never for a mandatory live capture.
+  if (available.length === 1 && available[0] === 'files' && requested.includes('photos')) {
+    return ['files']
+  }
+  return requested.filter((item) => {
+    if (!available.includes(item)) {
+      return false
+    }
+    if (item === 'files') {
+      return true
+    }
+    if (item === 'photos') {
+      return images.length > 0
+    }
+    return images.some((type) => ['image/*', 'image/jpeg', '.jpg', '.jpeg'].includes(type) || (native && ['image/png', '.png'].includes(type)))
+  })
+}
+
+/** FileTrigger uses this synchronous path for browser gestures, including WKWebView on Mac. */
+export function withPickerSources<T extends (...args: never[]) => unknown>(select: T, nativeSources?: () => Promise<FilePickerSource[]>) {
+  return Object.assign(select, {
+    pickerSources(options: FilePickOptions) {
+      return nativeSources
+        ? nativeSources().then((available) => pickerSources(options, available, true))
+        : pickerSources(options, browserFileSources())
+    },
+  })
 }
 
 export function validateLocalSelection(files: File[], options: FilePickOptions) {
@@ -36,17 +91,24 @@ export function validateLocalSelection(files: File[], options: FilePickOptions) 
 let busy = false
 /** Web uses the browser picker. Tauri's WKUIDelegate maps this control to NSOpenPanel. */
 export function selectBrowserFiles(options: FilePickOptions, signal?: AbortSignal): Promise<File[]> {
-  const { multiple, accept, sources } = pickerOptions(options)
+  const { multiple, accept, sources, source } = pickerOptions(options)
   signal?.throwIfAborted()
+  const wantsImages = sources?.some((item) => item !== 'files') || source === 'photos'
+  const choices = wantsImages ? pickerSources(options, browserFileSources()) : ['files']
+  if (!choices.length) {
+    throw SdkErrorCode.DEVICE_UNSUPPORTED('当前设备不支持所请求的文件来源')
+  }
+  const capture = choices.length === 1 && choices[0] === 'camera'
+  const filter = choices.includes('files') ? accept : imageTypes(accept).join(',')
   if (busy) {
     throw SdkErrorCode.FILE_PICKER_BUSY()
   }
   return new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.multiple = multiple
-    input.accept = accept
-    if (sources?.length === 1 && sources[0] === 'camera') {
+    input.multiple = !capture && multiple
+    input.accept = filter
+    if (capture) {
       input.capture = 'environment'
     }
     input.hidden = true
@@ -66,7 +128,7 @@ export function selectBrowserFiles(options: FilePickOptions, signal?: AbortSigna
       const files = Array.from(input.files || [])
       finish()
       try {
-        resolve(validateLocalSelection(files, { accept, multiple }))
+        resolve(validateLocalSelection(files, { accept: filter, multiple: input.multiple }))
       } catch (error) {
         reject(error)
       }

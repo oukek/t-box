@@ -1,3 +1,4 @@
+import type { CreativeServices } from '@t-box/server-foundation/creative-services'
 import type { EntityManager } from 'typeorm'
 import type { LedgerServices } from './ai/ports.js'
 
@@ -9,7 +10,16 @@ export interface LedgerIdentityPort {
   authenticate(token: string): Promise<Principal>
   limit(key: string, maximum?: number): void
 }
+export interface LedgerRecognitionPort {
+  check(actor: Principal): Promise<void>
+  normalize(bytes: Buffer): Promise<Buffer>
+  upload(actor: Principal, name: string, bytes: Buffer): Promise<{ id: string, name: string, mimeType: string, size: number }>
+  imageUrl(actor: Principal, resourceId: string): Promise<string>
+  text(actor: Principal, input: Parameters<CreativeServices['text']>[0], operationId: string, signal: AbortSignal, outputTokenBudget?: number): Promise<string>
+}
+
 export interface LedgerRuntimeServices extends LedgerServices {
+  recognition?: LedgerRecognitionPort
   ledgers: LedgerService
   identity: LedgerIdentityPort
   resources?: {

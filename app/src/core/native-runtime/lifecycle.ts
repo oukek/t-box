@@ -3,11 +3,12 @@ import { watch } from 'vue'
 import { applicationModules } from '../../applications/registry'
 import { waitForApplicationRuntime } from '../app-runtime/bridge'
 import { appCatalog, isInstalled } from '../app-runtime/catalog'
+import { canOpenMarket, isDiscoverable } from '../app-runtime/entryPoints'
 import { localApplications } from '../app-runtime/localApplications'
-import { openApplication } from '../navigation'
+import { openApplication, openMarket, openProfile } from '../navigation'
 import { apiBase, request } from '../network'
 import { identity } from '../session'
-import { nativeDevice } from './adapter'
+import { loadNativeDevice } from './adapter'
 
 /** Native requests survive cold starts. Opening a screen never fabricates a successful business write. */
 export function startNativeRuntime() {
@@ -29,7 +30,7 @@ export function startNativeRuntime() {
     }
     processing = true
     try {
-      const plugin = await nativeDevice()
+      const { DeviceRuntime: plugin } = await loadNativeDevice()
       const { requests } = await plugin.pending()
       for (const item of requests) {
         if (disposed) {
@@ -42,14 +43,14 @@ export function startNativeRuntime() {
           if (!identity.user) {
             if (promptedLogin !== item.id) {
               promptedLogin = item.id
-              await openApplication({ appId: 'profile' })
+              await openProfile()
             }
             break
           }
           const entry = appCatalog.entries.find((entry) => entry.release.appId === item.appId)
-          if (entry && !appCatalog.marketHidden && shownDetails !== item.id) {
+          if (entry && canOpenMarket(item.appId) && shownDetails !== item.id) {
             shownDetails = item.id
-            await openApplication({ appId: 'market', params: { appId: item.appId } })
+            await openMarket(item.appId)
           }
           continue
         }
@@ -84,7 +85,7 @@ export function startNativeRuntime() {
     }
     const started = generation
     syncing = (async () => {
-      const plugin = await nativeDevice()
+      const { DeviceRuntime: plugin } = await loadNativeDevice()
       if (disposed || !identity.ready) {
         return
       }
@@ -93,10 +94,7 @@ export function startNativeRuntime() {
       for (const release of localApplications.releases) {
         installed.set(release.appId, release.manifest.name)
       }
-      if (appCatalog.marketHidden) {
-        installed.delete('market')
-      }
-      await plugin.configureApplications({ applications: [...installed].map(([appId, name]) => ({ appId, name, guest: guest.has(appId) })) })
+      await plugin.configureApplications({ applications: [...installed].filter(([id]) => isDiscoverable(id)).map(([appId, name]) => ({ appId, name, guest: guest.has(appId) })) })
       const user = identity.user?.id
       const token = identity.token
       if (!user || !token) {
@@ -129,7 +127,7 @@ export function startNativeRuntime() {
     generation++
     sync()
   }, { immediate: true })
-  void nativeDevice().then(async (plugin) => {
+  void loadNativeDevice().then(async ({ DeviceRuntime: plugin }) => {
     const listener = await plugin.addListener('openRequest', () => {
       void process()
     })

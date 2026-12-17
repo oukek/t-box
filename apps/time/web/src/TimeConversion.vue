@@ -6,6 +6,7 @@ import {
 } from '@t-box/time-contracts'
 import { SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import TimeSheetField from '@t-box/ui-kit/TimeSheetField.vue'
 import { computed, ref, watch } from 'vue'
 import { timezoneOptions } from './timezoneOptions'
@@ -118,11 +119,11 @@ watch(
         /></label>
       </div>
       <div v-if="kind === 'timestamp'" class="temporal-field-grid">
-        <label class="temporal-field">Unix 时间戳<input
+        <label class="temporal-field">Unix 时间戳<FormControl
           v-model="timestamp"
           inputmode="numeric"
           aria-label="Unix 时间戳"
-        ></label><label class="temporal-field">单位<SheetSelect
+        /></label><label class="temporal-field">单位<SheetSelect
           v-model="stampUnit"
           label="时间戳单位"
           :options="[
@@ -151,11 +152,11 @@ watch(
           /></label>
         </div>
         <div v-if="kind === 'shift'" class="temporal-field-grid">
-          <label class="temporal-field">偏移量（负数为减）<input
+          <label class="temporal-field">偏移量（负数为减）<FormControl
             v-model="amount"
             inputmode="text"
             aria-label="时间偏移量"
-          ></label><label class="temporal-field">时间单位<SheetSelect
+          /></label><label class="temporal-field">时间单位<SheetSelect
             v-model="unit"
             label="时间偏移单位"
             :options="[

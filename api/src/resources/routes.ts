@@ -2,10 +2,19 @@ import type { FastifyInstance } from 'fastify'
 import type { PlatformService } from '../platform/service.js'
 import { parseId } from '@t-box/server-foundation/validation'
 import { bearer } from '../identity/service.js'
+import { FileLibrary } from './library.js'
 import { MAX_RESOURCE_SIZE } from './service.js'
 
 export function registerResources(app: FastifyInstance, p: PlatformService) {
+  const library = new FileLibrary(p.resources)
   app.register(async (routes) => {
+    routes.get('/api/v1/resources/library', async (req, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      return { data: await library.list(await p.identity.authenticate(bearer(req.headers.authorization))) }
+    })
+    routes.post('/api/v1/resources/library', async (req) => ({
+      data: await library.change(await p.identity.authenticate(bearer(req.headers.authorization)), req.body),
+    }))
     routes.addContentTypeParser(
       'application/octet-stream',
       { parseAs: 'buffer', bodyLimit: MAX_RESOURCE_SIZE },
@@ -37,9 +46,10 @@ export function registerResources(app: FastifyInstance, p: PlatformService) {
             },
           })
         }
+        const folder = (req.query as { folder?: string }).folder
         return reply
           .code(201)
-          .send({ data: await p.resources.create(principal, name, req.body) })
+          .send({ data: await library.upload(principal, name, req.body, folder) })
       },
     )
     routes.get('/api/v1/resources', async (req) =>

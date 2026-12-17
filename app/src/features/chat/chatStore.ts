@@ -24,6 +24,7 @@ import { createRequestId } from '../../core/identifiers'
 import { apiBase, chatWebSocketUrl } from '../../core/network'
 import { identity } from '../../core/session'
 import { ErrorCode } from '../../error-codes.js'
+import { showQuotaAccess } from '../billing/quota-access'
 import { taskBlocksNewMessage } from './messagePolicy'
 import { ClientTaskRecovery } from './taskRecovery'
 import { applyTimelineDelta, applyTimelineItem } from './timelineReducer'
@@ -402,6 +403,7 @@ function receive(event: ChatServerEvent, currentGeneration: number) {
         state.failedDraft = pendingDraft
         pendingDraft = null
       }
+      showQuotaAccess(event.code)
       state.error = event.message
       state.errorCode = event.code
       state.pendingText = ''

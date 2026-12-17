@@ -202,12 +202,7 @@ export async function downloadFile(id: string) {
   const { blob, file } = await client.files.private.read(id, {
     original: true,
   })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = file.name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 10000)
+  return client.files.save(new File([blob], file.name, { type: blob.type }))
 }
 onPrivateClear(() => {
   babies.value = []

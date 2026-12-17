@@ -1,3 +1,4 @@
+export { accountLifecycle } from './account-lifecycle.js'
 export * from './ai/access.js'
 export * from './ai/module.js'
 export * from './ai/ports.js'
@@ -12,10 +13,9 @@ export * from './release.js'
 export * from './repository.js'
 export * from './routes.js'
 export * from './socket.js'
-export * from './statistics/service.js'
-
-export { accountLifecycle } from './account-lifecycle.js'
 
 export { registerStandaloneLedger } from './standalone-routes.js'
+
+export * from './statistics/service.js'
 
 export { ledgerStorageLocations, migrateLedgerIcons } from './storage-migration.js'

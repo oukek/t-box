@@ -1,7 +1,12 @@
+import { receiversGranted, validReceivers } from './cooperation.js'
 import { ErrorCode } from './error-codes.js'
+import { validFileReceiverTypes } from './file-receivers.js'
 import { validApplicationIcon } from './icons.js'
 
 export * from './actions.js'
+export * from './backend.js'
+export * from './brand.js'
+export * from './capabilities.js'
 
 export interface ApplicationManifest {
   id: string
@@ -83,10 +88,28 @@ export interface AppRelease {
   updatePrompt?: ApplicationUpdatePrompt
   /** App-owned system entry points. Remote apps may publish these with a new immutable release. */
   actions?: import('./actions.js').ApplicationActionDefinition[]
+  /** Narrows the file types accepted under the existing incoming share grants. */
+  receiveFileTypes?: string[]
+  /** Static receivers support cold launches. Runtime-only apps require a live SDK registration. */
+  receivers?: import('./cooperation.js').ApplicationReceivers | 'runtime'
   defaultInstalled: boolean
   /** App-owned opt-in: guests may run local features, never backend methods or grants. */
   guestAccess?: 'local'
 }
+// Removing cloud grants also removes the declarations whose validation requires them.
+export function publicLocalRelease(release: AppRelease): AppRelease {
+  const result: AppRelease = {
+    ...release,
+    backend: { type: 'none', binding: '' },
+    permissions: release.permissions.includes('storage') ? ['storage'] : [],
+    manifest: { ...release.manifest, skillIds: [] },
+  }
+  delete result.actions
+  delete result.receiveFileTypes
+  delete result.receivers
+  return result
+}
+
 export interface AppInstallation {
   appId: string
   releaseId: string
@@ -105,7 +128,7 @@ export interface MarketEntry {
   /** Installed metadata may differ from the currently published update. */
   installedRelease?: AppRelease
   /** Device-local bootstrap only. This never authorizes backend requests or grants. */
-  localBinding?: { subject: string, storage: boolean }
+  localBinding?: { subject: string, storage: boolean, sync?: boolean }
   installation: AppInstallation | null
   issue?: string | null
   releaseNotes?: string
@@ -174,10 +197,17 @@ export function validId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value)
 }
 export function validateRelease(release: AppRelease): void {
+  if (release.receivers !== undefined && release.receivers !== 'runtime' &&
+    (!validReceivers(release.receivers) || !receiversGranted(release.receivers, release.permissions))) {
+    throw ErrorCode.INTERNAL_INVALID_APPLICATION_RELEASE('应用接收能力声明无效')
+  }
+  if (release.receiveFileTypes !== undefined && (!validFileReceiverTypes(release.receiveFileTypes) || !release.permissions.some((permission) => permission === 'shares.receive.files' || permission === 'shares.receive.images'))) {
+    throw ErrorCode.INTERNAL_INVALID_APPLICATION_RELEASE('接收文件类型声明无效')
+  }
   if (release.guestAccess !== undefined && (release.guestAccess !== 'local' || release.kind !== 'system' || !release.defaultInstalled || release.runtime.type !== 'web')) {
     throw ErrorCode.INTERNAL_INVALID_APPLICATION_RELEASE()
   }
-  if (release.actions !== undefined && (!Array.isArray(release.actions) || release.actions.length > 64 || new Set(release.actions.map((action) => action.id)).size !== release.actions.length || release.actions.some((action) => !validId(action.id) || !Number.isSafeInteger(action.version) || action.version < 1 || typeof action.title !== 'string' || !action.title || action.title.length > 100 || typeof action.description !== 'string' || action.description.length > 1000 || typeof action.background !== 'boolean' || !['read', 'write'].includes(action.effect) || !action.inputSchema || typeof action.inputSchema !== 'object' || Array.isArray(action.inputSchema) || !release.permissions.includes(`${release.appId}.${action.id}`)))) {
+  if (release.actions !== undefined && (!Array.isArray(release.actions) || release.actions.length > 64 || new Set(release.actions.map((action) => action.id)).size !== release.actions.length || release.actions.some((action) => !validId(action.id) || !Number.isSafeInteger(action.version) || action.version < 1 || typeof action.title !== 'string' || !action.title || action.title.length > 100 || typeof action.description !== 'string' || action.description.length > 1000 || typeof action.background !== 'boolean' || (action.crossApplication !== undefined && typeof action.crossApplication !== 'boolean') || !['read', 'write'].includes(action.effect) || !action.inputSchema || typeof action.inputSchema !== 'object' || Array.isArray(action.inputSchema) || !release.permissions.includes(`${release.appId}.${action.id}`)))) {
     throw ErrorCode.INTERNAL_INVALID_APPLICATION_RELEASE()
   }
   if (release.updatePrompt !== undefined) {
@@ -249,11 +279,11 @@ export interface ApplicationPublicationEvent {
   createdAt: string
 }
 
-export * from './backend.js'
-export * from './brand.js'
-export * from './capabilities.js'
+export * from './commands.js'
+export * from './cooperation.js'
 export * from './desktop-appearance.js'
 export * from './device.js'
+export * from './file-receivers.js'
 export * from './files.js'
 export * from './host-downloads.js'
 export * from './icons.js'
@@ -264,6 +294,8 @@ export * from './notifications.js'
 export { default as publicationColors } from './publication-colors.json' with { type: 'json' }
 export * from './resources.js'
 export * from './sdk.js'
+export * from './search.js'
 export * from './system-version.js'
 
+export * from './tasks.js'
 export * from './wallpapers.js'

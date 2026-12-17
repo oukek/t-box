@@ -121,7 +121,7 @@ function showNotifications() {
       </button>
       <button class="ai-center-link" @click="openPage(openResources)">
         <span class="ai-center-icon"><AppIcon name="image" :size="20" /></span>
-        <span>我的资源<small>上传的文件与生成的作品</small></span>
+        <span>我的文件<small>上传的文件与生成的作品</small></span>
         <AppIcon name="right" :size="16" />
       </button>
       <button class="ai-center-link" @click="emit('tasks')">

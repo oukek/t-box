@@ -120,7 +120,7 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
           :size="18"
         />
         <div>
-          <strong>{{ row.label }}</strong><small>{{ row.isDefault ? "系统分类 · " : "自定义 · "
+          <strong>{{ row.groupLabel || "未分组" }} / {{ row.label }}</strong><small>{{ row.isDefault ? "系统分类 · " : "自定义 · "
           }}{{ row.active ? "已启用" : "已停用"
           }}{{ row.pinned ? " · 置顶" : "" }}</small>
         </div>

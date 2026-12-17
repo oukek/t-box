@@ -1,5 +1,5 @@
 import type { AppRelease } from '@t-box/app-contracts'
-import { validateRelease } from '@t-box/app-contracts'
+import { publicLocalRelease, validateRelease } from '@t-box/app-contracts'
 import { ErrorCode } from '../../error-codes'
 
 export const publicLocalCatalogKey = 'tbox.public-local-applications.v1'
@@ -10,7 +10,11 @@ export function parsePublicLocalCatalog(value: unknown, allowed: ReadonlySet<str
     throw ErrorCode.INTERNAL_INVALID_LOCAL_APPLICATIONS()
   }
   const ids = new Set<string>()
-  return index.applications.map((release) => {
+  return index.applications.map((source) => {
+    // Older cached projections retained action/file declarations after stripping grants.
+    const release = source?.backend?.type === 'none' && Array.isArray(source.permissions) && source.permissions.every((key) => key === 'storage') && (source.actions || source.receiveFileTypes)
+      ? { ...source, actions: undefined, receiveFileTypes: undefined }
+      : source
     validateRelease(release)
     if (!allowed.has(release.appId) || release.guestAccess !== 'local' || release.kind !== 'system' || !release.defaultInstalled || !release.platforms.includes('web') || release.runtime.type !== 'web' || ids.has(release.appId)) {
       throw ErrorCode.INTERNAL_INVALID_LOCAL_APPLICATIONS()
@@ -22,6 +26,6 @@ export function parsePublicLocalCatalog(value: unknown, allowed: ReadonlySet<str
       throw ErrorCode.INTERNAL_INVALID_LOCAL_APPLICATIONS()
     }
     ids.add(release.appId)
-    return { ...release, backend: { type: 'none', binding: '' }, permissions: release.permissions.includes('storage') ? ['storage'] : [], manifest: { ...release.manifest, skillIds: [] } }
+    return publicLocalRelease(release)
   })
 }

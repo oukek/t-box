@@ -4,6 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { createOfflineWorker } from './offline-worker.mjs'
 import { createResourceInstaller } from './resource-installer.mjs'
+import { verifyWebAccess } from './verify-application-cors.mjs'
 
 const sha = (value) => createHash('sha256').update(value).digest('hex')
 function fixture(corrupt = false) {
@@ -36,16 +37,16 @@ function fixture(corrupt = false) {
   const registration = { scope: base, active: { state: 'activated' }, async unregister() {
     return true
   } }
-  async function run(remove = false) {
+  async function run(remove = false, action = 'prepare') {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('installer hung')), 1000)
       const messages = []
       const context = vm.createContext({
-        location: { href: `${base}tbox-resource.html?host=https://host.test&nonce=fixture${remove ? '&remove=1' : ''}` },
+        location: { href: `${base}tbox-resource.html?host=https://host.test&nonce=fixture&action=${action}${remove ? '&remove=1' : ''}` },
         parent: { postMessage(value, origin) {
           assert.equal(origin, 'https://host.test')
           messages.push(value)
-          if (['ready', 'failed', 'removed'].includes(value.status)) {
+          if (['ready', 'failed', 'removed', 'inspected'].includes(value.status)) {
             clearTimeout(timer)
             resolve(messages)
           }
@@ -218,4 +219,94 @@ test('PWA share target preserves text and file bytes, rejects oversized input an
   assert.equal((await receive(data)).status, 413)
   build(true)
   assert.equal(receive(data), undefined)
+})
+
+test('offline inspection hashes both caches and repair survives an interrupted download', async () => {
+  const f = fixture()
+  await f.run()
+  const scope = new URL(f.base).pathname
+  const files = f.stores.get('tbox-package-v1:' + scope)
+  const key = 'tbox-static-v1:' + scope + ':copy'
+  const index = f.base + 'index.html'
+  const inspect = async (action = 'inspect') => (await f.run(false, action)).at(-1)
+  f.stores.set(key, new Map([[index, files.get(index).clone()]]))
+  assert.ok((await inspect()).redundant > 0)
+  assert.equal((await inspect('trim')).redundant, 0)
+  assert.equal(f.stores.has(key), false)
+  files.set(index, new Response('broken'))
+  assert.equal((await inspect()).state, 'damaged')
+  assert.equal((await inspect('repair')).status, 'ready')
+  f.offline()
+  assert.equal((await inspect('repair')).status, 'failed')
+  assert.equal((await inspect()).state, 'ready')
+  assert.ok(f.stores.has('previous'))
+})
+
+test('only a first shell activation claims the initial page for lazy offline window modules', async () => {
+  for (const [application, existing, expected] of [[false, false, 1], [false, true, 0], [true, false, 0]]) {
+    const events = new Map()
+    let claimed = 0
+    const context = vm.createContext({
+      registration: { scope: 'https://host.test/' },
+      URL,
+      addEventListener: (key, listener) => events.set(key, listener),
+      clients: { claim: async () => claimed++ },
+      caches: { keys: async () => existing ? ['tbox-static-v1:/:old'] : [] },
+    })
+    vm.runInContext(createOfflineWorker({ version: 'new', application, files: [] }), context)
+    let activated
+    events.get('activate')({ waitUntil: (task) => {
+      activated = task
+    } })
+    await activated
+    assert.equal(claimed, expected)
+  }
+})
+
+test('release preflight checks CORS for the manifest and every file without credentials', async () => {
+  const origin = 'https://apps.test'
+  const host = 'https://host.test'
+  const digest = sha('release')
+  const base = `${origin}/notes/${digest}/`
+  class Verifier {
+    constructor(source, fetcher) {
+      assert.equal(source, origin)
+      this.read = fetcher
+    }
+
+    async verify(id, hash) {
+      assert.equal(id, 'notes')
+      assert.equal(hash, digest)
+      for (const path of ['artifact.json', 'index.html', 'app.js', 'icon.svg']) {
+        await this.read(base + path, { cache: 'no-store' })
+      }
+      return { fileCount: 3 }
+    }
+  }
+  const runtime = { type: 'web', entryUrl: base, integrity: 'sha256-' + digest }
+  const allowed = { 'artifact.json': '*', 'index.html': host, 'icon.svg': 'https://other.test' }
+  const check = () => verifyWebAccess(Verifier, origin, host, 'notes', runtime, async (url, options) => {
+    assert.deepEqual(options, { cache: 'no-store', credentials: 'omit', redirect: 'error', headers: { Origin: host } })
+    const value = allowed[url.slice(base.length)]
+    return new Response(null, { headers: value ? { 'access-control-allow-origin': value } : {} })
+  })
+  assert.deepEqual(await check(), { requests: 4, denied: ['app.js', 'icon.svg'] })
+  allowed['app.js'] = '*'
+  allowed['icon.svg'] = host
+  assert.deepEqual(await check(), { requests: 4, denied: [] })
+})
+
+test('release preflight rejects mismatched artifact origin, application, digest and missing release', async () => {
+  const origin = 'https://apps.test'
+  const host = 'https://host.test'
+  const digest = sha('release')
+  const runtime = { type: 'web', entryUrl: `${origin}/notes/${digest}/`, integrity: 'sha256-' + digest }
+  for (const release of [
+    { ...runtime, entryUrl: runtime.entryUrl.replace(origin, host) },
+    { ...runtime, entryUrl: runtime.entryUrl.replace('/notes/', '/todo/') },
+    { ...runtime, integrity: 'sha256-' + sha('other') },
+    undefined,
+  ]) {
+    await assert.rejects(verifyWebAccess(null, origin, host, 'notes', release), /应用地址或摘要/)
+  }
 })

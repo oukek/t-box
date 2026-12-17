@@ -16,35 +16,37 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <aside
-    v-if="notifications.toast && !notifications.open"
-    class="notification-toast"
-    role="status"
-    aria-live="polite"
-  >
-    <AppIcon :name="notifications.toast.style === 'warning' ? 'warning' : 'bell'" :size="20" />
-    <button class="notification-toast-copy" @click="openNotifications">
-      <strong>{{ notifications.toast.title }}</strong>
-      <span>{{ notifications.toast.body || '打开通知查看详情' }}</span>
-    </button>
-    <button
-      class="icon-button"
-      aria-label="关闭消息提示"
-      @click="notifications.toast = null"
-    ><AppIcon name="close" :size="16" /></button>
-  </aside>
+  <Teleport to="body">
+    <aside
+      v-if="notifications.toast && !notifications.open"
+      class="notification-toast"
+      role="status"
+      aria-live="polite"
+    >
+      <AppIcon :name="notifications.toast.style === 'warning' ? 'warning' : 'bell'" :size="20" />
+      <button class="notification-toast-copy" @click="openNotifications">
+        <strong>{{ notifications.toast.title }}</strong>
+        <span>{{ notifications.toast.body || '打开通知查看详情' }}</span>
+      </button>
+      <button
+        class="icon-button"
+        aria-label="关闭消息提示"
+        @click="notifications.toast = null"
+      ><AppIcon name="close" :size="16" /></button>
+    </aside>
+  </Teleport>
 </template>
 
 <style scoped>
 .notification-toast {
   position: fixed;
   z-index: 150;
-  top: calc(70px + env(safe-area-inset-top));
-  right: max(16px, env(safe-area-inset-right));
+  top: calc(var(--tbox-toast-anchor) + 12px);
+  right: max(16px, var(--tbox-safe-right));
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  width: min(360px, calc(100vw - 24px));
+  width: min(360px, calc(100vw - max(12px, var(--tbox-safe-left)) - max(16px, var(--tbox-safe-right))));
   padding: 14px 10px 14px 14px;
   border: 1px solid #cbded4;
   border-radius: 12px;
@@ -84,8 +86,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 @media (max-width: 700px) {
   .notification-toast {
-    top: calc(12px + env(safe-area-inset-top));
-    right: 12px;
+    right: max(12px, var(--tbox-safe-right));
   }
 }
 </style>

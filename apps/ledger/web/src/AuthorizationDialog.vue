@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Modal } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
 import {
   applicationAuthorization as auth,
@@ -71,22 +72,22 @@ async function authorize() {
       有效期 10 分钟
     </p>
     <form @submit.prevent="authorize">
-      <label class="form-field">账本密码<input
+      <label class="form-field">账本密码<FormControl
         v-model="password"
         type="password"
         required
         maxlength="128"
         autocomplete="off"
         placeholder="密码仅提交给授权接口"
-      ></label>
+      /></label>
       <label
         v-if="canIncludeWrite"
         class="authorization-write-option"
-      ><input
+      ><FormControl
         v-model="includeWrite"
         type="checkbox"
-      >同时允许此账本的写入（10 分钟）</label>
-      <p class="muted">密码不会发送给 AI。取消后，此操作不会继续执行。</p>
+      />同时允许此账本的写入（10 分钟）</label>
+      <p class="muted">密码仅用于本次授权。取消后，此操作不会继续执行。</p>
       <p
         v-if="error"
         class="form-error"

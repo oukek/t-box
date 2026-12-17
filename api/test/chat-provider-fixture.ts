@@ -36,9 +36,11 @@ function userText(item: ProviderItem | undefined): string | undefined {
 function getResult(
   items: ProviderItem[],
   name: string,
+  matches?: (args: Record<string, unknown>) => boolean,
 ): ToolResult | undefined {
   const invocation = items.find(
-    (item) => item.type === 'function_call' && item.name === name,
+    (item) => item.type === 'function_call' && item.name === name &&
+      (!matches || matches(JSON.parse(item.arguments))),
   )
   if (!invocation || invocation.type !== 'function_call') {
     return undefined
@@ -166,12 +168,43 @@ export class FixtureChatProvider implements ChatProvider {
       if (!loaded.ok) {
         return say(`未读取分类：${loaded.error.message}`)
       }
-      const categories = loaded.data as BillCategory[]
       const label =
         title === '工资' ? '工资' : title === '奖金' ? '奖金' : '餐饮'
+      const matches = (item: BillCategory) => item.type === type && item.active !== false && item.label === label
+      const categories: BillCategory[] = []
+      if (Array.isArray(loaded.data)) {
+        categories.push(...loaded.data)
+      } else {
+        // Large receipts are references. Follow the journal's actual page
+        // boundaries without parsing its partial preview or rerunning the tool.
+        const { truncated, resultRef } = loaded.data as { truncated?: boolean, resultRef?: { callId: string, path: string } }
+        if (!truncated || !resultRef) {
+          return say('分类回执不可用。')
+        }
+        let offset = 0
+        while (!categories.some(matches)) {
+          const page = getResult(current, 'tool_result_read', (args) =>
+            args.callId === resultRef.callId && args.path === resultRef.path && args.offset === offset)
+          if (!page) {
+            return call('tool_result_read', { ...resultRef, offset, limit: 50 })
+          }
+          if (!page.ok) {
+            return say(`未读取分类：${page.error.message}`)
+          }
+          const { value, nextOffset } = page.data as { value: BillCategory[], nextOffset: number | null }
+          if (!Array.isArray(value) || (nextOffset !== null && !(nextOffset > offset))) {
+            return say('分类回执分页不可用。')
+          }
+          categories.push(...value)
+          if (nextOffset === null) {
+            break
+          }
+          offset = nextOffset
+        }
+      }
       const category =
-        categories.find((item) => item.type === type && item.label === label) ??
-        categories.find((item) => item.type === type && item.isDefault)
+        categories.find(matches) ??
+        categories.find((item) => item.type === type && item.active !== false && item.isDefault)
       if (!category) {
         return say('没有可用分类，请先在记账页面创建该收支类型的分类。')
       }

@@ -43,7 +43,7 @@ export async function bundleDesktopApplications(directory, origin, releases, gue
       await mkdir(path.dirname(path.join(root, name)), { recursive: true })
       await writeFile(path.join(root, name), bytes)
     }
-    await writeFile(root + '.complete', digest)
+    await writeFile(root + '.complete', JSON.stringify(manifest.files))
     present.add(runtime.entryUrl)
   }
   if (guests.protocol !== 1 || !guests.applications.every((release) => present.has(release.runtime.entryUrl))) {

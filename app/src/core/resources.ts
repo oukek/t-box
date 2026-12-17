@@ -28,12 +28,13 @@ function resourceOrigin() {
 }
 
 /** Shared host resource port: credentials stay out of application rendering and image URLs. */
-export async function uploadResource(file: File): Promise<Resource> {
+export async function uploadResource(file: File, folder?: string | null, signal?: AbortSignal): Promise<Resource> {
   if (!file.size || file.size > 10 * 1024 * 1024) {
     throw ErrorCode.INTERNAL_1_10_MB()
   }
   return (
-    await request<{ data: Resource }>('/resources', {
+    await request<{ data: Resource }>(folder ? '/resources?folder=' + encodeURIComponent(folder) : '/resources', {
+      signal,
       method: 'POST',
       headers: {
         'Content-Type': 'application/octet-stream',

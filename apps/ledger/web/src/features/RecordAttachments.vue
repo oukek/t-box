@@ -21,6 +21,7 @@ const files = ref<LedgerAttachment[]>([])
 const pending = ref<string[]>([])
 const uploading = ref(false)
 const urls = ref<Record<string, string>>({})
+const contentRequests = new Map<string, Promise<File | undefined>>()
 const removing = ref<LedgerAttachment | null>(null)
 let generation = 0
 const image = (f: LedgerAttachment) =>
@@ -29,24 +30,34 @@ const path = () => `/records/${props.kind}/${props.recordId}/attachments`
 function cleanup() {
   Object.values(urls.value).forEach(URL.revokeObjectURL)
   urls.value = {}
+  contentRequests.clear()
 }
-async function content(file: LedgerAttachment) {
-  if (urls.value[file.id]) {
-    return urls.value[file.id]!
+function content(file: LedgerAttachment) {
+  const cached = contentRequests.get(file.id)
+  if (cached) {
+    return cached
   }
   const version = generation
-  const data = await featureApi(props.ledgerId).get<LedgerAttachmentContent>(
+  const request = featureApi(props.ledgerId).get<LedgerAttachmentContent>(
     `/attachments/${file.id}/content`,
-  )
-  if (version !== generation) {
-    return
-  }
-  const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0))
-  return (urls.value[file.id] = URL.createObjectURL(
-    new Blob([bytes], {
-      type: image(file) ? file.mimeType : 'application/octet-stream',
-    }),
-  ))
+  ).then((data) => {
+    if (version !== generation) {
+      return
+    }
+    const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0))
+    const attachment = new File([bytes], file.name, { type: data.mimeType })
+    if (image(file)) {
+      urls.value[file.id] = URL.createObjectURL(attachment)
+    }
+    return attachment
+  }).catch((cause) => {
+    if (contentRequests.get(file.id) === request) {
+      contentRequests.delete(file.id)
+    }
+    throw cause
+  })
+  contentRequests.set(file.id, request)
+  return request
 }
 async function load() {
   const version = ++generation
@@ -87,13 +98,17 @@ async function attach() {
   }
 }
 async function view(file: LedgerAttachment) {
+  const version = generation
+  action.error.value = ''
   try {
-    const url = await content(file)
-    if (url) {
-      await application.client.files.preview(new File([await (await fetch(url)).blob()], file.name, { type: file.mimeType }))
+    const attachment = await content(file)
+    if (attachment && version === generation) {
+      await application.client.files.preview(attachment)
     }
   } catch (e) {
-    action.error.value = (e as Error).message
+    if (version === generation) {
+      action.error.value = (e as Error).message
+    }
   }
 }
 async function remove() {

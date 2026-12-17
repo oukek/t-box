@@ -3,6 +3,7 @@ import type {
   ApplicationFileContent,
   FilePickOptions,
 } from '@t-box/app-contracts'
+import type { TransferProgress } from '../tasks/transfer'
 import {
   APPLICATION_FILE_MAX_BYTES,
   APPLICATION_FILE_MAX_COUNT,
@@ -30,6 +31,8 @@ export async function uploadApplicationFile(
   appId: string,
   file: File,
   signal?: AbortSignal,
+  progress?: TransferProgress,
+  key?: string,
 ) {
   if (!file.size || file.size > APPLICATION_FILE_MAX_BYTES) {
     throw SdkErrorCode.FILE_SIZE()
@@ -43,8 +46,10 @@ export async function uploadApplicationFile(
         headers: {
           'Content-Type': 'application/octet-stream',
           'X-File-Name': encodeURIComponent(file.name),
+          ...(key ? { 'Idempotency-Key': key } : {}),
         },
         signal,
+        progress,
         timeoutMs: 60000,
       },
     )
@@ -54,6 +59,7 @@ export async function readApplicationFile(
   appId: string,
   id: unknown,
   signal?: AbortSignal,
+  progress?: TransferProgress,
 ) {
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) {
     throw SdkErrorCode.INVALID_ARGUMENTS('文件标识无效')
@@ -61,7 +67,7 @@ export async function readApplicationFile(
   return (
     await request<{ data: ApplicationFileContent }>(
       `/applications/${encodeURIComponent(appId)}/files/${encodeURIComponent(id)}`,
-      { signal, timeoutMs: 60000 },
+      { signal, progress, timeoutMs: 60000 },
     )
   ).data
 }

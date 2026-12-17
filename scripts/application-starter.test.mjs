@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { discoverApplications } from './application-builds.mjs'
+import { inspectBusinessSource } from './check-business-code.mjs'
 import { createApplication } from './create-application.mjs'
 
 const workspace = fileURLToPath(new URL('..', import.meta.url))
@@ -26,16 +27,21 @@ test('new independent app scaffold compiles contracts, server and Vue web app an
       await symlink(target, path)
     }
     for (const [layer, deps] of Object.entries({
-      contracts: { '@t-box/app-contracts': 'packages/app-contracts' },
+      contracts: { '@t-box/app-contracts': 'packages/app-contracts', '@t-box/errors': 'packages/errors' },
       server: { '@t-box/app-server-sdk': 'packages/app-server-sdk', '@t-box/app-contracts': 'packages/app-contracts' },
-      web: { '@t-box/app-sdk': 'packages/app-sdk', '@t-box/app-web-sdk': 'packages/app-web-sdk', 'vue': 'app/node_modules/vue', 'vite': 'app/node_modules/vite', '@vitejs/plugin-vue': 'app/node_modules/@vitejs/plugin-vue' },
+      web: { '@t-box/app-sdk': 'packages/app-sdk', '@t-box/app-web-sdk': 'packages/app-web-sdk', '@t-box/ui-kit': 'packages/ui-kit', 'vue': 'app/node_modules/vue', 'vite': 'app/node_modules/vite', '@vitejs/plugin-vue': 'app/node_modules/@vitejs/plugin-vue' },
     })) {
+      const pkg = JSON.parse(await readFile(join(app, layer, 'package.json'), 'utf8'))
       for (const [name, target] of Object.entries(deps)) {
+        assert.ok(pkg.dependencies[name] || pkg.devDependencies[name], `${layer} must declare ${name}`)
         await link(layer, name, join(workspace, target))
       }
       if (layer !== 'contracts') {
         await link(layer, '@t-box/fixture-app-contracts', join(app, 'contracts'))
       }
+    }
+    for (const file of ['contracts/src/index.ts', 'contracts/src/error-codes.ts', 'server/src/index.ts', 'server/src/account-lifecycle.ts', 'web/src/App.vue', 'web/src/main.ts']) {
+      assert.deepEqual(inspectBusinessSource(file, await readFile(join(app, file), 'utf8')).issues, [])
     }
     const tsc = require.resolve('typescript/bin/tsc')
     for (const layer of ['contracts', 'server']) {
@@ -47,7 +53,14 @@ test('new independent app scaffold compiles contracts, server and Vue web app an
     const source = await readFile(join(app, 'web/src/main.ts'), 'utf8')
     assert.equal(source.includes('Bearer'), false)
     assert.ok(source.includes('fixture_app_focus'))
-    assert.ok((await readFile(join(app, 'server/src/index.ts'), 'utf8')).includes('execution: \'server\''))
+    const server = await readFile(join(app, 'server/src/index.ts'), 'utf8')
+    assert.ok(server.includes('execution: \'server\''))
+    assert.ok(server.includes('export { accountLifecycle } from \'./account-lifecycle.js\''))
+    const view = await readFile(join(app, 'web/src/App.vue'), 'utf8')
+    assert.match(view, /<ApplicationHeader\s+application-root/)
+    assert.match(view, /<FormControl\s/)
+    assert.match(view, /<FileTrigger\s/)
+    assert.match(view, /:select="client.files.selectLocal"/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

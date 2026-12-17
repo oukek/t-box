@@ -2,15 +2,18 @@
 import type { ApplicationUpdateInfo } from '@t-box/app-contracts'
 import { Modal } from '@t-box/ui-kit'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { openApplication } from '../navigation'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { isApplicationActive, openMarket } from '../navigation'
 import { identity } from '../session'
 import { appCatalog } from './catalog'
+import { canOpenMarket } from './entryPoints'
 import { availableUpdate, updatePrompts } from './updatePrompts'
+import { applicationWindowKey } from './windowContext'
 
 const props = defineProps<{ appId: string, ready: boolean }>()
+const windowKey = inject(applicationWindowKey, props.appId)
 const entry = computed(() => appCatalog.entries.find((item) => item.release.appId === props.appId))
-const update = computed(() => props.ready ? availableUpdate(entry.value) : null)
+const update = computed(() => props.ready && canOpenMarket(props.appId) && isApplicationActive(props.appId, windowKey) ? availableUpdate(entry.value) : null)
 const shown = ref<ApplicationUpdateInfo | null>(null)
 const error = ref('')
 const busy = ref(false)
@@ -58,7 +61,7 @@ watch(() => update.value ? key(update.value) : '', () => {
   clearTimeout(timer)
   shown.value = null
   error.value = ''
-  updatePrompts.cancel(props.appId)
+  updatePrompts.cancel(windowKey)
 }, { flush: 'sync' })
 async function attempt() {
   const info = update.value
@@ -67,7 +70,7 @@ async function attempt() {
   }
   attempting = true
   const started = epoch
-  const customShown = await updatePrompts.request(info)
+  const customShown = await updatePrompts.request(info, windowKey)
   if (disposed || started !== epoch) {
     return
   }
@@ -89,7 +92,7 @@ async function visitMarket() {
   error.value = ''
   const info = shown.value
   try {
-    await openApplication({ appId: 'market', params: { appId: info.appId } })
+    await openMarket(info.appId)
     rememberUpdate(key(info))
     shown.value = null
   } catch (cause) {
@@ -103,7 +106,7 @@ onBeforeUnmount(() => {
   epoch++
   clearTimeout(timer)
   clearInterval(poll)
-  updatePrompts.cancel(props.appId)
+  updatePrompts.cancel(windowKey)
 })
 </script>
 

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import Modal from '../../packages/ui-kit/src/dialog/components/Modal.vue'
 import FormControl from '../../packages/ui-kit/src/FormControl.vue'
-import Modal from '../../packages/ui-kit/src/Modal.vue'
 import { connect, connected, disconnect, onEvent, request } from './connection.js'
 import ReleasePanel from './ReleasePanel.vue'
 

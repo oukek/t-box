@@ -6,14 +6,14 @@ import { projectSites, ShopError } from '@t-box/shop-tools-contracts'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import App from './App.vue'
 import Catalog from './Catalog.vue'
 import Collection from './Collection.vue'
 import CreativeStudio from './CreativeStudio.vue'
 import EditDialog from './EditDialog.vue'
 
-const props = defineProps<{ client: AppClient, showCreative: boolean }>()
+const props = defineProps<{ client: AppClient, showCreative: boolean, initialTask?: string }>()
 const projects = ref<ProjectSummary[]>([])
 const loadingProjects = ref(false)
 let projectListRequest = 0
@@ -27,6 +27,19 @@ defineExpose({ beforeSystemUpdate: async () => {
 } })
 const error = ref('')
 const section = ref('projects')
+const taskId = ref('')
+let stopNavigation: (() => void) | undefined
+async function showTask(id?: string) {
+  if (id && props.showCreative) {
+    await navigate('assistant')
+    if (section.value === 'assistant') {
+      taskId.value = ''
+      await nextTick()
+      taskId.value = id
+    }
+  }
+}
+onBeforeUnmount(() => stopNavigation?.())
 const projectTab = ref('products')
 const site = ref('MY')
 const templates = ref<CreativeTemplate[]>([])
@@ -46,6 +59,7 @@ async function navigate(next: string) {
     error.value = '计价表尚未保存，暂不能切换'
     return
   }
+  taskId.value = ''
   section.value = next
   current.value = undefined
   if (next === 'assistant' && !templatesLoaded.value) {
@@ -166,6 +180,8 @@ async function saveTemplates(value: CreativeTemplate[]) {
   })
 }
 onMounted(() => {
+  stopNavigation = props.client.runtime.onNavigate((params) => void run(() => showTask(params.taskId)))
+  void run(() => showTask(props.initialTask))
   void list().catch(() => {
     error.value = '项目列表暂时无法连接，请检查网络后刷新。'
   })
@@ -213,6 +229,7 @@ async function loadTemplates() {
       v-if="showCreative && section === 'assistant'"
       :client="client"
       :templates="templates"
+      :task-id="taskId"
       temporary
       visible
       @templates="saveTemplates"

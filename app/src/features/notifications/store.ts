@@ -1,10 +1,13 @@
 import type { NotificationInbox, SystemNotification } from '@t-box/app-contracts'
+import { alertsEnabled } from '@t-box/device-reminders/preferences'
 import { reactive, watch } from 'vue'
 import { macNotificationPermission } from '../../core/native-runtime/notifications'
 import { chatWebSocketUrl, request } from '../../core/network'
 import { identity } from '../../core/session'
+import { uniqueNotifications } from './groups'
 
 export const notifications = reactive({
+  remote: false,
   open: false,
   filter: 'all' as 'all' | 'unread',
   items: [] as SystemNotification[],
@@ -25,7 +28,7 @@ async function postNativeNotification(item: SystemNotification, account: number)
       return
     }
     const { invoke } = await import('@tauri-apps/api/core')
-    if (account !== epoch) {
+    if (account !== epoch || !alertsEnabled(item.sourceAppId)) {
       return
     }
     await invoke('post_notification', { key: window.__TBOX_DESKTOP_KEY__, id: item.id, title: item.title, body: item.body ?? '' })
@@ -72,18 +75,33 @@ export async function loadNotifications(append = false, announce = false) {
     if (current !== revision || account !== epoch || filter !== notifications.filter) {
       return
     }
-    const incoming = items.find((item) => !known.has(item.id) && !item.read && item.kind !== 'reminder')
+    // Keep the first (newest) copy across overlapping cursor pages before any side effects.
+    const unique = uniqueNotifications(items)
+    // Filtering the panel must not filter this device's delivery stream.
+    let delivery = unique
+    if (filter === 'unread' && announce && !append) {
+      const head = await request<{ data: NotificationInbox }>('/notifications?filter=all', { signal: controller.signal })
+      if (current !== revision || account !== epoch || filter !== notifications.filter) {
+        return
+      }
+      delivery = uniqueNotifications([...head.data.items, ...unique])
+    }
+    // A different device can mark a new notification read before this socket refresh.
+    const fresh = (item: SystemNotification) => !append && item.kind !== 'reminder' &&
+      alertsEnabled(item.sourceAppId) && !known.has(item.id) && item.createdAt >= newestSeen
+    const incoming = delivery.find(fresh)
     if (announce && notifications.ready && !notifications.open && document.visibilityState === 'visible' && incoming) {
       notifications.toast = incoming
     }
-    if (window.__TBOX_DESKTOP_KEY__ && notifications.ready && !append) {
-      for (const item of [...items].reverse()) {
-        if (!item.read && !known.has(item.id) && item.createdAt >= newestSeen) {
+    if (window.__TBOX_DESKTOP_KEY__ && !notifications.remote && notifications.ready && !append) {
+      for (const item of [...delivery].reverse()) {
+        // ReminderHost owns scheduled alarms and the foreground fallback.
+        if (fresh(item)) {
           void postNativeNotification(item, account)
         }
       }
     }
-    for (const item of items) {
+    for (const item of delivery) {
       if (item.createdAt > newestSeen) {
         newestSeen = item.createdAt
       }
@@ -95,7 +113,7 @@ export async function loadNotifications(append = false, announce = false) {
       recent.forEach((id) => known.add(id))
     }
     notifications.ready = true
-    notifications.items = [...new Map([...(append ? notifications.items : []), ...items].map((item) => [item.id, item])).values()]
+    notifications.items = append ? uniqueNotifications([...notifications.items, ...unique]) : unique
     notifications.unread = data.unread
     notifications.nextCursor = data.nextCursor
   } catch (cause) {
@@ -173,7 +191,7 @@ export function startNotificationSync() {
         const value = JSON.parse(event.data)
         if (value.type === 'ready') {
           failures = 0
-          refresh()
+          refresh(true)
           clearInterval(heartbeat)
           heartbeat = setInterval(() => {
             if (Date.now() - lastMessage > 45000) {
@@ -215,7 +233,7 @@ export function startNotificationSync() {
   }, { immediate: true, flush: 'sync' })
   const foreground = () => {
     if (document.visibilityState === 'visible') {
-      refresh()
+      refresh(true)
       connect()
     }
   }
@@ -224,7 +242,7 @@ export function startNotificationSync() {
   }
   const fallback = setInterval(() => {
     if ((!socket || socket.readyState !== WebSocket.OPEN) && (window.__TBOX_DESKTOP_KEY__ || document.visibilityState === 'visible')) {
-      refresh()
+      refresh(true)
       connect()
     }
   }, 30000)

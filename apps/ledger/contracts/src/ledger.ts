@@ -107,6 +107,12 @@ export interface LedgerStatisticPoint {
   count: number
 }
 export interface LedgerStatistics {
+  categorySeries?: { date: string, category: string, type: 'income' | 'expense', amount: string }[]
+  comparison?: { start: string, end: string, income: string, expense: string, balance: string }
+  accountBalance?: string
+  accountCount?: number
+  budget?: { amount: string, spent: string }
+
   grossExpense?: string
   refunded?: string
   reimbursed?: string
@@ -134,6 +140,9 @@ export interface LedgerStatistics {
   currentPayable: string
   categories: {
     category: string
+    groupId?: string
+    groupLabel?: string
+    label?: string
     type: 'income' | 'expense'
     amount: string
     count: number

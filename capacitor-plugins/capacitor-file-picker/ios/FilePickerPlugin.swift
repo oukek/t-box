@@ -2,6 +2,7 @@ import AVFoundation
 import Capacitor
 import PhotosUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 private struct PickerFailure: LocalizedError {
   let message: String
@@ -18,11 +19,13 @@ private struct Selected {
 public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
   public let identifier = "FilePickerPlugin"
   public let jsName = "TBoxFilePicker"
-  public let pluginMethods: [CAPPluginMethod] = ["pick", "read", "release", "exportFile", "takeShare"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+  public let pluginMethods: [CAPPluginMethod] = ["sources", "cameraPermission", "requestCameraPermission", "pick", "read", "release", "exportFile", "cancelExport", "takeShare"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
   private let root = FileManager.default.temporaryDirectory.appendingPathComponent("tbox-selected-files", isDirectory: true)
   private var session: UUID?
   private var exportCall: CAPPluginCall?
+  private var exportSession: UUID?
+  private var cancelledExports = [UUID]()
   private var exportDirectory: URL?
   private weak var exportController: UIViewController?
   private var pending: CAPPluginCall?
@@ -32,10 +35,18 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
   private var maxBytes = 0
   private weak var picker: UIViewController?
   private var loading: Progress?
+  private var activeSceneObserver: NSObjectProtocol?
 
   public override func load() {
     // Previous process may have terminated while reading a cloud-backed file.
     try? FileManager.default.removeItem(at: root)
+    activeSceneObserver = NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.notifyListeners("shareCheck", data: [:])
+    }
+  }
+
+  deinit {
+    if let activeSceneObserver { NotificationCenter.default.removeObserver(activeSceneObserver) }
   }
 
   @objc public func takeShare(_ call: CAPPluginCall) {
@@ -46,15 +57,21 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
         guard let id = UUID(uuidString:key) else { call.reject("分享标识无效"); return }
         let url = directory.appendingPathComponent(id.uuidString)
         if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) }
+        let reminder = "incoming-share-" + id.uuidString.lowercased()
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [reminder])
+        center.removeDeliveredNotifications(withIdentifiers: [reminder])
         call.resolve(); return
       }
       for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? [] {
         let meta = try url.resourceValues(forKeys: [.contentModificationDateKey,.fileSizeKey])
         guard UUID(uuidString: url.lastPathComponent) != nil else { continue }
-        if (meta.contentModificationDate?.timeIntervalSinceNow ?? 0) < -600 || (meta.fileSize ?? 0) > 24000000 { try? FileManager.default.removeItem(at:url); continue }
+        guard let received = meta.contentModificationDate, received.timeIntervalSinceNow <= 0 else { continue }
+        if received.timeIntervalSinceNow <= -600 || (meta.fileSize ?? 0) > 24000000 { try? FileManager.default.removeItem(at:url); continue }
         let json = try Data(contentsOf:url)
         guard var value = try JSONSerialization.jsonObject(with:json) as? [String:Any] else { continue }
         value["id"] = url.lastPathComponent.lowercased()
+        value["expiresAt"] = Int(received.timeIntervalSince1970 * 1000) + 600000
         call.resolve(["share":value]); return
       }
       call.resolve()
@@ -64,7 +81,13 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
     guard let name = call.getString("name"), !name.isEmpty, name != ".", name != "..", name == (name as NSString).lastPathComponent,
       let raw = call.getString("base64"), raw.count <= 44739244, let data = Data(base64Encoded: raw),
       let action = call.getString("action"), ["save","share"].contains(action) else { call.reject("导出文件无效"); return }
+    let id = call.getString("session").flatMap(UUID.init(uuidString:)) ?? UUID()
     DispatchQueue.main.async {
+      if let index = self.cancelledExports.firstIndex(of: id) {
+        self.cancelledExports.remove(at: index)
+        call.resolve(["done": false])
+        return
+      }
       guard self.exportCall == nil, self.session == nil, let host = self.bridge?.viewController, host.presentedViewController == nil else { call.reject("已有系统窗口打开"); return }
       let directory = self.root.appendingPathComponent(UUID().uuidString)
       do {
@@ -80,20 +103,61 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
           let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
           sheet.popoverPresentationController?.sourceView = host.view
           sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
-          sheet.completionWithItemsHandler = { _, done, _, error in self.finishExport(done, error) }
+          sheet.completionWithItemsHandler = { _, done, _, error in self.finishExport(id, done, error) }
           controller = sheet
         }
-        self.exportDirectory = directory; self.exportCall = call; self.exportController = controller
+        self.exportSession = id; self.exportDirectory = directory; self.exportCall = call; self.exportController = controller
         host.present(controller, animated: true)
         controller.presentationController?.delegate = self
       } catch { try? FileManager.default.removeItem(at: directory); call.reject(error.localizedDescription) }
     }
   }
-  private func finishExport(_ done: Bool, _ error: Error? = nil) {
-    if let error { exportCall?.reject(error.localizedDescription) } else { exportCall?.resolve(["done": done]) }
-    if let directory = exportDirectory { try? FileManager.default.removeItem(at: directory) }
-    exportCall = nil; exportDirectory = nil; exportController = nil
+  @objc public func cancelExport(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      guard let id = UUID(uuidString: call.getString("session") ?? "") else { call.reject("导出标识无效"); return }
+      if id == self.exportSession {
+        let controller = self.exportController
+        self.finishExport(id, false)
+        controller?.dismiss(animated: true)
+      } else if !self.cancelledExports.contains(id) {
+        self.cancelledExports.append(id)
+        if self.cancelledExports.count > 32 { self.cancelledExports.removeFirst() }
+      }
+      call.resolve()
+    }
   }
+
+  private func finishExport(_ id: UUID, _ done: Bool, _ error: Error? = nil) {
+    guard exportSession == id else { return }
+    let call = exportCall
+    if let directory = exportDirectory { try? FileManager.default.removeItem(at: directory) }
+    exportSession = nil; exportCall = nil; exportDirectory = nil; exportController = nil
+    if let error { call?.reject(error.localizedDescription) } else { call?.resolve(["done": done]) }
+  }
+  @objc public func sources(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      let sources = UIImagePickerController.isSourceTypeAvailable(.camera)
+        ? ["camera", "photos", "files"] : ["photos", "files"]
+      call.resolve(["sources": sources])
+    }
+  }
+
+  @objc public func requestCameraPermission(_ call: CAPPluginCall) {
+    AVCaptureDevice.requestAccess(for: .video) { _ in self.cameraPermission(call) }
+  }
+
+  @objc public func cameraPermission(_ call: CAPPluginCall) {
+    let status: String
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .notDetermined: status = "prompt"
+    case .authorized: status = "granted"
+    case .denied: status = "denied"
+    case .restricted: status = "restricted"
+    @unknown default: status = "restricted"
+    }
+    call.resolve(["status": status])
+  }
+
   @objc public func pick(_ call: CAPPluginCall) {
     DispatchQueue.main.async {
       guard self.session == nil else { call.reject("已有文件选择器打开"); return }
@@ -134,7 +198,12 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
         default: return false
         }
       }
-      guard let first = available.first else { call.reject("当前设备或文件类型没有可用的选择来源"); return }
+      guard let first = available.first else {
+        self.session = nil
+        self.pending = nil
+        call.reject("当前设备或文件类型没有可用的选择来源", "DEVICE_UNSUPPORTED")
+        return
+      }
       func open(_ source: String) {
         guard self.session == id, self.pending != nil else { return }
         switch source {
@@ -182,7 +251,11 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
   private func openCamera(_ host: UIViewController, session id: UUID) {
     func show(_ granted: Bool) {
       guard session == id, let call = pending else { return }
-      guard granted else { call.reject("无法使用相机，请检查系统设置中的相机权限"); return }
+      guard granted else {
+        pending = nil
+        call.reject("无法使用相机，请检查系统设置中的相机权限", "DEVICE_PERMISSION_DENIED")
+        return
+      }
       let controller = UIImagePickerController()
       controller.sourceType = .camera
       controller.mediaTypes = [UTType.image.identifier]
@@ -235,11 +308,11 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
     pending = nil
   }
   public func presentationControllerDidDismiss(_ controller: UIPresentationController) {
-    if controller.presentedViewController === exportController { finishExport(false); return }
+    if let id = exportSession, controller.presentedViewController === exportController { finishExport(id, false); return }
     if controller.presentedViewController === picker { cancel() }
   }
   public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    if controller === exportController { finishExport(false); return }
+    if let id = exportSession, controller === exportController { finishExport(id, false); return }
     if controller === picker { cancel() }
   }
 
@@ -259,7 +332,7 @@ public final class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerC
   }
 
   public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    if controller === exportController { finishExport(!urls.isEmpty); return }
+    if let id = exportSession, controller === exportController { finishExport(id, !urls.isEmpty); return }
     guard controller === picker, let id = session, let call = pending else { return }
     defer { pending = nil }
     do {

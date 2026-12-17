@@ -4,11 +4,13 @@ import type { ConversionResult } from '@t-box/converter-contracts'
 import type { ConversionPair, ConverterPreferences } from './preferences'
 import { conversionCatalog, convertUnits } from '@t-box/converter-core'
 import { AppIcon, SidePanel } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { pairKey, readPreferences } from './preferences'
 import SelectionSheet from './SelectionSheet.vue'
 
-const props = defineProps<{ client: AppClient, params: Record<string, string>, revision: number }>()
+const props = defineProps<{ client: AppClient, windowState?: Readonly<Record<string, string>>, params: Record<string, string>, revision: number }>()
 const catalog = conversionCatalog
 const preferences = reactive<ConverterPreferences>(readPreferences(null))
 const preferencesReady = ref(false)
@@ -26,8 +28,12 @@ async function saveShortcut() {
     notice.value = cause instanceof Error ? cause.message : '保存失败'
   }
 }
-const query = ref('')
-const historyOpen = ref(false)
+const savedWindow = props.windowState
+const query = ref(savedWindow?.query ?? '')
+const historyOpen = ref(savedWindow?.panel === 'history')
+const picker = ref(['category', 'from', 'to'].find((key) => key === savedWindow?.panel))
+const search = ref(savedWindow?.search ?? '')
+const recoveryWarning = ref(false)
 let inputRevision = 0
 let disposed = false
 let storageWrites = Promise.resolve()
@@ -93,7 +99,7 @@ async function loadPreferences() {
       return
     }
     Object.assign(preferences, readPreferences(saved))
-    if (observedRevision === inputRevision) {
+    if (!savedWindow && observedRevision === inputRevision) {
       navigation()
     }
     preferencesReady.value = true
@@ -143,10 +149,12 @@ function label(pair: ConversionPair) {
 }
 async function copy(value: string, symbol: string) {
   try {
-    await navigator.clipboard.writeText(`${value} ${symbol}`)
+    if (!await props.client.clipboard.write(`${value} ${symbol}`)) {
+      return
+    }
     notice.value = '已复制结果'
   } catch {
-    notice.value = '复制失败，请长按选择结果复制'
+    notice.value = '复制失败，请手动选择结果复制'
   }
 }
 function swap() {
@@ -159,6 +167,21 @@ function swap() {
   }
 }
 navigation()
+if (savedWindow) {
+  form.value = savedWindow.value ?? form.value
+  historyOpen.value = savedWindow.panel === 'history'
+}
+watch([form, query, historyOpen, picker, search], () => {
+  const { category, from, to, value } = form
+  const panel = picker.value ?? (historyOpen.value ? 'history' : '')
+  void props.client.navigation.setRestorePoint({ category, from, to }, undefined, { value, panel, query: query.value, search: search.value })
+    .then(() => {
+      recoveryWarning.value = false
+    })
+    .catch(() => {
+      recoveryWarning.value = true
+    })
+}, { flush: 'post' })
 watch(() => [form.category, form.from, form.to, form.value], () => {
   inputRevision++
 }, { flush: 'sync' })
@@ -179,12 +202,12 @@ onBeforeUnmount(() => {
     ><AppIcon name="history" :size="17" />记录</button></div>
     <div class="converter-layout">
       <aside class="converter-sidebar" aria-label="换算类别">
-        <div class="category-search"><AppIcon name="search" :size="16" /><input
+        <div class="category-search"><AppIcon name="search" :size="16" /><FormControl
           v-model="query"
           type="search"
           aria-label="搜索换算类别或单位"
           placeholder="搜索类别或单位"
-        ></div>
+        /></div>
         <section v-for="group in groups" :key="group"><h2>{{ group }}</h2><button
           v-for="item in categories.filter((item) => item.group === group)"
           :key="item.id"
@@ -194,10 +217,14 @@ onBeforeUnmount(() => {
         <p v-if="!categories.length" class="unit-empty">没有匹配的类别</p>
       </aside>
       <section class="converter-workbench" :aria-label="current?.name">
+        <small v-if="recoveryWarning" role="status">当前输入暂时无法在重启后恢复</small>
         <div class="converter-mobile-category"><SelectionSheet
+          v-model:search="search"
           :model-value="form.category"
           :options="categoryOptions"
           title="换算类别"
+          :open="picker === 'category'"
+          @update:open="picker = $event ? 'category' : undefined"
           @update:model-value="chooseCategory"
         /></div>
         <div
@@ -218,7 +245,7 @@ onBeforeUnmount(() => {
           @click="favorite"
         >{{ isFavorite ? '★' : '☆' }}</button></header>
         <div class="conversion-card">
-          <div class="conversion-half"><span class="field-caption">原始数值</span><div class="conversion-value-line"><label class="amount-input"><span class="sr-only">待换算数值</span><input
+          <div class="conversion-half"><span class="field-caption">原始数值</span><div class="conversion-value-line"><label class="amount-input"><span class="sr-only">待换算数值</span><FormControl
             v-model="form.value"
             type="text"
             inputmode="decimal"
@@ -227,10 +254,13 @@ onBeforeUnmount(() => {
             spellcheck="false"
             placeholder="输入数值"
             aria-label="待换算数值"
-          ></label><div class="unit-column"><SelectionSheet
+          /></label><div class="unit-column"><SelectionSheet
             v-model="form.from"
+            v-model:search="search"
             :options="current?.units || []"
             title="原单位"
+            :open="picker === 'from'"
+            @update:open="picker = $event ? 'from' : undefined"
           /></div></div></div>
           <div class="conversion-axis"><span /><button
             type="button"
@@ -244,8 +274,11 @@ onBeforeUnmount(() => {
             aria-label="换算结果"
           ><small v-if="primary?.approximate">≈</small>{{ primary?.value || '—' }}</output><div class="unit-column"><SelectionSheet
             v-model="form.to"
+            v-model:search="search"
             :options="current?.units || []"
             title="目标单位"
+            :open="picker === 'to'"
+            @update:open="picker = $event ? 'to' : undefined"
           /></div></div></div>
           <footer class="conversion-actions"><span>{{ converted ? `保留至多 ${converted.significantDigits} 位有效数字` : '支持科学计数法，如 1.25e3' }}</span><button
             type="button"
@@ -281,7 +314,7 @@ onBeforeUnmount(() => {
           :title="`选择目标单位：${item.unit.name}`"
           @click="form.to = item.unit.id"
         ><span>{{ item.unit.name }}<small>{{ item.unit.symbol }}</small></span><strong>{{ item.approximate ? '≈ ' : '' }}{{ item.value }}</strong></button></div></section>
-        <details class="conversion-notes"><summary><AppIcon name="info" :size="15" />单位说明</summary><p>{{ current?.note }}</p><p>“≈”表示使用近似系数或结果经过有效数字舍入。</p></details>
+        <Disclosure class="conversion-notes"><template #summary><AppIcon name="info" :size="15" />单位说明</template><p>{{ current?.note }}</p><p>“≈”表示使用近似系数或结果经过有效数字舍入。</p></Disclosure>
       </section>
     </div>
     <SidePanel

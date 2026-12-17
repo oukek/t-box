@@ -34,9 +34,58 @@ export function createResourceInstaller() {
         send({ status: 'removed' })
         return
       }
+      const action = new URL(location.href).searchParams.get('action')
+      const copies = (await caches.keys()).filter((name) => name.startsWith(`tbox-static-v1:${base.pathname}:`))
       const cache = await caches.open(key)
       let marker = await cache.match(complete)
-      if (!marker) {
+      if (action === 'inspect' || action === 'trim') {
+        if (!marker) {
+          send({ status: 'inspected', state: 'missing' })
+          return
+        }
+        let bytes = 0
+        let redundant = 0
+        try {
+          const { hashes } = await marker.json()
+          if (!hashes || await sha(new TextEncoder().encode(JSON.stringify(hashes))) !== digest || !hashes['index.html']) {
+            throw new Error('清单损坏')
+          }
+          const duplicates = await Promise.all(copies.map((name) => caches.open(name)))
+          for (const [path, expected] of Object.entries(hashes)) {
+            const url = new URL(path, base).href
+            const data = await (await cache.match(url))?.arrayBuffer()
+            if (!data || await sha(data) !== expected) {
+              throw new Error('文件损坏')
+            }
+            bytes += data.byteLength
+            for (const copy of duplicates) {
+              const item = await copy.match(url)
+              if (item) {
+                const value = await item.arrayBuffer()
+                if (await sha(value) !== expected) {
+                  throw new Error('缓存损坏')
+                }
+                redundant += value.byteLength
+              }
+            }
+          }
+        } catch {
+          send({ status: 'inspected', state: 'damaged' })
+          return
+        }
+        const registration = await navigator.serviceWorker.getRegistration(base.href)
+        if (registration?.scope !== base.href || !registration.active) {
+          send({ status: 'inspected', state: 'damaged' })
+          return
+        }
+        if (action === 'trim') {
+          await Promise.all(copies.map((name) => caches.delete(name)))
+          redundant = 0
+        }
+        send({ status: 'inspected', state: 'ready', bytes, redundant })
+        return
+      }
+      if (!marker || action === 'repair') {
         if (!navigator.onLine) {
           throw new Error('本机没有完整的应用资源，请联网打开一次后再离线使用')
         }
@@ -57,6 +106,7 @@ export function createResourceInstaller() {
           throw new Error('应用资源清单无效')
         }
         // A digest-specific cache is invisible to the worker until its completion marker exists.
+        const verified = []
         let cursor = 0
         let bytes = 0
         let done = 0
@@ -68,7 +118,7 @@ export function createResourceInstaller() {
                 return
               }
               const url = new URL(file[0], base).href
-              const result = await fetch(url, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
+              const result = await fetch(url, { credentials: 'omit', cache: action === 'repair' ? 'reload' : 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
               if (!result.ok || Number(result.headers.get('content-length')) > 5 * 1024 * 1024) {
                 throw new Error('应用资源下载失败')
               }
@@ -81,14 +131,22 @@ export function createResourceInstaller() {
               headers.delete('content-encoding')
               headers.delete('content-length')
               headers.delete('transfer-encoding')
-              await cache.put(url, new Response(value, { headers }))
+              verified.push([url, new Response(value, { headers })])
               send({ status: 'progress', completed: ++done, total: files.length, bytes })
             }
           }))
-          await cache.put(complete, new Response(JSON.stringify({ digest, files: files.length, bytes })))
+          for (const [url, response] of verified) {
+            await cache.put(url, response)
+          }
+          await cache.put(complete, new Response(JSON.stringify({ digest, files: files.length, bytes, hashes: manifest.files })))
+          if (action === 'repair') {
+            await Promise.all(copies.map((name) => caches.delete(name)))
+          }
           marker = await cache.match(complete)
         } catch (error) {
-          await caches.delete(key)
+          if (!marker) {
+            await caches.delete(key)
+          }
           throw error
         }
       }
@@ -109,7 +167,7 @@ export function createResourceInstaller() {
           })
         })
       }
-      send({ status: 'ready', ...await marker.json() })
+      send({ status: 'ready', action, bytes: (await marker.json()).bytes })
     }
     run().catch((error) => send(['SecurityError', 'NotAllowedError', 'QuotaExceededError'].includes(error.name)
       ? { status: 'unsupported' }

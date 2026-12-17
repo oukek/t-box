@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { iconSizeOptions } from '@t-box/app-contracts'
-import { appInfo, backFromApplication, identity, navigation, openAccountSettings, openDevicePermissions, openProfile, openShortcuts, openSystemVersion, preferences, setPreference, tabLabel } from '@t-box/app-shell-sdk'
+import { appInfo, backFromApplication, identity, navigation, openAccountSettings, openApplicationSettings, openDevicePermissions, openProfile, openShortcuts, openSystemVersion, preferences, setPreference, tabLabel } from '@t-box/app-shell-sdk'
 import { legalDocuments } from '@t-box/shared'
-import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
+import { AppIcon, SheetSelect, UserAvatar, useXlosWindowDialog } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import PolicyLinks from '@t-box/ui-kit/PolicyLinks.vue'
-import { ref } from 'vue'
+import { watch } from 'vue'
 import AccountSettingsPage from './AccountSettingsPage.vue'
+import SettingsAboutDialog from './SettingsAboutDialog.vue'
 import WallpaperSettings from './WallpaperSettings.vue'
 
-defineProps<{ page?: string }>()
-const aboutOpen = ref(false)
+const props = defineProps<{ page?: string }>()
+const dialog = useXlosWindowDialog({ SettingsAboutDialog })
+watch(() => props.page, () => void dialog.getSingle('SettingsAboutDialog').close())
+function showAbout() {
+  void dialog.getSingle('SettingsAboutDialog').show({}, { title: `关于 ${appInfo.name}`, animName: 'fade-down' })
+}
 function sizeKeydown(event: KeyboardEvent) {
   const keys = [
     'ArrowLeft',
@@ -86,6 +91,15 @@ function sizeKeydown(event: KeyboardEvent) {
           <div class="settings-group">
             <WallpaperSettings />
             <h2>桌面显示</h2>
+            <div v-if="appInfo.canConfigureAssistant" class="settings-icon-size">
+              <h3>AI 对话位置</h3>
+              <SheetSelect
+                :model-value="preferences.assistantPlacement || 'floating'"
+                label="AI 对话位置"
+                :options="[{ value: 'floating', label: '浮动按钮（默认）' }, { value: 'left', label: '吸附左侧' }, { value: 'right', label: '吸附右侧' }]"
+                @update:model-value="setPreference('assistantPlacement', $event)"
+              />
+            </div>
             <div class="settings-icon-size">
               <h3>图标大小</h3>
               <div
@@ -121,14 +135,22 @@ function sizeKeydown(event: KeyboardEvent) {
             </div>
             <p class="settings-device-note">按账号保存，在当前设备生效。</p>
           </div>
-          <div v-if="appInfo.hasDevicePermissions" class="settings-group">
+          <div class="settings-group">
             <h2>系统集成</h2>
             <div class="profile-menu">
+              <button class="profile-action" @click="openApplicationSettings">
+                <span class="profile-action-icon"><AppIcon name="apps" :size="20" /></span><span>应用设置<small>查看运行中应用的设置入口</small></span><AppIcon name="right" :size="17" />
+              </button>
               <button
+                v-if="appInfo.hasDevicePermissions"
                 class="profile-action"
                 @click="openDevicePermissions"
-              ><span class="profile-action-icon"><AppIcon name="settings" :size="20" /></span><span>设备权限<small>管理各应用的本机能力授权</small></span><AppIcon name="right" :size="17" /></button>
-              <button class="profile-action" @click="openShortcuts"><span class="profile-action-icon"><AppIcon name="apps" :size="20" /></span><span>快捷指令<small>配置系统快捷动作</small></span><AppIcon name="right" :size="17" /></button>
+              ><span class="profile-action-icon"><AppIcon name="settings" :size="20" /></span><span>设备权限<small>管理系统权限与应用授权</small></span><AppIcon name="right" :size="17" /></button>
+              <button
+                v-if="appInfo.hasShortcuts"
+                class="profile-action"
+                @click="openShortcuts"
+              ><span class="profile-action-icon"><AppIcon name="apps" :size="20" /></span><span>快捷指令<small>配置系统快捷动作</small></span><AppIcon name="right" :size="17" /></button>
             </div>
           </div>
           <div class="settings-group">
@@ -140,7 +162,7 @@ function sizeKeydown(event: KeyboardEvent) {
                 <span class="profile-version">v{{ appInfo.version }}</span>
                 <AppIcon name="right" :size="17" />
               </button>
-              <button class="profile-action" @click="aboutOpen = true">
+              <button class="profile-action" @click="showAbout">
                 <span class="profile-action-icon"><AppIcon
                   name="info"
                   :size="20"
@@ -152,41 +174,7 @@ function sizeKeydown(event: KeyboardEvent) {
           </div>
         </div>
         <PolicyLinks :documents="legalDocuments" />
-        <Modal
-          :open="aboutOpen"
-          :title="`关于 ${appInfo.name}`"
-          @close="aboutOpen = false"
-        >
-          <div class="profile-about">
-            <span class="profile-about-icon"><AppIcon
-              name="apps"
-              :size="26"
-            /></span>
-            <h3>{{ appInfo.name }}</h3>
-            <p class="profile-english-name" lang="en">{{ appInfo.englishName }}</p>
-            <p>{{ appInfo.description }}</p>
-            <span class="profile-version">版本 {{ appInfo.version }}</span>
-            <p><a
-              href="https://tboxos.cn/privacy.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >隐私政策</a> · <a
-              href="https://tboxos.cn/support.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >使用支持</a></p>
-          </div>
-        </Modal>
       </section>
     </div>
   </div>
 </template>
-
-<style scoped>
-.profile-about .profile-english-name {
-  margin: 4px 0 12px;
-  font-size: 13px;
-  letter-spacing: 0.04em;
-  color: var(--muted, #708276);
-}
-</style>

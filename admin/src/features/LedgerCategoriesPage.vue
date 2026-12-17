@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { CategoryPreset } from '@t-box/ledger-contracts'
+import type { CategoryGroup, CategoryPreset } from '@t-box/ledger-contracts'
 import { ledgerCategoryIcons as icons } from '@t-box/ledger-contracts'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import AdminButton from '../components/AdminButton.vue'
 import AdminCheckbox from '../components/AdminCheckbox.vue'
 import AdminDialog from '../components/AdminDialog.vue'
@@ -10,6 +10,11 @@ import AdminSelect from '../components/AdminSelect.vue'
 import { errorMessage, request, save } from '../core/api'
 
 const rows = ref<CategoryPreset[]>([])
+const groups = ref<CategoryGroup[]>([])
+const groupOpen = ref(false)
+const groupTarget = ref<CategoryGroup>()
+const groupForm = reactive({ label: '', type: 'expense', sortOrder: 0 })
+
 const loading = ref(false)
 const busy = ref(false)
 const open = ref(false)
@@ -18,11 +23,17 @@ const formError = ref('')
 const filter = ref('expense')
 const target = ref<CategoryPreset>()
 const form = reactive({
+  groupId: 'expense-other',
   type: 'expense',
   label: '',
   icon: 'other',
   active: true,
   sortOrder: 100,
+})
+watch(() => form.type, (type) => {
+  if (!groups.value.some((group) => group.id === form.groupId && group.type === type)) {
+    form.groupId = `${type}-other`
+  }
 })
 const types = [
   { value: 'expense', label: '支出' },
@@ -31,11 +42,34 @@ const types = [
 const visible = computed(() =>
   rows.value.filter((r) => r.type === filter.value),
 )
+function editGroup(group?: CategoryGroup) {
+  groupTarget.value = group
+  Object.assign(groupForm, group || { label: '', type: filter.value, sortOrder: groups.value.length })
+  formError.value = ''
+  groupOpen.value = true
+}
+async function submitGroup() {
+  if (busy.value) {
+    return
+  }
+  busy.value = true
+  formError.value = ''
+  try {
+    await save('/ledger/category-groups' + (groupTarget.value ? '/' + groupTarget.value.id : ''), groupTarget.value ? { label: groupForm.label, sortOrder: groupForm.sortOrder } : groupForm, groupTarget.value ? 'PATCH' : 'POST')
+    groupOpen.value = false
+    await load()
+  } catch (cause) {
+    formError.value = errorMessage(cause)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    rows.value = await request<CategoryPreset[]>('/ledger/category-presets')
+    ;[rows.value, groups.value] = await Promise.all([request<CategoryPreset[]>('/ledger/category-presets'), request<CategoryGroup[]>('/ledger/category-groups')])
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -44,6 +78,7 @@ async function load() {
 }
 function edit(row?: CategoryPreset) {
   target.value = row
+  form.groupId = row?.groupId || `${filter.value}-other`
   Object.assign(
     form,
     row ?? {
@@ -54,6 +89,7 @@ function edit(row?: CategoryPreset) {
       sortOrder: 100,
     },
   )
+  form.groupId = row?.groupId || `${form.type}-other`
   formError.value = ''
   open.value = true
 }
@@ -64,12 +100,12 @@ async function submit() {
   busy.value = true
   formError.value = ''
   try {
-    const { label, icon, active, sortOrder } = form
+    const { label, icon, active, sortOrder, groupId } = form
     await save(
       '/ledger/category-presets' + (target.value ? `/${target.value.id}` : ''),
       target.value
-        ? { label, icon, active, sortOrder, revision: target.value.revision }
-        : { label, icon, active, sortOrder, type: form.type },
+        ? { label, icon, active, sortOrder, groupId, revision: target.value.revision }
+        : { label, icon, active, sortOrder, groupId, type: form.type },
       target.value ? 'PATCH' : 'POST',
     )
     open.value = false
@@ -86,11 +122,10 @@ onMounted(load)
 <template>
   <header class="page-heading">
     <div>
-      <p class="eyebrow">LEDGER / CATEGORIES</p>
-      <h1>记账系统分类</h1>
       <p>统一维护收入、支出分类。用户在账本内管理自己的自定义分类。</p>
     </div>
     <div class="actions">
+      <AdminButton @click="editGroup()">新增大类</AdminButton>
       <AdminButton
         class="primary"
         :disabled="loading"
@@ -106,6 +141,11 @@ onMounted(load)
     {{ error }}
   </p>
   <section class="panel">
+    <div class="actions"><AdminButton
+      v-for="group in groups.filter((item) => item.type === filter)"
+      :key="group.id"
+      @click="editGroup(group)"
+    >{{ group.label }} · 编辑</AdminButton></div>
     <div class="panel-heading">
       <h2>{{ filter === "expense" ? "支出分类" : "收入分类" }}</h2>
       <div class="type-filter">
@@ -124,7 +164,7 @@ onMounted(load)
       <table>
         <thead>
           <tr>
-            <th>分类名称</th>
+            <th>大类 / 小类</th>
             <th>图标</th>
             <th>排序</th>
             <th>状态</th>
@@ -134,7 +174,7 @@ onMounted(load)
         <tbody>
           <tr v-for="row in visible" :key="row.id">
             <td>
-              <strong>{{ row.label }}</strong>
+              <strong>{{ row.groupLabel || "未分组" }} / {{ row.label }}</strong>
             </td>
             <td>
               {{ icons.find((i) => i.value === row.icon)?.label ?? row.icon }}
@@ -154,6 +194,44 @@ onMounted(load)
       <p v-if="!visible.length" class="empty">暂无系统分类</p>
     </div>
   </section>
+  <AdminDialog
+    :open="groupOpen"
+    :title="groupTarget ? '编辑大类' : '新增大类'"
+    :busy="busy"
+    @close="groupOpen = false"
+  >
+    <form id="category-group-form" @submit.prevent="submitGroup"><fieldset :disabled="busy">
+      <label>收支类型<AdminSelect
+        v-model="groupForm.type"
+        label="收支类型"
+        :options="types"
+        :disabled="!!groupTarget"
+      /></label>
+      <label>大类名称<AdminInput
+        v-model="groupForm.label"
+        required
+        maxlength="40"
+      /></label>
+      <label>排序<AdminInput
+        v-model.number="groupForm.sortOrder"
+        type="number"
+        min="0"
+        max="100000"
+        required
+      /></label>
+      <p
+        v-if="formError"
+        class="alert"
+        role="alert"
+      >{{ formError }}</p>
+    </fieldset></form>
+    <template #footer><AdminButton :disabled="busy" @click="groupOpen = false">取消</AdminButton><AdminButton
+      type="submit"
+      form="category-group-form"
+      :disabled="busy"
+      class="primary"
+    >保存大类</AdminButton></template>
+  </AdminDialog>
   <AdminDialog
     :open="open"
     :title="target ? '编辑系统分类' : '新增系统分类'"
@@ -175,6 +253,12 @@ onMounted(load)
           label="收支类型"
           :options="types"
           :disabled="!!target || busy"
+          required
+        /></label>
+        <label>所属大类<AdminSelect
+          v-model="form.groupId"
+          label="所属大类"
+          :options="groups.filter((group) => group.type === form.type).map((group) => ({ value: group.id, label: group.label }))"
           required
         /></label>
         <label>分类名称<AdminInput

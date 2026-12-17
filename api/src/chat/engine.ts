@@ -473,6 +473,7 @@ export class ChatService {
           }
         }
         // A heartbeat must not race a user command or produce a transient busy error.
+        const conversationAtReceipt = session?.conversationId
         if (refreshing) {
           await refreshing
         }
@@ -706,8 +707,17 @@ export class ChatService {
                 ].some((file) => file.mimeType.startsWith('image/')),
               })
             : this.options.provider
+          // A heartbeat or archive subscription may have started refreshing
+          // during authorization or model selection. Wait for that read only,
+          // keeping the existing busy checks for concurrent user operations.
+          if (refreshing) {
+            await refreshing
+          }
           if (closed || current.owner !== owner) {
             return
+          }
+          if (conversationAtReceipt && conversationAtReceipt !== current.conversationId) {
+            throw ErrorCode.CONVERSATION_NOT_FOUND.invalid()
           }
           current.mode = provider.mode
           const duplicate = current.requests.get(requestId)

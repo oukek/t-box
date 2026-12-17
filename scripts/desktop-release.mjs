@@ -141,7 +141,23 @@ async function buildCore() {
     throw new Error('无法读取公开本地应用目录')
   }
   await bundleDesktopApplications(bundled, env.APP_ARTIFACT_ORIGIN, releases, await guestResponse.json())
-  await writeFile(config, JSON.stringify({ productName: 'T方舟', identifier: 'cn.tboxos.desktop', version: r.core, build: { beforeBuildCommand: '', frontendDist: r.ui ? dist : path.join(work, 'embedded') }, plugins: { updater: { pubkey: env.TBOX_CORE_PUBLIC_KEY } }, bundle: { createUpdaterArtifacts: true, resources: { [metadata]: 'desktop-release.json', [bundled + '/']: 'applications/' }, macOS: { signingIdentity: env.APPLE_SIGNING_IDENTITY } } }))
+  const macOS = { signingIdentity: env.APPLE_SIGNING_IDENTITY }
+  if (env.APPLE_PUSH_PROFILE_BASE64) {
+    if (!/^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID || '')) {
+      throw new Error('远程推送需要 Apple 团队标识')
+    }
+    const profile = path.join(work, 'embedded.provisionprofile')
+    await writeFile(profile, Buffer.from(env.APPLE_PUSH_PROFILE_BASE64, 'base64'))
+    macOS.files = { 'embedded.provisionprofile': profile }
+    macOS.entitlements = path.join(work, 'push.entitlements')
+    await writeFile(macOS.entitlements, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>com.apple.developer.aps-environment</key><string>production</string>
+<key>com.apple.application-identifier</key><string>${env.APPLE_TEAM_ID}.cn.tboxos.desktop</string>
+<key>com.apple.developer.team-identifier</key><string>${env.APPLE_TEAM_ID}</string>
+</dict></plist>`)
+  }
+  await writeFile(config, JSON.stringify({ productName: 'T方舟', identifier: 'cn.tboxos.desktop', version: r.core, build: { beforeBuildCommand: '', frontendDist: r.ui ? dist : path.join(work, 'embedded') }, plugins: { updater: { pubkey: env.TBOX_CORE_PUBLIC_KEY } }, bundle: { createUpdaterArtifacts: true, resources: { [metadata]: 'desktop-release.json', [bundled + '/']: 'applications/' }, macOS } }))
   for (const arch of architectures) {
     const target = arch + '-apple-darwin'
     run('rustup', ['target', 'add', target])

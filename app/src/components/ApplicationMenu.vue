@@ -1,21 +1,21 @@
 <script setup lang="ts">
-import type { ApplicationManifest } from '@t-box/app-contracts'
-import { BrandMark, Modal } from '@t-box/ui-kit'
-import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
+import { BrandMark, useXlosDialog } from '@t-box/ui-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { applicationModules } from '../applications/registry'
-import { runningManifests } from '../core/app-runtime/runningManifest'
-import { getApplication, presentApplication } from '../core/applications'
+import { getApplication, presentApplication, runningApplication } from '../core/applications'
+import { commandsFor } from '../core/commands/registry'
+import { navigation, openApplicationSettings, openResources } from '../core/navigation'
 import { openSystemVersion } from '../core/web-release/systemVersion'
+import ApplicationAboutDialog from './ApplicationAboutDialog.vue'
 
 const props = defineProps<{ appId?: string, brand?: boolean }>()
+const emit = defineEmits<{ overview: [], manage: [appId?: string] }>()
 const menuId = useId()
 const root = ref<HTMLElement>()
-const action = ref<HTMLButtonElement>()
+const rows = computed(() => props.appId ? commandsFor(navigation.windowKey) : [])
+const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 const expanded = ref(false)
-const about = ref(false)
-const selected = ref<ApplicationManifest>()
-const selectedVersion = ref('')
+const dialog = useXlosDialog({ ApplicationAboutDialog }, { defaultScope: 'desktop' })
+let about: ReturnType<typeof dialog.getSingle> | undefined
 const title = computed(() => props.appId ? getApplication(props.appId)?.name || '应用' : 'T方舟')
 function close() {
   expanded.value = false
@@ -23,32 +23,34 @@ function close() {
 async function expand() {
   expanded.value = true
   await nextTick()
-  action.value?.focus()
+  root.value?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus()
+}
+function move(direction: number) {
+  const items = [...(root.value?.querySelectorAll<HTMLButtonElement>('[role=menuitem]') ?? [])]
+  const index = items.findIndex((item) => item === document.activeElement)
+  items[(index + direction + items.length) % items.length]?.focus()
 }
 function showAbout() {
-  // Read application-owned metadata; the shell never supplies per-app copy.
-  const module = applicationModules.find((row) => row.manifest.id === props.appId)
-  const manifest = props.appId ? runningManifests.get(props.appId) || (module?.installation.kind === 'system' && module.navigation !== 'shell' ? module.manifest : undefined) : undefined
-  selected.value = manifest ? presentApplication(manifest) : (props.appId ? getApplication(props.appId) : undefined)
-  selectedVersion.value = props.appId ? manifest?.version || '' : __APP_VERSION__
+  const manifest = props.appId ? runningApplication(props.appId, navigation.windowKey ?? props.appId) : undefined
+  const application = manifest ? presentApplication(manifest) : (props.appId ? getApplication(props.appId) : undefined)
+  const version = props.appId ? manifest?.version || '' : __APP_VERSION__
   close()
-  about.value = true
+  const instance = dialog.getSingle('ApplicationAboutDialog')
+  about = instance
+  instance.off('updates').on('updates', () => void instance.close().then(openSystemVersion))
+  void instance.show({ application, version, title: title.value, brand: props.brand }, { title: `关于 ${title.value}` })
 }
 function outside(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) {
     close()
   }
 }
-watch(() => props.appId, () => {
+watch([() => props.appId, () => navigation.windowKey], () => {
   close()
-  about.value = false
+  void about?.close()
 })
 onMounted(() => document.addEventListener('pointerdown', outside, true))
 onBeforeUnmount(() => document.removeEventListener('pointerdown', outside, true))
-function checkUpdates() {
-  about.value = false
-  openSystemVersion()
-}
 </script>
 
 <template>
@@ -56,6 +58,7 @@ function checkUpdates() {
     ref="root"
     class="application-menu"
     @keydown.esc.stop.prevent="close()"
+    @focusout="!root?.contains($event.relatedTarget as Node | null) && close()"
   >
     <button
       class="application-menu-trigger"
@@ -70,42 +73,40 @@ function checkUpdates() {
       :id="menuId"
       role="menu"
       class="application-menu-panel"
+      @keydown.down.prevent="move(1)"
+      @keydown.up.prevent="move(-1)"
     >
       <button
-        ref="action"
+        v-for="row in rows"
+        :key="row.id"
+        role="menuitem"
+        @click="close(), row.execute()"
+      >
+        <span>{{ row.title }}</span>
+        <kbd v-if="row.shortcut">{{ row.shortcut.replace('Mod+', modifier) }}</kbd>
+      </button>
+      <button
+        v-if="brand"
+        role="menuitem"
+        @click="close(), openApplicationSettings()"
+      >应用设置</button>
+      <button
+        v-if="brand"
+        role="menuitem"
+        @click="close(), emit('overview')"
+      >窗口总览</button>
+      <button
+        v-if="brand"
+        role="menuitem"
+        @click="close(), openResources()"
+      >我的文件</button>
+      <button role="menuitem" @click="close(), emit('manage', appId)">{{ brand ? '应用管理中心' : '管理此应用' }}</button>
+      <button
         role="menuitem"
         @click="showAbout"
-        @keydown.up.prevent="close()"
       >关于 {{ title }}</button>
     </div>
   </div>
-  <Modal
-    :open="about"
-    :title="`关于 ${selected?.name || 'T方舟'}`"
-    @close="about = false"
-  >
-    <div class="application-about">
-      <LauncherIcon
-        v-if="selected"
-        :app-id="selected.id"
-        :icon="selected.icon"
-        :icon-asset="selected.iconAsset"
-        :icon-variant="selected.iconVariant"
-      />
-      <BrandMark v-else class="application-about-brand" />
-      <h3>{{ selected?.name || 'T方舟' }}</h3>
-      <p>{{ selectedVersion ? `当前版本 ${selectedVersion}` : '当前运行版本暂未读取' }}</p>
-      <p v-if="selected?.description" class="application-about-description">{{ selected.description }}</p>
-    </div>
-    <template #footer>
-      <button
-        v-if="!selected"
-        class="button button-secondary"
-        @click="checkUpdates"
-      >检查更新</button>
-      <button class="button button-primary" @click="about = false">完成</button>
-    </template>
-  </Modal>
 </template>
 
 <style scoped>
@@ -137,9 +138,12 @@ function checkUpdates() {
   position: absolute;
   top: calc(100% + 5px);
   left: 0;
+  color: var(--ink, #203447);
   width: max-content;
   max-width: min(320px, 90vw);
-  min-width: 190px;
+  min-width: 210px;
+  max-height: 75dvh;
+  overflow: auto;
   padding: 5px;
   background: #fff;
   border: 1px solid #dce3de;
@@ -147,7 +151,11 @@ function checkUpdates() {
   box-shadow: 0 10px 30px #142e3020;
 }
 .application-menu-panel button {
-  display: block;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  overflow-wrap: anywhere;
   width: 100%;
   padding: 10px;
   border: 0;
@@ -158,33 +166,20 @@ function checkUpdates() {
   font: inherit;
   cursor: pointer;
 }
+.application-menu-panel kbd {
+  color: #587066;
+  font: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.application-menu-panel button + button:last-child {
+  border-top: 1px solid #e4eae6;
+}
 .application-menu-panel button:hover {
   background: #edf3ee;
 }
 .application-menu button:focus-visible {
   outline: 2px solid #3b7859;
   outline-offset: 2px;
-}
-.application-about {
-  text-align: center;
-  padding: 8px 12px;
-}
-.application-about :deep(.launcher-icon),
-.application-about-brand {
-  width: 56px;
-  height: 56px;
-  margin: 0 auto;
-}
-.application-about h3 {
-  font-size: 20px;
-  margin: 16px 0 8px;
-}
-.application-about p {
-  color: var(--muted);
-  font-size: 13px;
-}
-.application-about-description {
-  white-space: pre-line;
-  line-height: 1.7;
 }
 </style>

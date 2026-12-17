@@ -1,7 +1,7 @@
 import type { ApplicationMarketSettings, LifecycleAction, MarketEntry } from '@t-box/app-contracts'
 import type { DeepReadonly } from 'vue'
 import { SdkErrorCode } from '@t-box/app-sdk'
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import {
   applicationModules,
   syncCatalogModules,
@@ -32,6 +32,7 @@ export const appCatalog = reactive({
   loading: false,
   error: '',
   revision: 0,
+  verifiedAccount: undefined as string | undefined,
   stale: false,
 })
 let generation = 0
@@ -59,20 +60,17 @@ export async function refreshCatalog(options: { silent?: boolean } = {}) {
   })
   const user = identity.user?.id
   const token = identity.token
-  if (catalogUser !== user) {
+  if (!user || catalogUser !== user) {
+    appCatalog.verifiedAccount = undefined
     catalogUser = user
     appCatalog.entries = mergeLocalEntries(user ? readLocalCatalog(user) : [], user)
     syncCatalogModules(appCatalog.entries)
     appCatalog.error = ''
-    appCatalog.stale = !!appCatalog.entries.length
+    appCatalog.stale = !!user && !!appCatalog.entries.length
     appCatalog.revision++
   }
   if (!user) {
-    appCatalog.entries = mergeLocalEntries([])
     appCatalog.loading = false
-    appCatalog.error = ''
-    appCatalog.stale = false
-    appCatalog.revision++
     prefetchReleases(localApplications.releases)
     return
   }
@@ -84,21 +82,23 @@ export async function refreshCatalog(options: { silent?: boolean } = {}) {
     const result = await request<{ data: MarketEntry[] }>('/app-market')
     if (epoch === generation && identity.user?.id === user && identity.token === token) {
       const entries = mergeLocalEntries(result.data, user)
+      appCatalog.stale = false
       if (JSON.stringify(appCatalog.entries) !== JSON.stringify(entries)) {
+        const previous = [...applicationModules]
         syncCatalogModules(entries)
         appCatalog.entries = entries
+        for (const module of previous) {
+          if (!isInstalled(module.manifest.id)) {
+            clearApplicationBindings(module.manifest.id)
+          }
+        }
         appCatalog.revision++
         window.dispatchEvent(new Event('tbox:applications-changed'))
       }
       appCatalog.error = ''
-      appCatalog.stale = false
+      appCatalog.verifiedAccount = user
       saveLocalCatalog(user, result.data)
       prefetchReleases([...localApplications.releases, ...result.data.filter((entry) => entry.installation?.status === 'active').flatMap((entry) => [entry.installedRelease ?? entry.release, ...(entry.installation?.releaseId !== entry.release.releaseId ? [entry.release] : [])])])
-      for (const module of applicationModules) {
-        if (!isInstalled(module.manifest.id)) {
-          clearApplicationBindings(module.manifest.id)
-        }
-      }
     }
   } catch (e) {
     if (epoch === generation) {
@@ -118,6 +118,27 @@ export function isInstalled(appId: string) {
     (e) => e.release.appId === appId && e.installation?.status === 'active',
   )
 }
+/** A failed install still needs its recovery UI. A stale snapshot cannot confirm removal. */
+export function onApplicationsRemoved(callback: (ids: ReadonlySet<string>) => void) {
+  return watch(() => appCatalog.entries, (entries, previous) => {
+    if (appCatalog.stale || !identity.user) {
+      return
+    }
+    const retained = new Set(localApplications.releases.map((release) => release.appId))
+    for (const entry of entries) {
+      if (entry.installation && entry.installation.status !== 'revoked') {
+        retained.add(entry.release.appId)
+      }
+    }
+    const removed = new Set(previous
+      .filter((entry) => entry.installation?.status === 'active' && !retained.has(entry.release.appId))
+      .map((entry) => entry.release.appId))
+    if (removed.size) {
+      callback(removed)
+    }
+  })
+}
+
 export async function repairInstallation(appId: string) {
   if (!navigator.onLine) {
     throw SdkErrorCode.NETWORK_REQUIRED()
@@ -162,5 +183,8 @@ export async function changeInstallation(
   })
   await refreshCatalog()
   window.dispatchEvent(new Event('tbox:applications-changed'))
+  if (result.data.status === 'failed') {
+    throw ErrorCode.INTERNAL_APPLICATION_EXECUTION_FAILED(result.data.error ?? '应用操作失败，请重试')
+  }
   return result.data
 }

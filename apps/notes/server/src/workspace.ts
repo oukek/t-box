@@ -1,5 +1,5 @@
 import type { LifecycleRequest } from '@t-box/app-contracts'
-import type { ApplicationBackend } from '@t-box/app-server-sdk'
+import type { ApplicationBackend, ApplicationSearchContext, ApplicationSearchProvider } from '@t-box/app-server-sdk'
 import type { DataSource } from 'typeorm'
 import {
   NotesError,
@@ -11,6 +11,37 @@ import { Entry, Owner, Receipt } from './entities.js'
 
 export class NotesService {
   constructor(private readonly source: DataSource) {}
+
+  searchProvider(): ApplicationSearchProvider {
+    const ownedNotes = async ({ subject, releaseId, generation, signal }: ApplicationSearchContext) => {
+      signal.throwIfAborted()
+      if (!await this.source.getRepository(Owner).existsBy({ subject, releaseId, generation, active: true })) {
+        throw NotesError.NOTES_INSTALLATION()
+      }
+      return this.source.getRepository(Entry).createQueryBuilder('note').where('note.subject = :subject', { subject }).andWhere('JSON_UNQUOTE(JSON_EXTRACT(note.item, \'$.kind\')) = \'note\'').andWhere('JSON_UNQUOTE(JSON_EXTRACT(note.item, \'$.deleted\')) = \'false\'')
+    }
+    return {
+      appId: 'notes',
+      permission: 'notes.list',
+      find: async (query, limit, context) => {
+        const term = query.toLowerCase()
+        // Select titles only. Body text is searched in the database and never sent to the host.
+        const rows = await (await ownedNotes(context))
+          .select('note.id', 'id')
+          .addSelect('JSON_UNQUOTE(JSON_EXTRACT(note.item, \'$.title\'))', 'title')
+          .andWhere(`(LOCATE(:term, LOWER(JSON_UNQUOTE(JSON_EXTRACT(note.item, '$.title')))) > 0
+            OR EXISTS (SELECT 1 FROM JSON_TABLE(note.item, '$.blocks[*]' COLUMNS (body TEXT PATH '$.text')) AS block
+              WHERE LOCATE(:term, LOWER(block.body)) > 0))`, { term })
+          .orderBy('note.updated', 'DESC')
+          .addOrderBy('note.id', 'ASC')
+          .limit(limit)
+          .getRawMany<{ id: string, title: string }>()
+        return rows.map(({ id, title }) => ({ id, title: title || '无标题备忘录' }))
+      },
+      resolve: async (id, context) => (await (await ownedNotes(context)).andWhere('note.id = :id', { id }).getExists()) ? { noteId: id } : undefined,
+    }
+  }
+
   private async lifecycle(r: LifecycleRequest, statusOnly: boolean) {
     const { subject, generation, releaseId } = r
     const key = fingerprint(['install', r.operationId])

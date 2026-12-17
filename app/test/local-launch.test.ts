@@ -64,3 +64,10 @@ test('device snapshots isolate accounts, strip grants, ignore corruption and cle
     Reflect.deleteProperty(globalThis, 'localStorage')
   }
 })
+
+test('declaring a device permission does not restore an installation grant', () => {
+  const entry = localEntry()
+  const release = { ...entry.release, permissions: [...entry.release.permissions, 'device.share.present'] }
+  const current = { ...entry, release, installedRelease: release }
+  assert.deepEqual(resolveLocalLaunch([current], 'notes', 'web')?.context.permissions, [])
+})

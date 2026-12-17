@@ -448,6 +448,17 @@ try {
   await assert.rejects(cat(subject, 'ai-image', { productId, fileId: 'unrelated-file' }), { code: 'SHOP_PROJECT_DENIED' })
   await assert.rejects(cat(other, 'ai-get', { productId, jobId: started.id }), { code: 'SHOP_PROJECT_DENIED' })
   const before = await source.getRepository('ShopToolsCreation').count()
+  const stages: number[] = []
+  const managed = await service.backend().processing!.optimize!.execute(
+    request(subject, 'creative', input, randomUUID(), 2),
+    new AbortController().signal,
+    async (p) => {
+      stages.push(p)
+    },
+  ) as Creation
+  assert.equal(managed.status, 'finished')
+  assert.equal(managed.output.title, 'Travel cup')
+  assert.deepEqual(stages, [5, 50])
   const temporary = await service.invoke(request(subject, 'creative', { temporary: true, action: 'create', input: { ...input, imageId: '', fields: ['title'] } }, randomUUID(), 2)) as { id: string }
   for (let i = 0; i < 100; i++) {
     const rec = await service.invoke(request(subject, 'creative', { temporary: true, action: 'get', id: temporary.id }, randomUUID(), 2)) as Creation

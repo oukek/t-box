@@ -14,6 +14,7 @@ import type { StatisticsService } from '../statistics/service.js'
 import { randomUUID } from 'node:crypto'
 import { sqlClock } from '@t-box/server-foundation/persistence/columns'
 import { In, IsNull } from 'typeorm'
+import { bookCategoryGroups, setCategoryGroup } from '../categories/hierarchy.js'
 import { validateCategoryIcon } from '../categories/icons.js'
 import { parseCategoryInput } from '../categories/validation.js'
 import {
@@ -186,6 +187,7 @@ export class FinanceService {
 
   async categories(principal: Principal, id: string): Promise<BillCategory[]> {
     await this.access.check(principal, id)
+    const groupRows = await bookCategoryGroups(this.access.source.manager, id)
     return this.access.source
       .getRepository(CategoryEntity)
       .find({
@@ -225,6 +227,7 @@ export class FinanceService {
       .then((rows) =>
         rows.map((row: BillCategory) => ({
           ...row,
+          ...groupRows.find((group) => group.id === row.id),
           isDefault: Boolean(Number(row.isDefault)),
           active: Boolean(Number(row.active)),
           pinned: Boolean(Number(row.pinned)),
@@ -268,6 +271,7 @@ export class FinanceService {
           isDefault: false,
           sortOrder: 100,
         })
+        await setCategoryGroup(db, 'category', result.id, input.type, input.groupId ?? `${input.type}-other`)
         return result
       },
     )

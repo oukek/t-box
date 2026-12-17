@@ -55,14 +55,15 @@ SHOW COLUMNS FROM wechat_union_identities;
 ## 5. 在自己手机上验收服务号登录
 
 1. 用自己的微信打开 `https://tboxos.cn/`。先记住原方舟账号中的一条待办或一本账本。如果已经登录，退出方舟后重新点「微信登录」，让方舟真正向微信发起一次授权。单纯刷新页面只会恢复方舟会话。
-2. 确认登录后仍能看到刚记住的数据。用后台用户管理里这个测试用户的方舟用户 ID，替换下面的中文提示，执行只读查询。**返回一行且「已取得UnionID」为 1**，代表该方舟账号的微信身份已经补齐。查询不会输出 UnionID 或 OpenID 原文。
+2. 确认登录后仍能看到刚记住的数据。用后台用户管理里这个测试用户的方舟用户 ID，替换下面的中文提示，执行只读查询。**当前服务号 AppID 对应的「已取得UnionID」为 1**，代表该方舟账号的微信身份已经补齐。查询按当前多账号登录关系核验，不会输出 UnionID 或 OpenID 原文。
 
 ```sql
-SELECT w.user_id, w.app_id, (u.unionid_hash IS NOT NULL) AS 已取得UnionID
-FROM wechat_identities AS w
+SELECT a.user_id, w.scope AS app_id, (u.unionid_hash IS NOT NULL) AS 已取得UnionID
+FROM credential_accounts AS a
+JOIN login_credentials AS w ON w.id = a.credential_id
 LEFT JOIN wechat_union_identities AS u
-  ON u.app_id = w.app_id AND u.openid_hash = w.openid_hash
-WHERE w.user_id = '替换为方舟测试用户ID';
+  ON u.app_id = w.scope AND u.openid_hash = w.identifier_hash
+WHERE a.user_id = '替换为方舟测试用户ID' AND w.kind = 'wechat';
 ```
 
 3. 如果返回 **0**，先核对第 2 步绑定的 AppID、第 4 步部署的后端和本次是否真的重新授权。静默授权拿到 OpenID 时，微信未必同时返回 UnionID；方舟会保留原账号，不强制老用户每次授权头像。可另用一个首次登录方舟的测试微信，完成资料授权，再用该测试账号自己的方舟 ID 查一次。若仍为 0，优先复核绑定和微信授权权限；不要靠昵称、头像或手填字段匹配用户。若查询返回零行，先确认用户 ID 和数据库，纯密码账号没有服务号身份行。

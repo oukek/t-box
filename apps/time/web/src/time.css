@@ -323,3 +323,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.time-timer.time-timer-target {
+  outline: 2px solid var(--accent, #397662);
+  outline-offset: -2px;
+}

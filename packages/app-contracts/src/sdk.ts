@@ -3,6 +3,8 @@ import type { ApplicationUpdatePrompt, AppPlatform } from './index.js'
 /** Additive SDK protocol; executable release protocol remains unchanged. */
 export const APP_SDK_VERSION = 1 as const
 export interface ApplicationContext {
+  /** Application-owned, device-local UI state from the restored window. */
+  windowState?: Readonly<Record<string, string>>
   sdkVersion: typeof APP_SDK_VERSION
   appId: string
   releaseId: string
@@ -22,38 +24,87 @@ export interface ApplicationContext {
   /** A local context identifies a cached installation, not a verified account or backend grant. */
   access?: 'local' | 'online'
 }
+/** Complete snapshot for one live window. Progress is an integer percentage. */
+export interface ApplicationDockStatus {
+  unread?: number
+  progress?: number
+  state?: 'busy' | 'paused' | 'error'
+}
 export interface ApplicationSession {
   status: 'restoring' | 'signed_in' | 'signed_out'
   /** App-scoped identity. Never the host account ID or bearer token. */
   subject: string | null
   profile?: { nickname: string }
 }
-export type HostMethod =
-  | 'automation.actions' | 'automation.saveShortcut' | 'device.capabilities' | 'device.permissions.request' | 'device.permissions.revoke' | 'device.invoke' |
-  'updates.getAvailable' |
-  'updates.openMarket' |
-  'updates.presentation' |
-  'updates.respond' |
-  'workspace.state' | 'workspace.check' | 'drafts.list' | 'drafts.save' | 'drafts.remove' | 'files.present' | 'clipboard.access' | 'shares.take' | 'shares.ack' | 'files.selectLocal' |
-  'files.pick' |
-  'files.upload' |
-  'files.read' |
-  'files.private.pick' |
-  'files.private.upload' |
-  'files.private.read' |
-  'device.reminders' |
-  'runtime.context' |
-  'auth.session' |
-  'api.invoke' |
-  'api.request' |
-  'resources.bindings' |
-  'storage.get' |
-  'storage.set' |
-  'storage.remove' |
-  'navigation.back' |
-  'navigation.open' |
-  'events.subscribe' |
-  'events.unsubscribe'
+export const hostMethods = Object.freeze([
+  'settings.register',
+  'settings.unregister',
+  'dock.set',
+  'commands.register',
+  'commands.unregister',
+  'commands.shortcut',
+  'tasks.submitOnce',
+  'tasks.upload',
+  'tasks.download',
+  'tasks.start',
+  'tasks.get',
+  'tasks.list',
+  'tasks.cancel',
+  'tasks.retry',
+  'automation.actions',
+  'automation.saveShortcut',
+  'actions.list',
+  'actions.call',
+  'device.access',
+  'device.capabilities',
+  'device.permissions.request',
+  'device.permissions.revoke',
+  'device.invoke',
+  'updates.getAvailable',
+  'updates.openMarket',
+  'updates.presentation',
+  'updates.respond',
+  'workspace.state',
+  'workspace.check',
+  'drafts.list',
+  'drafts.save',
+  'drafts.remove',
+  'files.present',
+  'clipboard.access',
+  'cooperation.register',
+  'cooperation.unregister',
+  'cooperation.openWith',
+  'links.openWith',
+  'shares.take',
+  'shares.ack',
+  'files.selectLocal',
+  'files.localSources',
+  'files.pick',
+  'files.upload',
+  'files.read',
+  'files.private.pick',
+  'files.private.upload',
+  'files.private.read',
+  'device.reminders',
+  'runtime.context',
+  'auth.session',
+  'api.invoke',
+  'api.request',
+  'resources.bindings',
+  'database.request',
+  'database.sync',
+  'storage.get',
+  'storage.set',
+  'storage.remove',
+  'navigation.back',
+  'navigation.open',
+  'navigation.setRestorePoint',
+  'navigation.openWindow',
+  'system.observe',
+  'events.subscribe',
+  'events.unsubscribe',
+] as const)
+export type HostMethod = typeof hostMethods[number]
 export interface ApplicationBridgeError {
   code: string
   message: string
@@ -64,13 +115,20 @@ export interface ApplicationLayout {
   readonly safeArea: SafeAreaInsets
   readonly contentSafeArea: SafeAreaInsets
 }
+export interface ApplicationSystemState {
+  lifecycle: 'active' | 'inactive' | 'background'
+  network: 'offline' | 'unknown' | 'reachable' | 'unreachable'
+  theme: 'light' | 'dark'
+  language: string
+}
+
 export interface ApplicationBridgeEvent {
   type: 'event'
   name:
     | 'auth.changed' |
-    'runtime.closed' |
-    'runtime.layout' | 'runtime.state' |
-    'runtime.navigation' |
+    'database.changed' | 'runtime.closed' |
+    'runtime.layout' | 'runtime.state' | 'runtime.system' |
+    'device.permissions.changed' | 'runtime.navigation' | 'commands.run' | 'settings.open' | 'settings.cleared' | 'tasks.changed' |
     'runtime.interactions.cancelled' |
     'app.event' |
     'app.event.error' |

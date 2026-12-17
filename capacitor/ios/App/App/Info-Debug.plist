@@ -73,6 +73,8 @@
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>在开发调试时连接电脑上的 T方舟 服务，以实时更新页面。</string>
+    <key>NSCameraUsageDescription</key>
+    <string>在你选择拍照添加图片或扫描二维码、条形码时访问相机。</string>
     <key>TBoxWechatEnabled</key>
     <false/>
     <key>TBoxWechatAppId</key>

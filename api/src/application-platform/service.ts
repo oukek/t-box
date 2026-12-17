@@ -2,6 +2,7 @@ import type {
   AppInstallation,
   ApplicationContext,
   AppRelease,
+  CrossApplicationAction,
   InstalledApplicationAction,
   LifecycleAction,
   LifecycleReceipt,
@@ -12,7 +13,7 @@ import type { DataSource, EntityManager } from 'typeorm'
 import type { StoredApplicationInstallation } from '../db/records/applications-entities.js'
 import type { ApplicationBackend } from './adapters/contracts.js'
 import { createHash, randomUUID } from 'node:crypto'
-import { APP_SDK_VERSION, validateRelease } from '@t-box/app-contracts'
+import { APP_SDK_VERSION, CALL_APPLICATION_ACTIONS_PERMISSION, validateRelease } from '@t-box/app-contracts'
 import { ApiError } from '@t-box/server-foundation/errors'
 import { jsonDocument } from '@t-box/server-foundation/persistence/columns'
 import { In, IsNull } from 'typeorm'
@@ -25,10 +26,15 @@ import {
 } from '../db/records/applications-entities.js'
 import { ErrorCode } from '../error-codes.js'
 import { assertAccountActive } from '../identity/deactivation-entities.js'
+import { syncDocuments } from './document-sync.js'
 import { HostDownloadConfiguration } from './download-settings.js'
+import { ApplicationProcessing } from './processing.js'
 import { publicLocalReleases } from './public-local.js'
 import { isDevelopmentRelease } from './release-source.js'
+import { ApplicationSearch } from './search.js'
 import { ApplicationMarketPolicy } from './settings.js'
+import { TransferRuns } from './transfer-runs.js'
+import { WriteActions } from './write-actions.js'
 
 const json = <T>(value: unknown): T =>
   typeof value === 'string' ? JSON.parse(value) : (value as T)
@@ -49,6 +55,8 @@ interface Operation {
   lease_token: string | null
 }
 export class ApplicationPlatform {
+  readonly processing: ApplicationProcessing
+  readonly transfers: TransferRuns
   private readonly backends = new Map<string, ApplicationBackend>()
   private initialized?: Promise<void>
   private readonly bootstraps = new Map<string, Promise<void>>()
@@ -56,6 +64,8 @@ export class ApplicationPlatform {
   private readonly faults = new Map<string, string>()
   readonly marketPolicy: ApplicationMarketPolicy
   readonly downloads: HostDownloadConfiguration
+  readonly writes: WriteActions
+  readonly search = new ApplicationSearch(this)
   private catalogStamp = ''
   constructor(
     private readonly source: DataSource,
@@ -70,6 +80,9 @@ export class ApplicationPlatform {
       downloads?: HostDownloadConfiguration
     } = {},
   ) {
+    this.processing = new ApplicationProcessing(source, this, this.backends)
+    this.transfers = new TransferRuns(source)
+    this.writes = new WriteActions(this, source)
     this.marketPolicy = options.marketPolicy ?? new ApplicationMarketPolicy(source)
     this.downloads = options.downloads ?? new HostDownloadConfiguration(source)
   }
@@ -588,6 +601,7 @@ export class ApplicationPlatform {
             localBinding: {
               subject: this.subject(userId, String(r.app_id)),
               storage: json<string[]>(r.grants as string).includes('storage'),
+              ...(json<string[]>(r.grants as string).includes('storage.sync') ? { sync: true } : {}),
             },
           }
         : {}),
@@ -801,7 +815,7 @@ export class ApplicationPlatform {
         }
         const prior = await db.getRepository(ApplicationLifecycleOperationEntity).findOne({
           select: { id: true },
-          where: { user_id: userId, app_id: appId, release_id: releaseId, action: In(['install', 'update']), status: 'completed' },
+          where: { user_id: userId, app_id: appId, release_id: releaseId, generation: row.generation, action: In(['install', 'update']), status: 'completed' },
         })
         const currentGrants = json<string[]>(row.grants)
         if (!prior || !Array.isArray(currentGrants) || grants.some((permission) => !currentGrants.includes(permission))) {
@@ -1232,6 +1246,34 @@ export class ApplicationPlatform {
     return createHash('sha256').update(`${appId}:${userId}`).digest('hex')
   }
 
+  /** One durable owner per logical operation, independent of platform or login session. */
+  async claimTask(userId: string, appId: string, input: unknown) {
+    const { operationId, owner, releaseId, generation, kind, platform } = (input ?? {}) as Record<string, unknown>
+    if (typeof operationId !== 'string' || !/^[a-z0-9][\w.:-]{0,159}$/i.test(operationId) ||
+      typeof owner !== 'string' || !/^[0-9a-f-]{36}$/i.test(owner) ||
+      typeof releaseId !== 'string' || typeof generation !== 'number' || !Number.isSafeInteger(generation) ||
+      (platform !== 'web' && platform !== 'ios' && platform !== 'android') ||
+      (kind !== 'processing' && kind !== 'upload' && kind !== 'download')) {
+      throw ErrorCode.INVALID_ARGUMENTS('任务标识无效')
+    }
+    const { installation, release } = await this.assertActive(userId, appId, { releaseId, generation })
+    if (!release.platforms.includes(platform) || (kind === 'processing'
+      ? platform === 'ios' || release.backend.type === 'none'
+      : !installation.grants.includes('files'))) {
+      throw ErrorCode.APP_PERMISSION_REQUIRED.forbidden()
+    }
+    const hash = (value: string) => createHash('sha256').update(value).digest()
+    const scope = { user: userId, app: appId, generation, operation: hash(operationId) }
+    const token = hash(owner)
+    if (kind !== 'processing' && input && typeof input === 'object' && 'transfer' in input) {
+      return this.transfers.join(userId, appId, generation, scope.operation, token, kind, input.transfer)
+    }
+    // A new device must never take over an uncertain external side effect on a timeout.
+    await this.source.createQueryBuilder().insert().into('application_task_claims').values({ user_id: userId, app_id: appId, generation, operation_hash: scope.operation, owner_hash: token }).orIgnore().execute()
+    const claim = await this.source.createQueryBuilder().select('t.owner_hash', 'owner').from('application_task_claims', 't').where('t.user_id=:user AND t.app_id=:app AND t.generation=:generation AND t.operation_hash=:operation', scope).getRawOne<{ owner: Buffer }>()
+    return { acquired: !!claim && token.equals(claim.owner) }
+  }
+
   async runtime(
     userId: string,
     appId: string,
@@ -1336,6 +1378,34 @@ export class ApplicationPlatform {
       const release = entry.installedRelease ?? entry.release
       return (this.backends.get(release.backend.binding)?.actions ?? release.actions ?? []).filter((action) => entry.installation!.grants.includes(`${release.appId}.${action.id}`)).map((action) => ({ ...action, appId: release.appId, releaseId: release.releaseId, generation: entry.installation!.generation }))
     })
+  }
+
+  async crossApplicationActions(userId: string, caller: Pick<ApplicationContext, 'appId' | 'releaseId' | 'generation'>) {
+    const catalog = await this.catalog(userId)
+    const source = await this.assertActive(userId, caller.appId, caller)
+    if (!source.release.permissions.includes(CALL_APPLICATION_ACTIONS_PERMISSION) || !source.installation.grants.includes(CALL_APPLICATION_ACTIONS_PERMISSION)) {
+      throw ErrorCode.APP_PERMISSION_DENIED()
+    }
+    return catalog.flatMap((entry): (CrossApplicationAction & { releaseId: string, generation: number })[] => {
+      const { installation } = entry
+      const release = entry.installedRelease ?? entry.release
+      if (installation?.status !== 'active' || installation.appId === caller.appId || installation.releaseId !== release.releaseId || !release.permissions.every((permission) => installation.grants.includes(permission))) {
+        return []
+      }
+      const actions = release.backend.type === 'local' ? this.backends.get(release.backend.binding)?.actions ?? release.actions : release.actions
+      return (actions ?? [])
+        .filter((action) => action.crossApplication === true && (action.effect === 'read'
+          ? this.backends.has(release.backend.binding)
+          : this.writes.supports(release.appId, action.id, action.version)) && release.permissions.includes(`${release.appId}.${action.id}`))
+        .map(({ id, title, description, inputSchema, version, effect }) => ({ id, title, description, inputSchema, version, effect, appId: release.appId, appName: release.manifest.name, releaseId: release.releaseId, generation: installation.generation }))
+    })
+  }
+
+  sync(userId: string, appId: string, input: unknown, key: unknown) {
+    if ((input as { subject?: unknown } | null)?.subject !== this.subject(userId, appId)) {
+      throw ErrorCode.APP_PERMISSION_DENIED()
+    }
+    return syncDocuments(this.source, userId, appId, input, key)
   }
 
   async invoke(

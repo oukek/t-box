@@ -15,6 +15,7 @@ await runner.connect()
 await runner.startTransaction()
 const db = runner.manager
 const transactionalSource = {
+  manager: db,
   query: db.query.bind(db),
   getRepository: db.getRepository.bind(db),
   createQueryBuilder: db.createQueryBuilder.bind(db),
@@ -55,6 +56,12 @@ async function call(
   return r.json().data
 }
 try {
+  await call('GET', '/ledger/category-groups', undefined, 401, false)
+  const groups = await call('GET', '/ledger/category-groups')
+  assert.equal(groups.filter((group: any) => group.type === 'expense').length, 8)
+  assert.equal(groups.filter((group: any) => group.type === 'income').length, 5)
+  const customGroup = await call('POST', '/ledger/category-groups', { type: 'expense', label: '测试大类', sortOrder: 90 })
+  await call('PATCH', '/ledger/category-groups/' + customGroup.id, { label: '测试大类更新', sortOrder: 91 })
   await call('GET', '/ledger/category-presets', undefined, 401, false)
   await call('POST', '/ledger/category-presets', {}, 401, false)
   const owner = randomUUID()
@@ -76,10 +83,13 @@ try {
     label: `测试-${randomUUID().slice(0, 8)}`,
     icon: 'other',
     active: false,
+    groupId: customGroup.id,
     sortOrder: 9876,
   }
   const preset = await call('POST', '/ledger/category-presets', input, 201)
   assert.equal(preset.active, false)
+  assert.equal(preset.groupId, customGroup.id)
+  assert.equal(preset.groupLabel, '测试大类更新')
   const [local] = await db.query(
     'SELECT * FROM bill_categories WHERE ledger_id=? AND preset_id=?',
     [existingBook, preset.id],
@@ -107,6 +117,7 @@ try {
     active: true,
     sortOrder: 1,
     revision: preset.revision,
+    groupId: 'expense-food',
   }
   const saved = await call(
     'PATCH',
@@ -114,6 +125,9 @@ try {
     update,
   )
   assert.equal(saved.revision, 2)
+  assert.equal(saved.groupId, 'expense-food')
+  await call('PATCH', `/ledger/category-presets/${preset.id}`, { ...update, revision: 2, groupId: 'income-work' }, 400)
+  assert.equal((await call('GET', '/ledger/category-presets')).find((row: any) => row.id === preset.id).groupId, 'expense-food')
   const updated = await db.query(
     'SELECT * FROM bill_categories WHERE preset_id=?',
     [preset.id],

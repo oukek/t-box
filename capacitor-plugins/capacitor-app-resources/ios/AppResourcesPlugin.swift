@@ -42,7 +42,22 @@ public class AppResourcesPlugin: CAPPlugin, CAPBridgedPlugin {
   }
   @objc public func has(_ call: CAPPluginCall) {
     run(call) { app, digest in
-      if try !self.store.has(app, digest), let resources = Bundle.main.resourceURL {
+      // The management panel must be able to diagnose a damaged copy without installing it.
+      if call.getBool("inspectOnly") == true {
+        let directory = try self.store.directory(app, digest)
+        let bytes = try self.store.verifiedBytes(app, digest)
+        let manifest = Bundle.main.url(forResource: "tbox-package-files", withExtension: "json",
+          subdirectory: "tbox-packages/\(app)/\(digest)")
+        var result: [String: Any] = [
+          "ready": bytes != nil,
+          "damaged": bytes == nil && FileManager.default.fileExists(atPath: directory.path),
+          "localRepair": manifest != nil,
+        ]
+        if let bytes = bytes { result["bytes"] = bytes }
+        return result
+      }
+      if try self.store.has(app, digest) { return ["ready": true] }
+      if let resources = Bundle.main.resourceURL {
         let base = resources.appendingPathComponent("tbox-packages").appendingPathComponent(app).appendingPathComponent(digest)
         let manifest = base.appendingPathComponent("tbox-package-files.json")
         if FileManager.default.fileExists(atPath: manifest.path) {
@@ -54,9 +69,10 @@ public class AppResourcesPlugin: CAPPlugin, CAPBridgedPlugin {
             guard size <= 5 * 1024 * 1024 else { throw PackageFailure(message: "Bundled resource too large") }
             return try Data(contentsOf: url)
           })
+          return ["ready": true]
         }
       }
-      return ["ready": try self.store.has(app, digest)]
+      return ["ready": false]
     }
   }
   @objc public func manifest(_ call: CAPPluginCall) {

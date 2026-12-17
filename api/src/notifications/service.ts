@@ -1,6 +1,6 @@
 import type { NotificationContent, NotificationInbox, SystemNotification } from '@t-box/app-contracts'
 import type { Actor } from '@t-box/app-server-sdk'
-import type { ReminderCandidate as ReminderItem } from '@t-box/server-foundation/notification-source'
+import type { NotificationSource, ReminderCandidate as ReminderItem } from '@t-box/server-foundation/notification-source'
 import type { DataSource } from 'typeorm'
 import type { StoredUserNotification } from '../db/records/operations-entities.js'
 import { createHash, randomUUID } from 'node:crypto'
@@ -8,6 +8,8 @@ import { parseNotificationContent } from '@t-box/app-contracts'
 import { isoTime } from '@t-box/server-foundation/time'
 import { UserNotificationEntity } from '../db/records/operations-entities.js'
 import { ErrorCode } from '../error-codes.js'
+
+import { iosVisible } from './ios-policy.js'
 
 // Only the old automatic projections are retired; deliberate business messages keep their content/read state.
 const automaticActivity = `(source_app_id='system' AND task_id IS NOT NULL
@@ -28,7 +30,29 @@ const view = (row: StoredUserNotification): SystemNotification => ({
 export class NotificationService {
   private sweep?: Promise<void>
   private readonly reminderSync = new Map<string, Promise<void>>()
-  constructor(readonly source: DataSource, private readonly reminders?: (userId: string, since: number) => Promise<ReminderItem[]>) {}
+  constructor(readonly source: DataSource, private readonly reminders?: (userId: string, since: number) => Promise<ReminderItem[]>, private readonly providers: readonly NotificationSource[] = []) {}
+
+  async detail(actor: Actor, id: string, ios = false) {
+    const query = this.source.getRepository(UserNotificationEntity).createQueryBuilder('n').where({ id, user_id: actor.user.id })
+    if (ios) {
+      query.andWhere(iosVisible)
+    }
+    const row = await query.getOne()
+    if (!row) {
+      throw ErrorCode.NOTIFICATION_NOT_FOUND()
+    }
+    return view(row)
+  }
+
+  async reminderAvailable(actor: Actor, id: string) {
+    const row = await this.source.getRepository(UserNotificationEntity).findOneBy({ id, user_id: actor.user.id, kind: 'reminder' })
+    const target = row?.content.actions[0]?.target
+    if (!row || target?.type !== 'application' || target.appId !== row.source_app_id) {
+      return false
+    }
+    const provider = this.providers.find((item) => item.appId === target.appId)
+    return provider ? (provider.available?.(actor.user.id, target.params) ?? true) : false
+  }
 
   /** Source identity is supplied by the server/application adapter, never by model or browser input. */
   async publish(userId: string, sourceAppId: string, sourceKey: string, content: NotificationContent, kind = 'message') {
@@ -118,11 +142,16 @@ export class NotificationService {
       ON DUPLICATE KEY UPDATE reminders_at=GREATEST(reminders_at,VALUES(reminders_at))`, [userId, new Date(now)])
   }
 
-  async list(actor: Actor, options: { unread?: boolean, cursor?: string } = {}): Promise<NotificationInbox> {
+  async list(actor: Actor, options: { unread?: boolean, cursor?: string, ios?: boolean } = {}): Promise<NotificationInbox> {
     await this.recover()
     // A failed reminder source must not make the durable inbox unavailable. Its cursor is retained.
     await this.syncReminders(actor.user.id).catch(() => {})
     const query = this.source.getRepository(UserNotificationEntity).createQueryBuilder('n').where('n.user_id=:user', { user: actor.user.id }).andWhere(`NOT (${automaticActivity})`)
+    const unread = query.clone().andWhere('n.read_at IS NULL')
+    if (options.ios) {
+      query.andWhere(iosVisible)
+      unread.andWhere(iosVisible)
+    }
     if (options.unread) {
       query.andWhere('n.read_at IS NULL')
     }
@@ -144,7 +173,7 @@ export class NotificationService {
     const items = rows.slice(0, 30)
     const last = items.at(-1)
     return {
-      unread: await this.source.getRepository(UserNotificationEntity).createQueryBuilder('n').where('n.user_id=:user AND n.read_at IS NULL', { user: actor.user.id }).andWhere(`NOT (${automaticActivity})`).getCount(),
+      unread: await unread.getCount(),
       items: items.map(view),
       nextCursor: rows.length > 30 && last ? Buffer.from(JSON.stringify([isoTime(last.created_at), last.id])).toString('base64url') : null,
     }

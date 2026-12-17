@@ -3,6 +3,7 @@ import type { BabyInput, BabyProfile, BabyTheme } from '@t-box/baby-diary-contra
 import { parseBaby } from '@t-box/baby-diary-contracts'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import DateField from '@t-box/ui-kit/DateSheetField.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { reactive, ref } from 'vue'
 import BabyThemePicker from './BabyThemePicker.vue'
 import { errorText, invoke, runtime, today } from './runtime'
@@ -58,12 +59,12 @@ async function save() {
       class="form-stack"
       @submit.prevent="save"
     >
-      <label>宝宝昵称<input
+      <label>宝宝昵称<FormControl
         v-model="draft.name"
         maxlength="40"
         placeholder="想怎么称呼宝宝？"
         required
-      ></label>
+      /></label>
       <label>出生日期<DateField
         :model-value="draft.birthDate || ''"
         label="出生日期"
@@ -81,18 +82,18 @@ async function save() {
         ]"
       /></label>
       <BabyThemePicker v-model="draft.theme" :sex="draft.sex" />
-      <label>记录时区<input
+      <label>记录时区<FormControl
         v-model="draft.timezone"
         maxlength="80"
         placeholder="Asia/Shanghai"
         required
-      ></label>
-      <label v-if="!value">你在档案中的称呼<input
+      /></label>
+      <label v-if="!value">你在档案中的称呼<FormControl
         v-model="displayName"
         maxlength="40"
         placeholder="例如：妈妈、爸爸"
         required
-      ></label>
+      /></label>
       <p class="subtle">每个宝宝有独立的记录和成员。出生日期可稍后补充。</p>
       <p
         v-if="error"

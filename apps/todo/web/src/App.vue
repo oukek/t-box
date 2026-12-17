@@ -12,11 +12,13 @@ import {
   stepAt,
   stepOccurs,
 } from '@t-box/todo-contracts'
-
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
+
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import ProgressBar from '@t-box/ui-kit/ProgressBar.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Editor from './Editor.vue'
 import PlanStepRow from './PlanStepRow.vue'
@@ -685,17 +687,17 @@ onBeforeUnmount(() => {
           </div>
           <section v-if="dayPlans.length" class="day-plans">
             <h2>进行中的计划</h2>
-            <details
+            <Disclosure
               v-for="plan in dayPlans"
               :key="plan.id"
               class="day-plan"
             >
-              <summary><strong>{{ plan.title }}</strong><span>{{ progress(plan) }}</span><button
+              <template #summary><strong>{{ plan.title }}</strong><span>{{ progress(plan) }}</span><button
                 v-if="planInstanceStatus(plan, currentDay)"
                 class="instance-action"
                 :disabled="busy || planInstanceStatus(plan, currentDay) === '本次已完成'"
                 @click.stop.prevent="finishPlanInstance(plan, currentDay)"
-              >{{ planInstanceStatus(plan, currentDay) }}</button><AppIcon name="down" :size="15" /></summary>
+              >{{ planInstanceStatus(plan, currentDay) }}</button><AppIcon name="down" :size="15" /></template>
               <PlanStepRow
                 v-for="step in unfinishedFirst(plan.steps.filter(s => s.repeat ? stepOccurs(plan, s, currentDay) : !s.date || s.date === currentDay || (!picked && !s.done && s.date < today)), currentDay)"
                 :key="step.id"
@@ -704,7 +706,7 @@ onBeforeUnmount(() => {
                 @toggle="toggleStep(plan, step.id)"
               />
               <button class="plain" @click="open(plan, currentDay)">查看计划</button>
-            </details>
+            </Disclosure>
           </section>
           <p v-if="!visible.length && !dayPlans.length" class="empty">
             {{ filter === "今天" ? "这一天没有安排" : "这里暂时没有事项" }}
@@ -812,7 +814,7 @@ onBeforeUnmount(() => {
                 class="side-link"
                 @click="open(x)"
               >
-                <span class="plan-meter"><span>{{ x.title }}</span><progress :max="planCounts(x).total || 1" :value="planCounts(x).done" /></span><small>{{ progress(x) }}</small>
+                <span class="plan-meter"><span>{{ x.title }}</span><ProgressBar :max="planCounts(x).total || 1" :value="planCounts(x).done" /></span><small>{{ progress(x) }}</small>
               </button>
               <p v-if="!plans.length" class="empty">暂无计划</p>
             </template>
@@ -952,8 +954,8 @@ onBeforeUnmount(() => {
         <p v-else class="empty">
           {{ selected.paused ? "循环已暂停" : "所选日期没有安排" }}
         </p>
-        <details v-if="selected.kind === 'list'">
-          <summary>历史期次</summary>
+        <Disclosure v-if="selected.kind === 'list'">
+          <template #summary>历史期次</template>
           <button
             v-for="d in historyDays"
             :key="d"
@@ -967,7 +969,7 @@ onBeforeUnmount(() => {
                 : progress(periodAt(selected, d))
             }}</small>
           </button>
-        </details>
+        </Disclosure>
       </template></template>
   </main>
   <Editor

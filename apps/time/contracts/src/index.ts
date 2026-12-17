@@ -19,7 +19,7 @@ export const timeManifest = {
   iconAsset: applicationIcon,
   iconVariant: 'clock',
   color: 'blue',
-  version: '1.1.9',
+  version: '1.1.10',
   skillIds: ['timekeeping'],
 } as const satisfies ApplicationManifest
 export const commonTimezones = [
@@ -237,7 +237,7 @@ export function parseTimeParams(value: unknown): Record<string, string> {
     throw DateTimeErrorCode.INVALID_DATETIME('页面参数无效')
   }
   const args = value as Record<string, unknown>
-  if (Object.keys(args).some((k) => !['tab', 'timezone'].includes(k))) {
+  if (Object.keys(args).some((k) => !['tab', 'timezone', 'timerId'].includes(k))) {
     throw DateTimeErrorCode.INVALID_DATETIME('未知页面参数')
   }
   const result: Record<string, string> = {}
@@ -248,6 +248,12 @@ export function parseTimeParams(value: unknown): Record<string, string> {
       throw DateTimeErrorCode.INVALID_DATETIME('时间页面不存在')
     }
     result.tab = String(args.tab)
+  }
+  if (args.timerId != null) {
+    if (typeof args.timerId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(args.timerId) || args.tab !== 'timers') {
+      throw DateTimeErrorCode.INVALID_DATETIME('倒计时页面参数无效')
+    }
+    result.timerId = args.timerId
   }
   if (args.timezone != null) {
     result.timezone = validTimezone(args.timezone)

@@ -12,7 +12,7 @@ export function createConverterShellModule(load: () => Promise<{ default: Compon
     component: defineAsyncComponent(load),
     installation: { kind: 'system' },
     parseParams: parseConverterParams,
-    props: (params, context) => ({ appId: 'converter', params, openRevision: context.openRevision, persistentNavigation: true }),
+    props: (params, context) => ({ appId: 'converter', nativeWindow: true, params, openRevision: context.openRevision, persistentNavigation: true }),
     sdk: { storage: true },
     ai: { clientTools: {}, interactions: [], bindings: () => [], authorize: async () => false, cancelInteractions() {} },
   }

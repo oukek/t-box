@@ -99,6 +99,63 @@ test('desktop and phone independently open and synchronize the same completed co
   assert.equal(JSON.stringify(phone).includes('授权撤销后不可泄露的内容'), false)
 })
 
+test('a heartbeat starting during message validation cannot lock out the sender or revive a deleted conversation', async (t) => {
+  for (const deleted of [false, true]) {
+    await t.test(deleted ? 'deleted remotely' : 'still available', async (t) => {
+      const { platform, userId } = fixture()
+      const conversationId = randomUUID()
+      const events: ChatServerEvent[] = []
+      let onFinish!: (status: string) => void
+      const finished = new Promise<string>((resolve) => {
+        onFinish = resolve
+      })
+      let socket: ReturnType<ChatService['connect']>
+      let heartbeat: Promise<void> | undefined
+      Object.assign(platform, {
+        conversations: {
+          async exists() {
+            // The heartbeat starts after the command's initial idle check.
+            heartbeat = socket.receive({ type: 'ping' })
+            return true
+          },
+          async restore(_actor: unknown, id: string, session: ChatSession) {
+            if (heartbeat) {
+              await new Promise<void>((resolve) => setImmediate(resolve))
+              if (deleted) {
+                throw new ApiError(404, 'CONVERSATION_NOT_FOUND', '会话已删除')
+              }
+            }
+            Object.assign(session, { conversationId: id, userId, archived: true, archiveRevision: 1 })
+          },
+          async save() {},
+        },
+      })
+      const service = new ChatService({ bills, platform, provider: new FixtureChatProvider() })
+      socket = service.connect((event) => {
+        events.push(event)
+        if (event.type === 'run.finished') {
+          onFinish(event.status)
+        }
+      })
+      t.after(async () => {
+        socket.close()
+        await service.close()
+      })
+      await socket.receive({ type: 'session.open', authToken: 'test-login', conversationId })
+      assert.equal(events[0]?.type, 'session.ready')
+      await socket.receive({ type: 'message.send', requestId: randomUUID(), text: '你好', localDate: '2026-12-15' })
+      assert.ok(heartbeat)
+      await heartbeat
+      const errors = events.flatMap((event) => event.type === 'error' ? [event.code] : [])
+      assert.deepEqual(errors, deleted ? ['CONVERSATION_NOT_FOUND'] : [])
+      assert.equal(events.filter((event) => event.type === 'run.started').length, deleted ? 0 : 1)
+      if (!deleted) {
+        assert.equal(await finished, 'completed')
+      }
+    })
+  }
+})
+
 test('authenticated blank chat gets a fresh transport after restart or idle expiry', async (t) => {
   for (const reason of ['restart', 'expiry'] as const) {
     await t.test(reason, async (t) => {

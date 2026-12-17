@@ -55,6 +55,13 @@ const timeModule = createTimeShellModule(
     cancel: () => cancelApplicationInteractions('time'),
   },
 )
+/** Trusted product defaults. Catalog releases cannot appoint system roles or pin themselves. */
+export const desktopRegistration = Object.freeze({
+  settings: profileModule.manifest.id,
+  market: marketModule.manifest.id,
+  dock: Object.freeze([ledgerModule, calendarModule, calculatorModule, marketModule].map((module) => module.manifest.id)),
+})
+
 /** Static first-party composition. Neither model output nor database config can import code. */
 export const applicationModules: ClientApplicationModule[] = shallowReactive<ClientApplicationModule[]>([
   ledgerModule,
@@ -132,60 +139,67 @@ export async function authorizeResources(
   return true
 }
 
-/** The catalog may introduce vetted web containers, never dynamically import remote Vue/JS into the shell. */
+// A catalog change must not replace the component type of an already running frame.
+const webContainer = defineAsyncComponent(() => import('../core/app-runtime/WebApplication.vue'))
+const trustedCount = applicationModules.length
+
+function catalogModule(release: MarketEntry['release']): ClientApplicationModule {
+  return {
+    contractVersion: APPLICATION_CONTRACT_VERSION,
+    manifest: release.manifest,
+    navigation: 'shell',
+    installation: { kind: release.kind },
+    component: webContainer,
+    parseParams(value) {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        Array.isArray(value) ||
+        Object.keys(value).length > 20
+      ) {
+        throw ErrorCode.INTERNAL_INVALID_APPLICATION_NAVIGATION()
+      }
+      const params = value as Record<string, unknown>
+      if (
+        Object.entries(params).some(
+          ([k, v]) =>
+            !/^\w{1,40}$/.test(k) || typeof v !== 'string' || v.length > 2000,
+        )
+      ) {
+        throw ErrorCode.INTERNAL_INVALID_APPLICATION_NAVIGATION()
+      }
+      return params as Record<string, string>
+    },
+    props: (params, context) => ({
+      appId: release.appId,
+      nativeWindow: true,
+      params,
+      openRevision: context.openRevision,
+    }),
+    ...(release.manifest.skillIds.length
+      ? {
+          ai: {
+            clientTools: {},
+            interactions: [],
+            bindings: () => [],
+            authorize: async () => false,
+            cancelInteractions() {},
+          },
+        }
+      : {}),
+  }
+}
+
+/** Only the trusted build can provide shell components, SDK adapters and system roles. */
 export function syncCatalogModules(entries: readonly MarketEntry[]) {
+  const next = new Map<string, ClientApplicationModule>()
   for (const entry of entries) {
-    const release = entry.release
-    if (
-      release.runtime.type !== 'web' ||
-      applicationModules.some((m) => m.manifest.id === release.appId)
-    ) {
+    const release = entry.installation?.status === 'active' ? entry.installedRelease ?? entry.release : entry.release
+    const id = entry.release.appId
+    if (ids.has(id) || next.has(id) || release.runtime.type !== 'web' || release.appId !== id || release.manifest.id !== id) {
       continue
     }
-    applicationModules.push({
-      contractVersion: APPLICATION_CONTRACT_VERSION,
-      manifest: release.manifest,
-      navigation: 'shell',
-      installation: { kind: release.kind },
-      component: defineAsyncComponent(
-        () => import('../core/app-runtime/WebApplication.vue'),
-      ),
-      parseParams(value) {
-        if (
-          !value ||
-          typeof value !== 'object' ||
-          Array.isArray(value) ||
-          Object.keys(value).length > 20
-        ) {
-          throw ErrorCode.INTERNAL_INVALID_APPLICATION_NAVIGATION()
-        }
-        const params = value as Record<string, unknown>
-        if (
-          Object.entries(params).some(
-            ([k, v]) =>
-              !/^\w{1,40}$/.test(k) || typeof v !== 'string' || v.length > 2000,
-          )
-        ) {
-          throw ErrorCode.INTERNAL_INVALID_APPLICATION_NAVIGATION()
-        }
-        return params as Record<string, string>
-      },
-      props: (params, context) => ({
-        appId: release.appId,
-        params,
-        openRevision: context.openRevision,
-      }),
-      ...(release.manifest.skillIds.length
-        ? {
-            ai: {
-              clientTools: {},
-              interactions: [],
-              bindings: () => [],
-              authorize: async () => false,
-              cancelInteractions() {},
-            },
-          }
-        : {}),
-    })
+    next.set(id, catalogModule(release))
   }
+  applicationModules.splice(trustedCount, applicationModules.length - trustedCount, ...next.values())
 }

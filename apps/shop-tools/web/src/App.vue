@@ -26,17 +26,18 @@ import {
   paste,
   routesFrom,
 } from '@t-box/shop-tools-core'
-
 import { BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
+
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ConfigPage from './ConfigPage.vue'
 import EditDialog from './EditDialog.vue'
-import { download, exportBook, importBook } from './excel'
+import { exportBook, importBook } from './excel'
 import ExchangePage from './ExchangePage.vue'
 import { lockPageZoom } from './pageViewport'
 import ResultsPage from './ResultsPage.vue'
@@ -464,10 +465,10 @@ async function exportFile(template = false) {
       routeFor,
       template,
     )
-    download(
-      buffer as ArrayBuffer,
-      template ? '商品定价模板.xlsx' : '商品定价工作簿.xlsx',
-    )
+    const name = template ? '商品定价模板.xlsx' : '商品定价工作簿.xlsx'
+    await props.client.files.save(new File([buffer as ArrayBuffer], name, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }))
   })
   busy.value = false
 }
@@ -1022,8 +1023,8 @@ function refreshAll() {
             {{ moreFees ? '收起' : '展开' }}费率列</button><button @click="action(() => (rulesOpen = true))">
             运费费率表</button><button @click="action(showLogs)">官方更新记录</button><button @click="action(refreshAll)">刷新数据</button>
         </div>
-        <details class="calculation-notes">
-          <summary>使用与计算说明</summary>
+        <Disclosure class="calculation-notes">
+          <template #summary>使用与计算说明</template>
           <p>
             表格支持双指缩放，也可使用底部的 − / ＋。支持 Excel 区域粘贴和
             Enter 向下填写。
@@ -1036,7 +1037,7 @@ function refreshAll() {
             汇率：{{ quote?.source || '未获取' }} ·
             {{ quote ? new Date(quote.updatedAt).toLocaleString() : '—' }}
           </p>
-        </details></template>
+        </Disclosure></template>
     </div></BottomSheet>
     <Modal
       :open="leaveOpen"

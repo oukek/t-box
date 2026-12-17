@@ -4,9 +4,9 @@
   "identifier": "cn.tboxos.desktop.dev",
   "build": { "beforeBuildCommand": "node build-ui.mjs", "frontendDist": "../dist" },
   "app": {
-    "windows": [{ "label": "main", "create": false, "title": "T方舟", "width": 1180, "height": 780, "minWidth": 720, "minHeight": 480 }],
+    "windows": [{ "label": "main", "create": false, "title": "T方舟", "width": 1180, "height": 780, "minWidth": 720, "minHeight": 480, "dragDropEnabled": false }],
     "security": { "capabilities": ["main"] }
   },
   "plugins": { "updater": { "pubkey": "", "requireSignedVersion": true } },
-  "bundle": { "active": true, "targets": ["app"], "macOS": { "signingIdentity": "-" }, "icon": ["icons/icon.icns"] }
+  "bundle": { "active": true, "targets": ["app"], "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }, "icon": ["icons/icon.icns"] }
 }

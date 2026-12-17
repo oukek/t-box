@@ -9,7 +9,7 @@ export function parseLaunchReport(input: unknown, appId: string) {
   }
   const stages: Record<string, number> = {}
   for (const [key, duration] of Object.entries(value.stages)) {
-    if (!['resolving', 'preparing', 'resources', 'loading', 'connecting', 'rollback'].includes(key) || typeof duration !== 'number' || !Number.isSafeInteger(duration) || duration < 0 || duration > 900_000) {
+    if (!['resolving', 'preparing', 'resources', 'queued', 'loading', 'connecting', 'rollback'].includes(key) || typeof duration !== 'number' || !Number.isSafeInteger(duration) || duration < 0 || duration > 900_000) {
       throw ErrorCode.BAD_REQUEST('启动阶段耗时无效')
     }
     stages[key] = duration

@@ -6,6 +6,7 @@ import type {
 import { APPLICATION_CONTRACT_VERSION } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { applicationModules } from '../../applications/registry'
 import { appCatalog } from '../../core/app-runtime/catalog'
@@ -169,12 +170,12 @@ onBeforeUnmount(() => controller?.abort())
           <div class="capability-policies">
             <span>{{ effects[tool.effect] }}</span><span v-if="tool.resourceAuthorization"><AppIcon name="lock" :size="12" />资源权限校验</span><span v-if="tool.confirmation"><AppIcon name="check" :size="12" />需用户确认</span><span v-if="tool.idempotent">重复操作防护</span>
           </div>
-          <details class="capability-details">
-            <summary>
+          <Disclosure class="capability-details">
+            <template #summary>
               调用规范<code>{{ tool.name }}</code>
-            </summary>
+            </template>
             <pre>{{ JSON.stringify(tool.inputSchema, null, 2) }}</pre>
-          </details>
+          </Disclosure>
         </article>
         <p v-if="!data.tools.length" class="capabilities-state">
           该应用尚未提供 AI 工具
@@ -240,12 +241,12 @@ onBeforeUnmount(() => controller?.abort())
           <div class="capability-policies">
             <span>前端执行</span><span>用户交互</span><span>非模型直接调用</span>
           </div>
-          <details class="capability-details">
-            <summary>
+          <Disclosure class="capability-details">
+            <template #summary>
               交互规范<code>{{ interaction.name }}</code>
-            </summary>
+            </template>
             <pre>{{ JSON.stringify(interaction.inputSchema, null, 2) }}</pre>
-          </details>
+          </Disclosure>
         </article>
         <p v-if="!data.interactions.length" class="capabilities-state">
           该应用没有额外的前端交互
@@ -395,7 +396,7 @@ onBeforeUnmount(() => controller?.abort())
   padding-top: 12px;
   border-top: 1px solid #edf2eb;
 }
-.capability-details summary {
+.capability-details :deep(summary) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -444,7 +445,7 @@ onBeforeUnmount(() => controller?.abort())
   color: #708578;
 }
 .capabilities-tabs button:focus-visible,
-.capability-details summary:focus-visible {
+.capability-details :deep(summary):focus-visible {
   outline: 2px solid #54736d;
   outline-offset: 3px;
 }

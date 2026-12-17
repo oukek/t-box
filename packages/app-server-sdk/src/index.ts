@@ -5,7 +5,9 @@ export * from './contracts.js'
 export { ApplicationErrorCode } from './error-codes.js'
 export * from './remote-tools.js'
 export * from './schema.js'
+export * from './search.js'
 
+export * from './write-action.js'
 export type {
   BackendInvocation,
   LifecycleReceipt,

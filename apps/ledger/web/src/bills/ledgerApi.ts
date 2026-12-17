@@ -4,8 +4,16 @@ import type {
   BillInput,
   BillListResponse,
   BillSummary,
+  LedgerBatchResult,
+  RecognizedBills,
 } from '@t-box/ledger-contracts'
 import { request } from '../sdk'
+
+/** A timeout or gateway failure may hide a completed, billable request. Replay its key first. */
+export function recognitionAttemptEnded(cause: unknown): boolean {
+  const { status, code } = (cause ?? {}) as { status?: number, code?: string }
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && code !== 'RECOGNITION_PENDING'
+}
 
 export const createLedgerApi = (ledgerId: string) => {
   const base = `/ledgers/${encodeURIComponent(ledgerId)}`
@@ -23,6 +31,21 @@ export const createLedgerApi = (ledgerId: string) => {
         `${base}/bills/summary?month=${encodeURIComponent(month)}`,
         { signal },
       )
+    },
+    recognize(input: { text: string } | { resourceId: string }, key: string, signal: AbortSignal) {
+      return request<{ data: RecognizedBills }>(`${base}/bills/recognize`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+        headers: { 'Idempotency-Key': key },
+        signal,
+      })
+    },
+    createBatch(inputs: BillInput[], key: string) {
+      return request<{ data: LedgerBatchResult }>(`${base}/batch`, {
+        method: 'POST',
+        body: JSON.stringify({ items: inputs.map((input) => ({ kind: 'bill', input })) }),
+        headers: { 'Idempotency-Key': key },
+      })
     },
     create(input: BillInput, key: string) {
       return request<{ data: Bill }>(`${base}/bills`, {

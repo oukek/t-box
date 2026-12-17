@@ -5,8 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { LEDGER_ATTACHMENT_MAX_BYTES } from '@t-box/ledger-contracts'
 import { digest } from '@t-box/server-foundation/crypto'
 import { invalid } from '@t-box/server-foundation/errors'
+import { categoryGroups } from '../categories/hierarchy.js'
 import { categoryIconBytes } from '../categories/icons.js'
 import { ErrorCode } from '../error-codes.js'
+import { recognizeBill, recognizeBills } from '../finance/recognition.js'
 import { object, text, today } from '../ledgers/validation.js'
 import { LedgerAttachmentEntity } from '../persistence/attachments-entities.js'
 import { LedgerCategoryIconEntity } from '../persistence/categories-entities.js'
@@ -77,6 +79,37 @@ export function registerLedgerFeatures(
     app.delete(root + path, async (r) => ({
       data: await fn(await actor(r), book(r), key(r), r),
     }))
+  get('/category-groups', async (a, b) => {
+    await p.finance.access.check(a, b)
+    return categoryGroups(p.finance.access.source.manager)
+  })
+  get('/recognition-availability', async (a, b) => {
+    const access = await p.access.check(a, b, 'write')
+    if (!p.recognition || access.book.template === 'debt') {
+      return { available: false }
+    }
+    // A passive probe must not trigger quota dialogs. The model still checks its budget.
+    try {
+      await p.recognition.check(a)
+      return { available: true }
+    } catch {
+      return { available: false }
+    }
+  })
+  post('/bills/recognize', (a, b, k, r) =>
+    recognizeBills(p, a, b, k, r.body, AbortSignal.timeout(110_000)))
+  get('/recognition-access', async (a, b) => {
+    await p.access.check(a, b, 'write')
+    if (!p.recognition) {
+      throw ErrorCode.RECOGNITION_UNAVAILABLE()
+    }
+    await p.recognition.check(a)
+    return { available: true }
+  })
+  app.post(root + '/bills/recognize-image', { bodyLimit: 15 * 1024 * 1024 }, async (r) => {
+    const signal = AbortSignal.timeout(110_000)
+    return { data: await recognizeBill(p, await actor(r), book(r), key(r), r.body, signal) }
+  })
   get('/categories/recent', (a, b) => f.categories.recent(a, b))
   patch('/categories/:subject', (a, b, k, r) =>
     f.categories.update(a, b, id(r), k, r.body))
@@ -261,28 +294,44 @@ export function registerLedgerFeatures(
     async (r) => {
       const a = await actor(r)
       const b = book(r)
-      const v = object(r.body, ['name', 'base64'])
+      const v = object(r.body, ['name', 'base64', 'purpose'])
       if (!p.resources) {
         throw ErrorCode.RESOURCE_UNAVAILABLE()
       }
+      if (v.purpose !== undefined && v.purpose !== 'recognition') {
+        invalid('purpose', '附件用途无效')
+      }
       const bytes = decodeFile(v)
-      await p.access.check(a, b, 'write')
-      p.finance.operations.validateKey(key(r))
-      const resource = await p.resources.createFile(
-        a,
-        text(v.name, '文件名', 200),
-        bytes,
-      )
+      const access = await p.access.check(a, b, 'write')
+      const operationKey = key(r)
+      const action = 'attachment.uploaded'
+      const payload = { name: v.name, contentHash: digest(v.base64 as string), ...(v.purpose ? { purpose: v.purpose } : {}) }
+      const name = text(v.name, '文件名', 200)
+      const previous = await p.finance.operations.replay<Awaited<ReturnType<NonNullable<typeof p.resources>['createFile']>>>(a, b, operationKey, action, payload)
+      if (previous) {
+        return { data: previous.result }
+      }
+      let resource
+      if (v.purpose === 'recognition') {
+        if (access.book.template === 'debt') {
+          throw ErrorCode.FEATURE_UNAVAILABLE('往来账本不支持普通账单图片识别')
+        }
+        if (!p.recognition) {
+          throw ErrorCode.RECOGNITION_UNAVAILABLE()
+        }
+        await p.recognition.check(a)
+        resource = await p.recognition.upload(a, name, bytes)
+      } else {
+        resource = await p.resources.createFile(a, name, bytes)
+      }
       // Personal uploads are durable independently of a financial submission.
       // A failed submission retains its file in My Resources for reuse.
-      const data = await p.finance.operations.run(
-        a,
-        b,
-        key(r),
-        'attachment.uploaded',
-        { name: v.name, contentHash: digest(v.base64 as string) },
-        async () => resource,
-      )
+      const data = await p.finance.operations.run(a, b, operationKey, action, payload, async () => resource).catch(async (error) => {
+        if ((error as { code?: string })?.code === 'REQUEST_CONFLICT') {
+          await p.resources!.remove(a, resource.id).catch(() => {})
+        }
+        throw error
+      })
       if (data.id !== resource.id) {
         await p.resources.remove(a, resource.id).catch(() => {})
       }

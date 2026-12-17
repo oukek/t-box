@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import Modal from './Modal.vue'
+import Modal from './dialog/components/Modal.vue'
 
 interface Document { id: string, title: string, updatedAt: string, intro: string, sections: { title: string, paragraphs: string[] }[] }
-defineProps<{ documents: Document[], notice?: boolean }>()
+defineProps<{ documents: Document[] }>()
 const selected = ref<Document | null>(null)
 </script>
 
 <template>
   <div class="policy-links">
-    <span v-if="notice">登录前请阅读</span>
     <button
       v-for="document in documents"
       :key="document.id"

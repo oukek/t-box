@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { MarketApp, MarketFilter } from './presentation'
-import { appCatalog, backFromApplication, changeInstallation, identity, navigation, openApplication, refreshCatalog, tabLabel } from '@t-box/app-shell-sdk'
+import { appCatalog, appInfo, backFromApplication, changeInstallation, identity, navigation, openApplication, refreshCatalog, tabLabel } from '@t-box/app-shell-sdk'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ErrorCode } from './error-codes.js'
 import MarketAppCard from './MarketAppCard.vue'
-import { displayApp, hasUpdate, installAction, isInstalled, isProcessing, matchesFilter, permissionItems, stateLabel } from './presentation'
+import { displayApp, hasUpdate, installAction, isInstalled, isProcessing, matchesFilter, permissionItems, permissionReviewKey, stateLabel } from './presentation'
 import './market.css'
 
 const props = defineProps<{ focusAppId?: string, openRevision?: number }>()
@@ -20,11 +20,14 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const operationKey = ref(crypto.randomUUID())
+const reviewed = ref('')
+const currentReviewChanged = computed(() => !!selected.value && permissionReviewKey(selected.value) !== reviewed.value)
+const visiblePermissions = computed(() => selected.value ? permissionItems(selected.value, hasUpdate(selected.value)) : [])
 const resourceStatus = computed(() => selected.value ? appCatalog.resources?.[selected.value.installation?.releaseId || selected.value.release.releaseId] : undefined)
 const targetResources = computed(() => selected.value ? appCatalog.resources?.[selected.value.release.releaseId] : undefined)
 const resourceLabel = computed(() => resourceStatus.value?.status === 'ready' ? '本地资源已就绪' : resourceStatus.value?.status === 'preparing' ? `正在准备${resourceStatus.value.total ? ` ${resourceStatus.value.completed || 0}/${resourceStatus.value.total}` : ''}` : resourceStatus.value?.status === 'failed' ? '资源准备失败，打开时可重试修复' : resourceStatus.value?.status === 'unsupported' ? '当前环境使用在线加载' : selected.value?.release.runtime.type === 'shell' ? '随宿主提供' : '首次打开时准备资源')
 const updatable = computed(() => appCatalog.entries.filter((entry) => hasUpdate(entry) && !isProcessing(entry)))
-const batch = ref<{ appId: string, releaseId: string, name: string, version: string, permissions: string[], key: string }[]>([])
+const batch = ref<{ appId: string, review: string, name: string, version: string, permissions: string[], key: string }[]>([])
 const batchOwner = ref('')
 const progress = ref('')
 let active = true
@@ -40,15 +43,17 @@ function reviewUpdates() {
   batchOwner.value = identity.user.id
   batch.value = updatable.value.map((entry) => ({
     appId: entry.release.appId,
-    releaseId: entry.release.releaseId,
+    review: permissionReviewKey(entry),
     name: displayApp(entry).name,
     version: entry.release.manifest.version,
-    permissions: permissionItems(entry),
+    permissions: permissionItems(entry, true),
     key: crypto.randomUUID(),
   }))
 }
 watch(() => identity.user?.id, () => {
   batch.value = []
+  selectedId.value = null
+  uninstallOpen.value = false
 })
 async function updateAll() {
   if (busy.value || !batch.value.length || identity.user?.id !== batchOwner.value) {
@@ -67,15 +72,12 @@ async function updateAll() {
       }
       progress.value = `正在处理 ${index + 1}/${items.length} · ${item.name}`
       const entry = appCatalog.entries.find((entry) => entry.release.appId === item.appId)
-      if (!entry || !hasUpdate(entry) || isProcessing(entry) || entry.release.releaseId !== item.releaseId) {
+      if (!entry || !hasUpdate(entry) || isProcessing(entry) || permissionReviewKey(entry) !== item.review) {
         skipped++
         continue
       }
       try {
-        const operation = await changeInstallation(entry, 'update', item.key)
-        if (operation && typeof operation === 'object' && 'status' in operation && operation.status === 'failed') {
-          throw ErrorCode.INTERNAL_UPDATE_FAILED('error' in operation && typeof operation.error === 'string' ? operation.error : '更新失败，请重试')
-        }
+        await changeInstallation(entry, 'update', item.key)
         submitted++
       } catch (cause) {
         failures.push(item.name + '（' + (cause instanceof Error ? cause.message : '请重试') + '）')
@@ -117,6 +119,7 @@ function show(entry: MarketApp) {
     return
   }
   selectedId.value = entry.release.appId
+  reviewed.value = permissionReviewKey(entry)
   uninstallOpen.value = false
   error.value = ''
   notice.value = ''
@@ -152,6 +155,11 @@ async function confirm(uninstall = false) {
     return
   }
   const action = uninstall ? 'uninstall' : installAction(entry)
+  if (!uninstall && currentReviewChanged.value) {
+    reviewed.value = permissionReviewKey(entry)
+    operationKey.value = crypto.randomUUID()
+    return
+  }
   // Opening an installed app is separate from an explicit uninstall confirmation.
   if (!uninstall && action === 'uninstall') {
     await activate(entry)
@@ -226,13 +234,13 @@ watch(() => [props.focusAppId, props.openRevision, appCatalog.revision] as const
         /></button></template>
     </ApplicationHeader>
     <div class="market-toolbar">
-      <div class="market-search"><AppIcon name="search" :size="18" /><input
+      <div class="market-search"><AppIcon name="search" :size="18" /><FormControl
         v-model="query"
         type="search"
         placeholder="搜索应用或功能"
         aria-label="搜索应用"
         autocomplete="off"
-      ><button
+      /><button
         v-if="query"
         aria-label="清空搜索"
         @click="query = ''"
@@ -307,7 +315,7 @@ watch(() => [props.focusAppId, props.openRevision, appCatalog.revision] as const
       <ul class="market-batch-list">
         <li v-for="item in batch" :key="item.appId">
           <strong>{{ item.name }}</strong> <small>v{{ item.version }}</small>
-          <p>{{ item.permissions.length ? item.permissions.join('、') : '无需额外权限' }}</p>
+          <p>{{ item.permissions.length ? '新增权限 · ' + item.permissions.join('、') : '无需新增权限' }}</p>
         </li>
       </ul>
       <p v-if="progress" role="status">{{ progress }}</p>
@@ -336,12 +344,17 @@ watch(() => [props.focusAppId, props.openRevision, appCatalog.revision] as const
           :icon="displayApp(selected).icon"
           :icon-asset="displayApp(selected).iconAsset"
           :icon-variant="displayApp(selected).iconVariant"
-        /><div><h3>{{ displayApp(selected).name }}</h3><p>{{ selected.release.kind === 'system' ? '系统应用' : '独立应用' }}<span v-if="selected.release.manifest.skillIds.length"> · 支持 AI 工具</span></p></div></div>
+        /><div><h3>{{ displayApp(selected).name }}</h3><p>{{ selected.release.kind === 'system' ? '系统应用' : '独立应用' }}<span v-if="appInfo.canConfigureAssistant && selected.release.manifest.skillIds.length"> · 支持 AI 工具</span></p></div></div>
         <p class="market-detail-description">{{ displayApp(selected).description }}</p>
         <dl class="market-detail-facts"><div><dt>最新版本</dt><dd>v{{ selected.release.manifest.version }}</dd></div><div><dt>安装状态</dt><dd>{{ stateLabel(selected) }}</dd></div><div><dt>本机资源</dt><dd>{{ resourceLabel }}</dd></div><div v-if="hasUpdate(selected) && targetResources?.status === 'ready'"><dt>更新包</dt><dd>已在后台准备好</dd></div></dl>
         <div v-if="selected.releaseNotes" class="market-release-notes"><h4>更新说明</h4><p>{{ selected.releaseNotes }}</p></div>
         <p v-if="selected.issue || selected.installation?.error" class="market-detail-warning">{{ selected.issue || selected.installation?.error }}</p>
-        <div v-if="!isInstalled(selected) || hasUpdate(selected)" class="market-permissions"><h4>{{ hasUpdate(selected) ? '更新后的应用权限' : '安装后允许此应用' }}</h4><ul v-if="selected.release.permissions.length"><li v-for="permission in permissionItems(selected)" :key="permission"><AppIcon name="check" :size="14" /><span>{{ permission }}</span></li></ul><p v-else>无需额外权限。</p></div>
+        <div v-if="!isInstalled(selected) || hasUpdate(selected)" class="market-permissions"><h4>{{ hasUpdate(selected) ? '新增权限' : '安装后允许此应用' }}</h4><ul v-if="visiblePermissions.length"><li v-for="permission in visiblePermissions" :key="permission"><AppIcon name="check" :size="14" /><span>{{ permission }}</span></li></ul><p v-else>{{ hasUpdate(selected) ? '本次更新无需新增权限。' : '无需额外权限。' }}</p></div>
+        <p
+          v-if="currentReviewChanged"
+          class="market-detail-warning"
+          role="status"
+        >应用版本或授权已变化，请重新核对。</p>
         <p v-if="selected.release.kind === 'system'" class="market-detail-note"><AppIcon name="lock" :size="13" />系统应用随 OS 提供，支持更新，不可卸载。</p>
         <p
           v-if="error"
@@ -358,7 +371,7 @@ watch(() => [props.focusAppId, props.openRevision, appCatalog.revision] as const
         class="market-detail-primary"
         :disabled="busy || isProcessing(selected)"
         @click="confirm()"
-      >{{ busy ? targetResources?.status === 'preparing' ? `准备资源${targetResources.total ? ` ${targetResources.completed || 0}/${targetResources.total}` : '…'}` : '正在提交…' : isProcessing(selected) ? '正在处理…' : hasUpdate(selected) ? '同意权限并更新' : isInstalled(selected) ? '打开应用' : '同意权限并安装' }}</button></div></template>
+      >{{ busy ? targetResources?.status === 'preparing' ? `准备资源${targetResources.total ? ` ${targetResources.completed || 0}/${targetResources.total}` : '…'}` : '正在提交…' : isProcessing(selected) ? '正在处理…' : currentReviewChanged ? '重新核对权限' : hasUpdate(selected) ? '同意权限并更新' : isInstalled(selected) ? '打开应用' : '同意权限并安装' }}</button></div></template>
     </Modal>
     <Modal
       :open="uninstallOpen && Boolean(selected)"
@@ -366,7 +379,7 @@ watch(() => [props.focusAppId, props.openRevision, appCatalog.revision] as const
       :busy="busy"
       @close="!busy && (uninstallOpen = false)"
     >
-      <p v-if="selected" class="market-uninstall-description">「{{ displayApp(selected).name }}」会从桌面移除，AI 将无法继续使用它的工具。已有数据会保留，重新安装后可继续使用。</p>
+      <p v-if="selected" class="market-uninstall-description">「{{ displayApp(selected).name }}」会从桌面移除。<template v-if="appInfo.canConfigureAssistant">AI 将无法继续使用它的工具。</template>已有数据会保留。<template v-if="selected.installation?.grants.includes('files')">重新安装后，原文件授权不会自动恢复，可在设备权限中重新授权。</template></p>
       <p
         v-if="error"
         class="market-detail-error"

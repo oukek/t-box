@@ -102,6 +102,7 @@ export function createLedgerShellModule(
     },
     props: (params, context) => ({
       appId: 'ledger',
+      nativeWindow: true,
       params,
       openRevision: context.openRevision,
       persistentNavigation: true,

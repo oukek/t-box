@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { AppIcon, BottomSheet } from '@t-box/ui-kit'
-import { computed, ref, watch } from 'vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { computed, watch } from 'vue'
 
 interface SelectionOption { id: string, name: string, symbol?: string, description?: string, keywords?: readonly string[], aliases?: readonly string[] }
 const props = defineProps<{ modelValue: string, options: readonly SelectionOption[], title: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
-const open = ref(false)
-const search = ref('')
+const open = defineModel<boolean>('open', { default: false })
+const search = defineModel<string>('search', { default: '' })
 const selected = computed(() => props.options.find((item) => item.id === props.modelValue))
 const filtered = computed(() => props.options.filter((item) => [item.id, item.name, item.symbol || '', ...(item.keywords || []), ...(item.aliases || [])].some((value) => value.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))))
-watch(open, () => {
-  search.value = ''
+watch(open, (visible) => {
+  if (!visible) {
+    search.value = ''
+  }
 })
 function choose(id: string) {
   emit('update:modelValue', id)
@@ -34,13 +37,13 @@ function choose(id: string) {
     :title="title"
     @close="open = false"
   >
-    <div class="unit-sheet-search"><AppIcon name="search" :size="17" /><input
+    <div class="unit-sheet-search"><AppIcon name="search" :size="17" /><FormControl
       v-model="search"
       type="search"
       :aria-label="`搜索${title}`"
       placeholder="搜索名称、符号或英文"
       autocomplete="off"
-    ></div>
+    /></div>
     <div
       class="unit-sheet-list"
       role="listbox"

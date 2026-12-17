@@ -20,16 +20,18 @@ import {
   navigation,
   openAccountSettings,
   openApplication,
+  openApplicationSettings,
   openDevicePermissions,
   openProfile,
   openShortcuts,
   tabLabel,
 } from '../core/navigation'
 import { request } from '../core/network'
-import { isNativeIos } from '../core/platform'
+import { hasDevicePermissionCenter, isNativeIos } from '../core/platform'
 import { preferences, setPreference } from '../core/preferences'
 import { enterAccountSession, identity, setSession } from '../core/session'
 import { openSystemVersion } from '../core/web-release/systemVersion'
+import { appleLoginAvailable, bindApple } from '../features/identity/appleLogin'
 import { logout, updateAvatar, updateNickname } from '../features/identity/identityApi'
 import { showWechatBinding } from '../features/identity/wechatLogin'
 
@@ -47,17 +49,26 @@ export function initializeApplicationShell() {
     backFromApplication,
     tabLabel: (id) => tabLabel(id as Parameters<typeof tabLabel>[0]),
     openAccountSettings,
+    openApplicationSettings,
     openDevicePermissions,
     openSystemVersion,
     openShortcuts,
     openProfile,
-    setPreference,
+    setPreference: (key, value) => {
+      if (key === 'assistantPlacement' && ['floating', 'left', 'right'].includes(value)) {
+        setPreference(key, value as 'floating' | 'left' | 'right')
+      } else if (key === 'iconSize') {
+        setPreference(key, value as Parameters<typeof setPreference<'iconSize'>>[1])
+      }
+    },
     refreshDesktopAppearance,
     saveDesktopWallpapers,
     uploadDesktopWallpaper,
     releaseWallpaperPreviews,
     logout,
     bindWechat: showWechatBinding,
+    appleLoginAvailable,
+    bindApple,
     switchAccount: async (userId) => {
       const { data } = await request<{ data: import('@t-box/shared').UserSession }>('/auth/accounts/switch', { method: 'POST', body: JSON.stringify({ userId }) })
       enterAccountSession(data)
@@ -87,7 +98,7 @@ export function initializeApplicationShell() {
         navigation: { backTo: navigation.backTo },
         preferences,
         desktopAppearance,
-        appInfo: { ...appInfo, hasDevicePermissions: isNativeIos() },
+        appInfo: { ...appInfo, hasDevicePermissions: hasDevicePermissionCenter(), hasShortcuts: isNativeIos(), canConfigureAssistant: !isNativeIos() },
         appCatalog: { ...appCatalog, resources: { ...deviceResources } },
       })
     },

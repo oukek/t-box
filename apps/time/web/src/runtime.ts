@@ -8,6 +8,7 @@ export const identity = reactive<{ user: { id: string } | null, signedIn: boolea
   signedIn: false,
 })
 export const runtime = reactive({
+  sleeping: false,
   params: {} as Record<string, string>,
   revision: 0,
 })

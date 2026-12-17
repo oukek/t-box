@@ -3,14 +3,17 @@ import { shallowRef } from 'vue'
 
 interface Panel {
   app: string
+  windowKey?: string
   action: 'read' | 'write' | 'save' | 'share' | 'preview'
   file?: File
   value?: string | Blob
+  signal: AbortSignal
   check(): void
   finish(value: unknown): void
 }
 export const filePanel = shallowRef<Panel>()
-export function presentFileAction(method: string, args: Record<string, unknown>, app: string, signal: AbortSignal, check: () => void) {
+export function presentFileAction(method: string, args: Record<string, unknown>, app: string, signal: AbortSignal, check: () => void, windowKey?: string) {
+  signal.throwIfAborted()
   if (filePanel.value) {
     throw SdkErrorCode.DEVICE_BUSY()
   }
@@ -23,6 +26,7 @@ export function presentFileAction(method: string, args: Record<string, unknown>,
     throw SdkErrorCode.INVALID_ARGUMENTS()
   }
   return new Promise((resolve) => {
+    const operation = new AbortController()
     const abort = () => finish(action === 'read' ? null : false)
     function finish(value: unknown) {
       if (filePanel.value?.finish !== finish) {
@@ -30,52 +34,24 @@ export function presentFileAction(method: string, args: Record<string, unknown>,
       }
       filePanel.value = undefined
       signal.removeEventListener('abort', abort)
+      if (value === false || value === null) {
+        operation.abort()
+      }
       resolve(value)
     }
     signal.addEventListener('abort', abort, { once: true })
-    filePanel.value = { app, action, file: args.file as File | undefined, value: args.value as Panel['value'], check, finish }
+    filePanel.value = {
+      app,
+      windowKey,
+      action,
+      file: method === 'files.present' ? args.file as File : undefined,
+      value: args.value as Panel['value'],
+      signal: operation.signal,
+      check() {
+        operation.signal.throwIfAborted()
+        check()
+      },
+      finish,
+    }
   })
-}
-export interface Incoming { id: string, text: string, files: File[], discard(): Promise<unknown> }
-export const incomingShare = shallowRef<Incoming>()
-let assigned: { id: string, app: string, owner?: string, value: Incoming } | undefined
-export function assignShare(app: string, owner?: string) {
-  if (!incomingShare.value) {
-    return
-  }
-  assigned = { id: incomingShare.value.id, app, owner, value: incomingShare.value }
-  incomingShare.value = undefined
-}
-export function takeIncomingShare(app: string, owner?: string) {
-  if (!assigned || assigned.app !== app || assigned.owner !== owner) {
-    return null
-  }
-  return { text: assigned.value.text, files: assigned.value.files, id: assigned.id }
-}
-export async function ackIncomingShare(app: string, owner: string | undefined, id: unknown) {
-  if (!assigned || assigned.id !== id || assigned.app !== app || assigned.owner !== owner) {
-    return false
-  }
-  const current = assigned
-  await current.value.discard()
-  if (assigned === current) {
-    assigned = undefined
-  }
-  return true
-}
-export async function dismissIncoming() {
-  const current = incomingShare.value
-  if (current) {
-    await current.discard()
-  }
-  if (incomingShare.value === current) {
-    incomingShare.value = undefined
-  }
-}
-export function clearAssignedShare() {
-  assigned = undefined
-}
-
-export function shareAwaitingReceipt() {
-  return !!assigned
 }

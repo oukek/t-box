@@ -3,6 +3,7 @@ import { calendarObject, parseCalendarEvent } from '@t-box/calendar-contracts'
 import { syncDeviceReminders } from '@t-box/device-reminders/client'
 import { timeSnapshot } from '@t-box/time-contracts'
 import { Modal } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import { onBeforeUnmount, ref } from 'vue'
 import { calendarApi } from './api'
@@ -112,8 +113,8 @@ async function importBackup() {
     >
       {{ error }}
     </p>
-    <details class="calendar-backup">
-      <summary>备份与导入</summary>
+    <Disclosure class="calendar-backup">
+      <template #summary>备份与导入</template>
       <p class="temporal-note">
         JSON
         备份包含事件、备注和提醒设置，不含单次完成／跳过状态。导入为新增事件，不覆盖现有数据。
@@ -126,7 +127,7 @@ async function importBackup() {
         @error="error = $event"
         @files="readImport"
       />
-    </details>
+    </Disclosure>
     <Modal
       :open="importOpen"
       title="导入日历备份"

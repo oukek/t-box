@@ -1,6 +1,6 @@
 import type { Actor as Principal } from '@t-box/app-server-sdk'
 import type { Resource } from '@t-box/shared'
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import type { ProviderItem } from '../chat/provider.js'
 import type {
   ResourceFileMetadata,
@@ -47,13 +47,14 @@ export function detectMime(bytes: Buffer): string {
   }
   throw ErrorCode.UNSUPPORTED_RESOURCE()
 }
-const dto = (r: Resource): Resource => ({
-  ...r,
-  size: Number(r.size),
-  createdAt: isoTime(r.createdAt),
+const dto = ({ storageBackend, path, ...resource }: Resource & { storageBackend: string }): Resource => ({
+  ...resource,
+  ...(!storageBackend.startsWith('private-') && path ? { path } : {}),
+  size: Number(resource.size),
+  createdAt: isoTime(resource.createdAt),
 })
 const columns =
-  'id,name,mime_type AS mimeType,size,source,object_path AS path,created_at AS createdAt'
+  'id,name,mime_type AS mimeType,size,source,object_path AS path,storage_backend AS storageBackend,created_at AS createdAt'
 export class ResourceService {
   readonly storage: ResourceStorageRegistry
   constructor(
@@ -70,13 +71,34 @@ export class ResourceService {
     return this.storage.get(this.storage.activeId).origin ?? null
   }
 
+  async checkCapacity(db: EntityManager, userId: string, count: number, bytes: number) {
+    const [quota] = await db
+      .createQueryBuilder()
+      .select('COUNT(*) AS count,COALESCE(SUM(size),0) AS bytes')
+      .from('resources', 'resources')
+      .where('user_id=:p0 AND deleted_at IS NULL')
+      .setParameters({ p0: userId })
+      .getRawMany()
+    if (
+      Number(quota.count) + count > 500 ||
+      Number(quota.bytes) + bytes > 300 * 1024 * 1024
+    ) {
+      throw ErrorCode.RESOURCE_QUOTA()
+    }
+  }
+
   async create(
     principal: Principal,
     name: string,
     bytes: Buffer,
     source: Resource['source'] = 'uploaded',
     allowAnyFile = false,
+    storageId = this.storage.activeId,
+    signal?: AbortSignal,
+    place?: (db: EntityManager, id: string) => Promise<void>,
+    stableId?: string,
   ): Promise<Resource> {
+    signal?.throwIfAborted()
     if (!bytes.length || bytes.length > MAX_RESOURCE_SIZE) {
       throw ErrorCode.RESOURCE_SIZE()
     }
@@ -93,7 +115,7 @@ export class ResourceService {
       }
       mimeType = 'application/octet-stream'
     }
-    const id = randomUUID()
+    const id = stableId ? parseId(stableId) : randomUUID()
     name =
       name
         .split(/[\\/]/)
@@ -102,25 +124,16 @@ export class ResourceService {
         .replace(/[\x00-\x1F]/g, '')
         .trim()
         .slice(0, 200) || '未命名文件'
-    const backend = this.storage.get(this.storage.activeId)
-    const path = backend.path?.(id) ?? id
+    const backend = this.storage.get(storageId)
+    // Concurrent attempts must never overwrite or delete the winning object.
+    const objectId = stableId ? randomUUID() : id
+    const path = backend.path?.(objectId) ?? objectId
     await backend.write(path, bytes, { name, mimeType })
     try {
       await this.source.transaction(async (db) => {
         await assertAccountActive(db, principal.user.id, true)
-        const [quota] = await db
-          .createQueryBuilder()
-          .select('COUNT(*) AS count,COALESCE(SUM(size),0) AS bytes')
-          .from('resources', 'resources')
-          .where('user_id=:p0 AND deleted_at IS NULL')
-          .setParameters({ p0: principal.user.id })
-          .getRawMany()
-        if (
-          Number(quota.count) >= 500 ||
-          Number(quota.bytes) + bytes.length > 300 * 1024 * 1024
-        ) {
-          throw ErrorCode.RESOURCE_QUOTA()
-        }
+        await this.checkCapacity(db, principal.user.id, 1, bytes.length)
+        signal?.throwIfAborted()
         await db.getRepository(ResourceEntity).insert({
           id,
           user_id: principal.user.id,
@@ -128,15 +141,17 @@ export class ResourceService {
           mime_type: mimeType,
           size: bytes.length,
           source,
-          storage_backend: this.storage.activeId,
+          storage_backend: storageId,
           object_path: path,
         })
+        await place?.(db, id)
+        signal?.throwIfAborted()
       })
     } catch (cause) {
       // COMMIT may have succeeded even if its reply was lost. Keep committed
       // resources (or an unknown outcome) instead of deleting their bytes.
       const committed = await this.source.getRepository(ResourceEntity)
-        .existsBy({ id })
+        .existsBy({ id, object_path: path })
         .catch(() => true)
       if (!committed) {
         await backend.remove(path).catch(() => {})
@@ -151,6 +166,32 @@ export class ResourceService {
     return this.create(principal, name, bytes, 'uploaded', true)
   }
 
+  async createPrivateImage(principal: Principal, name: string, bytes: Buffer) {
+    const backend = this.storage.privateId
+    if (!backend) {
+      throw ErrorCode.RESOURCE_STORAGE_UNAVAILABLE()
+    }
+    return this.create(principal, name, bytes, 'uploaded', false, backend)
+  }
+
+  async privateImageModelInput(principal: Principal, value: string) {
+    await assertAccountActive(this.source.manager, principal.user.id)
+    const row = await this.source.getRepository(ResourceEntity).findOne({
+      select: { mime_type: true, storage_backend: true, object_path: true },
+      where: { id: parseId(value), user_id: principal.user.id, deleted_at: IsNull() },
+    })
+    if (!row || row.storage_backend !== this.storage.privateId || row.mime_type !== 'image/jpeg') {
+      throw ErrorCode.RESOURCE_NOT_FOUND('识别图片不存在或不可访问')
+    }
+    const storage = this.storage.get(row.storage_backend)
+    const path = row.object_path || value
+    if (storage.temporaryReadUrl) {
+      return storage.temporaryReadUrl(path)
+    }
+    const bytes = await storage.read(path)
+    return `data:image/jpeg;base64,${bytes.toString('base64')}`
+  }
+
   async get(principal: Principal, value: string): Promise<Resource> {
     await assertAccountActive(this.source.manager, principal.user.id)
     const row = await this.source
@@ -163,6 +204,7 @@ export class ResourceService {
           size: true,
           source: true,
           object_path: true,
+          storage_backend: true,
           created_at: true,
         },
         where: {
@@ -180,6 +222,7 @@ export class ResourceService {
               size: row.size,
               source: row.source,
               path: row.object_path,
+              storageBackend: row.storage_backend,
               createdAt: row.created_at,
             }
           : null,
@@ -203,6 +246,7 @@ export class ResourceService {
           size: true,
           source: true,
           object_path: true,
+          storage_backend: true,
           created_at: true,
         },
         where: { id: parseId(id), deleted_at: IsNull() },
@@ -216,6 +260,7 @@ export class ResourceService {
               size: row.size,
               source: row.source,
               path: row.object_path,
+              storageBackend: row.storage_backend,
               createdAt: row.created_at,
             }
           : null,
@@ -339,7 +384,7 @@ export class ResourceService {
     return this.storage.get(row.storage_backend).read(row.object_path || id)
   }
 
-  private async purge(id: string) {
+  async purge(id: string) {
     const row = await this.source.getRepository(ResourceEntity).findOne({
       select: { storage_backend: true, object_path: true },
       where: { id, deleted_at: Not(IsNull()), purged_at: IsNull() },

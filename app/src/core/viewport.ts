@@ -1,12 +1,19 @@
 import type { ApplicationLayout, SafeAreaInsets } from '@t-box/app-contracts'
 import { ref, shallowRef } from 'vue'
-import { downloadAudience } from './native-runtime/download-targets'
+import { desktopLayout } from './desktop/desktopLayout'
 
-function supportsWindowBar() {
-  return !!window.__TBOX_DESKTOP_KEY__ || (downloadAudience(navigator) === 'desktop' && window.innerWidth >= 800)
+function readDesktopDevice() {
+  const orientation = window.screen.orientation?.type
+  return desktopLayout(navigator, {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    landscape: orientation ? orientation.startsWith('landscape') : undefined,
+  }, !!window.__TBOX_DESKTOP_KEY__)
 }
-// Establish the window size before the host's first render, including deep links.
-export const hasWindowBar = ref(typeof window !== 'undefined' && supportsWindowBar())
+
+// Establish the profile before the host's first render, including deep links.
+export const desktopDevice = ref(typeof window !== 'undefined' ? readDesktopDevice() : 'pc')
+export const hasWindowBar = ref(typeof window !== 'undefined' && desktopDevice.value === 'pc' && window.innerWidth >= 800)
 
 const edges = ['top', 'right', 'bottom', 'left'] as const
 export const safeArea = shallowRef<SafeAreaInsets | null>(null)
@@ -42,7 +49,8 @@ export function observeViewport(): () => void {
   const viewport = window.visualViewport
   const preventPageZoom = (event: Event) => event.preventDefault()
   const update = () => {
-    hasWindowBar.value = supportsWindowBar()
+    desktopDevice.value = readDesktopDevice()
+    hasWindowBar.value = desktopDevice.value === 'pc' && window.innerWidth >= 800
     const height = viewport?.height || window.innerHeight
     document.documentElement.style.setProperty('--visible-height', `${height}px`)
     const focused = document.activeElement
@@ -52,6 +60,7 @@ export function observeViewport(): () => void {
   update()
   viewport?.addEventListener('resize', update)
   window.addEventListener('resize', update)
+  window.screen.orientation?.addEventListener?.('change', update)
   document.addEventListener('focusin', update)
   document.addEventListener('focusout', update)
   // WKWebView/Safari can ignore viewport zoom limits; keep page gestures at 1x.
@@ -62,6 +71,7 @@ export function observeViewport(): () => void {
     probes.forEach((probe) => probe.remove())
     viewport?.removeEventListener('resize', update)
     window.removeEventListener('resize', update)
+    window.screen.orientation?.removeEventListener?.('change', update)
     document.removeEventListener('focusin', update)
     document.removeEventListener('focusout', update)
     document.removeEventListener('gesturestart', preventPageZoom)

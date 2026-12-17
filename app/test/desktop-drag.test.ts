@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { effectScope, ref } from 'vue'
-import { useAppDrag } from '../src/features/applications/useAppDrag'
+import { useAppDrag } from '../src/features/applications/launcher/useAppDrag'
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, directMouse = false) {
   const dom = new JSDOM('<div class="desktop-grid"><article data-app-id="a"><button>A</button></article><article data-app-id="b"><button>B</button></article></div>')
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
   Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true })
@@ -19,7 +19,10 @@ function fixture(t: TestContext) {
   grid.releasePointerCapture = (id) => {
     captures.delete(id)
   }
-  document.elementFromPoint = () => document.querySelector('[data-app-id="b"]')
+  grid.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 120, 50)
+  const cells = [...grid.querySelectorAll('article')]
+  cells[0]!.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 50, 50)
+  cells[1]!.getBoundingClientRect = () => new dom.window.DOMRect(60, 0, 50, 50)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let now = 0
   t.mock.method(performance, 'now', () => now)
@@ -27,8 +30,8 @@ function fixture(t: TestContext) {
   const editing = ref(false)
   const commits: string[][] = []
   const scope = effectScope()
-  const sort = scope.run(() => useAppDrag(order, editing, () => true, (ids) => commits.push(ids)))!
-  const pointer = (x = 10, y = 10) => ({ button: 0, isPrimary: true, pointerId: 1, clientX: x, clientY: y, currentTarget: button }) as unknown as PointerEvent
+  const sort = scope.run(() => useAppDrag(order, editing, () => true, (ids) => commits.push(ids), () => directMouse))!
+  const pointer = (x = 10, y = 10) => ({ button: 0, isPrimary: true, pointerId: 1, pointerType: directMouse ? 'mouse' : 'touch', clientX: x, clientY: y, currentTarget: button, preventDefault() {} }) as unknown as PointerEvent
   t.after(() => {
     scope.stop()
     dom.window.close()
@@ -102,4 +105,28 @@ test('canceling a drag restores the original order and never saves an intermedia
   assert.deepEqual(f.commits, [])
   assert.equal(f.sort.consumeClick(), true)
   assert.equal(f.captures.size, 0)
+})
+
+test('mouse movement previews the destination directly and repeated movement in a slot does not bounce the order', (t) => {
+  const f = fixture(t, true)
+  f.sort.start(f.pointer(), 'a')
+  f.sort.move(f.pointer(75))
+  assert.equal(f.editing.value, false)
+  assert.equal(f.sort.drag.valid, true)
+  assert.deepEqual(f.order.value, ['b', 'a'])
+  f.sort.move(f.pointer(76))
+  assert.deepEqual(f.order.value, ['b', 'a'])
+  f.sort.end(f.pointer(76))
+  assert.deepEqual(f.commits, [['b', 'a']])
+})
+
+test('dropping outside the grid clears the preview and restores the unsaved order', (t) => {
+  const f = fixture(t, true)
+  f.sort.start(f.pointer(), 'a')
+  f.sort.move(f.pointer(75))
+  f.sort.move(f.pointer(150))
+  assert.equal(f.sort.drag.valid, false)
+  assert.deepEqual(f.order.value, ['a', 'b'])
+  f.sort.end(f.pointer(150))
+  assert.deepEqual(f.commits, [])
 })

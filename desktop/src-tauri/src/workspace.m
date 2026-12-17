@@ -5,47 +5,90 @@ typedef void (*ArkResult)(void *, int);
 @interface ArkSharePicker : NSObject <NSSharingServicePickerDelegate, NSSharingServiceDelegate>
 @property(nonatomic, strong) NSSharingServicePicker *picker;
 @property(nonatomic, strong) NSURL *directory;
+@property(nonatomic, copy) NSString *session;
+@property(nonatomic) BOOL handedOff;
 @property(nonatomic) void *context;
 @property(nonatomic) ArkResult finish;
 @end
 static ArkSharePicker *currentShare;
+static NSSavePanel *currentSave;
+static NSString *currentSaveSession;
+static NSMutableOrderedSet<NSString *> *cancelledExports;
+
+static NSURL *exportRoot(void) {
+    NSString *identifier = NSBundle.mainBundle.bundleIdentifier ?: @"cn.tboxos.desktop";
+    return [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[identifier stringByAppendingString:@".exports"] isDirectory:YES];
+}
+
 @implementation ArkSharePicker
 - (void)complete:(int)value {
     if (!self.finish) return;
-    self.finish(self.context, value);
+    ArkResult finish = self.finish;
+    void *context = self.context;
     self.finish = NULL;
     [[NSFileManager defaultManager] removeItemAtURL:self.directory error:nil];
-    currentShare = nil;
+    if (currentShare == self) currentShare = nil;
+    finish(context, value);
 }
 - (id<NSSharingServiceDelegate>)sharingServicePicker:(NSSharingServicePicker *)picker delegateForSharingService:(NSSharingService *)service { return self; }
-- (void)sharingServicePicker:(NSSharingServicePicker *)picker didChooseSharingService:(NSSharingService *)service { if (!service) [self complete:0]; }
+- (void)sharingServicePicker:(NSSharingServicePicker *)picker didChooseSharingService:(NSSharingService *)service {
+    if (service) self.handedOff = YES;
+    else [self complete:0];
+}
+- (void)sharingService:(NSSharingService *)service willShareItems:(NSArray *)items { self.handedOff = YES; }
 - (void)sharingService:(NSSharingService *)service didShareItems:(NSArray *)items { [self complete:1]; }
 - (void)sharingService:(NSSharingService *)service didFailToShareItems:(NSArray *)items error:(NSError *)error { [self complete:-1]; }
 @end
 
-void ark_export_file(const char *name, const unsigned char *bytes, size_t length, bool share, void *context, ArkResult done) {
+void ark_cancel_file_export(const char *session) {
+    NSString *id = [NSString stringWithUTF8String:session];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([currentSaveSession isEqualToString:id]) {
+            [currentSave cancel:nil];
+        } else if ([currentShare.session isEqualToString:id]) {
+            ArkSharePicker *picker = currentShare;
+            if (picker.handedOff) return;
+            picker.picker.delegate = nil;
+            if (@available(macOS 13.0, *)) [picker.picker close];
+            [picker complete:0];
+        } else {
+            if (!cancelledExports) cancelledExports = [NSMutableOrderedSet orderedSet];
+            [cancelledExports addObject:id];
+            if (cancelledExports.count > 32) [cancelledExports removeObjectAtIndex:0];
+        }
+    });
+}
+
+void ark_export_file(void *host, const char *session, const char *name, const unsigned char *bytes, size_t length, bool share, void *context, ArkResult done) {
+    NSWindow *window = (__bridge NSWindow *)host;
+    NSString *id = [NSString stringWithUTF8String:session];
     NSString *filename = [NSString stringWithUTF8String:name];
     NSData *data = [NSData dataWithBytes:bytes length:length];
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSView *view = NSApp.keyWindow.contentView;
-        if (!view) { done(context,-1); return; }
+        if ([cancelledExports containsObject:id]) { [cancelledExports removeObject:id]; done(context,0); return; }
+        NSView *view = window.contentView;
+        if (!view || currentSave || currentShare) { done(context,-1); return; }
         if (!share) {
             NSSavePanel *panel = NSSavePanel.savePanel;
+            currentSave = panel;
+            currentSaveSession = id;
             panel.nameFieldStringValue = filename;
             [panel beginSheetModalForWindow:view.window completionHandler:^(NSModalResponse response) {
+                currentSave = nil;
+                currentSaveSession = nil;
                 if (response != NSModalResponseOK) { done(context,0); return; }
                 done(context,[data writeToURL:panel.URL options:NSDataWritingAtomic error:nil] ? 1 : -1);
             }];
             return;
         }
-        if (currentShare) { done(context,-1); return; }
-        NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSURL *directory = [exportRoot() URLByAppendingPathComponent:id isDirectory:YES];
         NSURL *file = [directory URLByAppendingPathComponent:filename];
         NSFileManager *fm = NSFileManager.defaultManager;
-        if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil] || ![data writeToURL:file atomically:YES]) { [fm removeItemAtURL:directory error:nil]; done(context,-1); return; }
+        if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:nil] || ![data writeToURL:file atomically:YES]) { [fm removeItemAtURL:directory error:nil]; done(context,-1); return; }
         currentShare = [ArkSharePicker new];
         currentShare.context = context;
         currentShare.finish = done;
+        currentShare.session = id;
         currentShare.directory = directory;
         currentShare.picker = [[NSSharingServicePicker alloc] initWithItems:@[file]];
         currentShare.picker.delegate = currentShare;
@@ -81,8 +124,19 @@ void ark_export_file(const char *name, const unsigned char *bytes, size_t length
 }
 @end
 void ark_setup_services(void) {
+    [[NSFileManager defaultManager] removeItemAtURL:exportRoot() error:nil];
     static ArkServices *provider;
     provider = [ArkServices new]; NSApp.servicesProvider = provider;
     NSRegisterServicesProvider(provider, @"T方舟");
     NSUpdateDynamicServices();
+}
+
+void ark_watch_memory(void (*notify)(void)) {
+    static dispatch_source_t pressure;
+    pressure = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+        DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_main_queue());
+    if (pressure) {
+        dispatch_source_set_event_handler(pressure, ^{ notify(); });
+        dispatch_resume(pressure);
+    }
 }

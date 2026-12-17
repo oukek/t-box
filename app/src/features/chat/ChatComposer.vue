@@ -6,6 +6,7 @@ import {
 } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import {
   computed,
   nextTick,
@@ -265,9 +266,11 @@ defineExpose({ focus: () => input.value?.focus(), closeMenus })
       >
         <AppIcon name="close" :size="12" /></button></span>
     </div>
-    <label class="sr-only" :for="inputId">发给 T方舟 的消息</label><textarea
+    <label class="sr-only" :for="inputId">发给 T方舟 的消息</label><FormControl
       :id="inputId"
-      ref="input"
+      :ref="(el) => { input = (el as { $el?: HTMLTextAreaElement } | null)?.$el }"
+      multiline
+      flat
       :value="modelValue"
       rows="2"
       :maxlength="maxMessageLength ?? CHAT_LIMITS.maxMessageLength"

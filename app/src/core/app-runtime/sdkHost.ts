@@ -6,25 +6,44 @@ import type {
   HostMethod,
 } from '@t-box/app-contracts'
 import type { AppTransport, RequestOptions } from '@t-box/app-sdk'
-import { APP_SDK_VERSION } from '@t-box/app-contracts'
+import type { DiagnosticTrace } from '../diagnostics/journal'
+import { APP_SDK_VERSION, CALL_APPLICATION_ACTIONS_PERMISSION } from '@t-box/app-contracts'
 import { AppSdkError, SdkErrorCode } from '@t-box/app-sdk'
 import { watch } from 'vue'
 import { applicationModules } from '../../applications/registry'
+import { assertAiQuota } from '../../features/billing/quota-availability'
 import { applicationMutation } from '../applicationMutation'
+import { createCommandScope } from '../commands/registry'
+import { invalidateWindowRestore, restoredWindowState, setWindowRestorePoint, windowCheckpointCommitted } from '../desktop/windows/restorePoints'
+import { diagnostics } from '../diagnostics'
+import { createDockScope } from '../dock/status'
 import { createRequestId } from '../identifiers'
 import { applicationActions, saveApplicationShortcut } from '../native-runtime/actions'
+import { observeDevicePermissions } from '../native-runtime/adapter'
+import { devicePolicy } from '../native-runtime/capabilityStatus'
+import { requestDeviceConsent } from '../native-runtime/consent'
 import { promptNativeDownload } from '../native-runtime/downloads'
-import { deviceHostMethods, handleDeviceCall } from '../native-runtime/host'
+import { deviceHostMethods, deviceScope, handleDeviceCall } from '../native-runtime/host'
 import {
   backFromApplication,
   isApplicationActive,
   openApplication,
+  openDevicePermissions,
+  openMarket,
+  openProfile,
 } from '../navigation'
 import { chatWebSocketUrl, request } from '../network'
 import { identity } from '../session'
+import { createSettingsScope } from '../settings/registry'
+import { observeTasks, taskMethods, taskRequest } from '../tasks/manager'
 import { applicationLayout, safeArea } from '../viewport'
+import { callApplicationAction } from './applicationActions'
 import { appCatalog } from './catalog'
+import { databaseAllowed } from './database/access'
+import { createDatabaseScope } from './database/store'
+import { createSyncScope, wakeSync } from './database/sync'
 import { deviceApplicationScope } from './deviceStorage'
+import { canOpenMarket } from './entryPoints'
 import {
   chooseApplicationFiles,
   decodeApplicationFile,
@@ -34,23 +53,29 @@ import {
   uploadApplicationFile,
   uploadPrivateApplicationFile,
 } from './files'
-import { selectLocalFiles } from './fileSelection'
+import { hasNativeFilePicker, localFileSources, selectLocalFiles } from './fileSelection'
+import { abandonOpenWith, ackIncomingShare, assignShare, cancelReceiverChoice, chooseReceiver, incomingShare, invalidateReceiver, takeIncomingShare } from './incomingShares'
+import { savePreferredLinkReceiver } from './linkReceiver'
 import { localBaselineContext } from './localApplications'
 import { isLocalMethod, resolveLocalLaunch } from './localLaunch'
+import { createReceiverScope } from './receiverRegistry'
 import { setApplicationBindings } from './resourceBindings'
+import { createSystemObservation } from './systemEvents'
+
 import {
   parseApplicationHttpRequest,
   validateApplicationRestPath,
 } from './trustedPath'
 
 import { availableUpdate, updatePrompts } from './updatePrompts'
-
-import { ackIncomingShare, presentFileAction, takeIncomingShare } from './workspacePanel'
+import { presentFileAction } from './workspacePanel'
 import { draftOperation, networkState, observeNetwork, probeNetwork } from './workspaceServices'
 
 interface HostOptions {
+  trace?: DiagnosticTrace
   hostHandlesTop?: boolean
   appId: string
+  windowKey?: string
   trusted?: boolean
   expected?: Pick<
     ApplicationContext,
@@ -76,10 +101,14 @@ export function createHostTransport(options: HostOptions): AppTransport {
   if (options.trusted && !module) {
     throw SdkErrorCode.APP_NOT_REGISTERED()
   }
+  const trace = options.trace ?? diagnostics.open(options.appId).capture()
+  const windowKey = options.windowKey ?? options.appId
+  const isForeground = () => isApplicationActive(options.appId, windowKey)
   let closed = false
   let epoch = 0
   let bound: ApplicationContext | undefined
   const lifetime = new AbortController()
+  let sessionLifetime = new AbortController()
   const updateOwner = {}
   const listeners = new Set<(event: ApplicationBridgeEvent) => void>()
   const subscriptions = new Map<string, () => void>()
@@ -89,8 +118,35 @@ export function createHostTransport(options: HostOptions): AppTransport {
       listener(event)
     }
   }
+  const canUseDatabase = (context: ApplicationContext) => databaseAllowed(
+    appCatalog.entries.find((item) => item.release.appId === options.appId),
+    context,
+    !!identity.user,
+    !!options.expected?.localOnly,
+    appCatalog.stale,
+  )
+  const canSync = (context: ApplicationContext) => {
+    const entry = appCatalog.entries.find((item) => item.release.appId === options.appId)
+    return !!identity.user && !!entry && canUseDatabase(context) &&
+      (entry.installedRelease ?? entry.release).permissions.includes('storage.sync') &&
+      (appCatalog.stale ? entry.localBinding?.sync === true : entry.installation?.grants.includes('storage.sync') === true)
+  }
+  const sync = createSyncScope()
+  const database = createDatabaseScope(options.appId, (data) => emit({ type: 'event', name: 'database.changed', data }))
+  const system = createSystemObservation(isForeground, (data) => emit({ type: 'event', name: 'runtime.system', data }))
+  const receivers = createReceiverScope(options.appId, windowKey, invalidateReceiver)
+  const settings = createSettingsScope(options.appId, windowKey, () => !closed && isForeground(), (data) => emit({ type: 'event', name: 'settings.open', data }))
+  function revokeSettings() {
+    invalidateWindowRestore(options.appId, windowKey)
+    settings.clear()
+    receivers.clear()
+    emit({ type: 'event', name: 'settings.cleared', data: {} })
+  }
+  const dock = createDockScope(windowKey)
+  const commands = createCommandScope(windowKey, () => !closed && isForeground() && !document.hidden && !document.querySelector('dialog[open]'), (data) => emit({ type: 'event', name: 'commands.run', data }), () => window.dispatchEvent(new Event('tbox:global-search')))
   const getLayout = () => applicationLayout(options.hostHandlesTop ?? !!options.trusted)
-  const stateSnapshot = () => ({ visibility: document.hidden ? 'background' : isApplicationActive(options.appId) ? 'active' : 'inactive', network: networkState.value })
+  const stateSnapshot = () => ({ visibility: document.hidden ? 'background' : isForeground() ? 'active' : 'inactive', network: networkState.value })
+  let stopTasks: (() => void) | undefined
   let observing = false
   const emitState = () => emit({ type: 'event', name: 'runtime.state', data: stateSnapshot() })
   function startObserving() {
@@ -99,7 +155,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
     }
     observing = true
     observeNetwork(lifetime.signal)
-    const stop = watch([() => isApplicationActive(options.appId), networkState], emitState, { flush: 'sync' })
+    const stop = watch([isForeground, networkState], emitState, { flush: 'sync' })
     document.addEventListener('visibilitychange', emitState, { signal: lifetime.signal })
     lifetime.signal.addEventListener('abort', stop, { once: true })
   }
@@ -115,7 +171,20 @@ export function createHostTransport(options: HostOptions): AppTransport {
       ? { profile: { nickname: identity.user.nickname } }
       : {}),
   })
+  let stopPermissions: (() => void) | undefined
+  const permissionsChanged = () => emit({ type: 'event', name: 'device.permissions.changed', data: {} })
   const stopSubscriptions = () => {
+    sync.clear()
+    database.clear()
+    system.clear()
+    stopPermissions?.()
+    stopPermissions = undefined
+    dock.clear()
+    commands.clear()
+    settings.clear()
+    receivers.clear()
+    stopTasks?.()
+    stopTasks = undefined
     for (const stop of subscriptions.values()) {
       stop()
     }
@@ -126,6 +195,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
     if (closed) {
       return
     }
+    closed = true
     if (reason) {
       emit({
         type: 'event',
@@ -137,12 +207,11 @@ export function createHostTransport(options: HostOptions): AppTransport {
         },
       })
     }
-    closed = true
     stopLayout()
     lifetime.abort()
     epoch++
     stopSubscriptions()
-    updatePrompts.unregister(options.appId, updateOwner)
+    updatePrompts.unregister(windowKey, updateOwner)
     // eslint-disable-next-line ts/no-use-before-define -- Watchers call close only after registration completes.
     stopIdentity()
     // eslint-disable-next-line ts/no-use-before-define -- Keep watcher registration and teardown order unchanged.
@@ -153,8 +222,10 @@ export function createHostTransport(options: HostOptions): AppTransport {
     [() => identity.token, () => identity.ready, () => identity.user?.id],
     () => {
       const started = ++epoch
+      sessionLifetime.abort(SdkErrorCode.SESSION_CHANGED())
+      sessionLifetime = new AbortController()
       bound = undefined
-      updatePrompts.unregister(options.appId, updateOwner)
+      updatePrompts.unregister(windowKey, updateOwner)
       stopSubscriptions()
       emit({
         type: 'event',
@@ -175,28 +246,49 @@ export function createHostTransport(options: HostOptions): AppTransport {
           .catch(() => {})
       }
     },
-    { flush: 'post' },
+    { flush: options.trusted ? 'post' : 'sync' },
   )
+  const currentInstallation = () => appCatalog.entries.find((e) => e.release.appId === options.appId)?.installation
+  const grantSnapshot = () => {
+    if (appCatalog.stale) {
+      return undefined
+    }
+    const grants = currentInstallation()?.grants
+    return grants && JSON.stringify([...new Set(grants)].sort())
+  }
+  let installationGrants = grantSnapshot()
+  // A local fallback may outlive removal. Its old channel cannot publish into a reinstall.
+  let settingsExpired = false
   const stopCatalog = watch(
     () => appCatalog.revision,
     () => {
-      if (!bound || closed) {
+      const expected = options.expected ?? bound
+      if (!expected || closed) {
         return
       }
+      const installation = currentInstallation()
+      const grants = grantSnapshot()
       if (options.expected?.localOnly) {
+        if (!appCatalog.stale && installation?.status !== 'active') {
+          settingsExpired = true
+        }
+        if (settingsExpired || (grants !== undefined && installationGrants !== undefined && grants !== installationGrants)) {
+          revokeSettings()
+        }
+        installationGrants = grants ?? installationGrants
         return
       }
-      const installation = appCatalog.entries.find(
-        (e) => e.release.appId === options.appId,
-      )?.installation
       if (
         !installation ||
         installation.status !== 'active' ||
-        installation.releaseId !== bound.releaseId ||
-        installation.generation !== bound.generation
+        installation.releaseId !== expected.releaseId ||
+        installation.generation !== expected.generation ||
+        (installationGrants !== undefined && grants !== undefined && grants !== installationGrants)
       ) {
+        invalidateWindowRestore(options.appId, windowKey)
         close(SdkErrorCode.APP_RUNTIME_EXPIRED(undefined, 409))
       }
+      installationGrants = grants ?? installationGrants
     },
     { flush: 'sync' },
   )
@@ -206,6 +298,33 @@ export function createHostTransport(options: HostOptions): AppTransport {
     }
     if (expectedEpoch !== epoch) {
       throw SdkErrorCode.SESSION_CHANGED()
+    }
+  }
+  const canShowQuota = () => !closed && isForeground()
+  function requestSignal(signal?: AbortSignal) {
+    return AbortSignal.any([lifetime.signal, sessionLifetime.signal, ...(signal ? [signal] : [])])
+  }
+  function assertForeground() {
+    if (!isForeground()) {
+      throw SdkErrorCode.NAVIGATION_DENIED('请先切回发起请求的应用')
+    }
+  }
+  async function inForeground<T>(signal: AbortSignal, action: (signal: AbortSignal) => Promise<T>) {
+    assertForeground()
+    const foreground = new AbortController()
+    const stop = watch(isForeground, (active) => {
+      if (!active) {
+        foreground.abort(SdkErrorCode.REQUEST_CANCELLED())
+      }
+    }, { flush: 'sync' })
+    const combined = AbortSignal.any([signal, foreground.signal])
+    try {
+      combined.throwIfAborted()
+      const result = await action(combined)
+      combined.throwIfAborted()
+      return result
+    } finally {
+      stop()
     }
   }
   async function binding(
@@ -278,11 +397,18 @@ export function createHostTransport(options: HostOptions): AppTransport {
       capabilities: [
         ...new Set([
           ...context.capabilities,
-          ...(['workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove', 'files.present', 'clipboard.access', 'shares.take', 'shares.ack'] as const),
+          ...(['system.observe', 'settings.register', 'settings.unregister', 'dock.set', 'commands.register', 'commands.unregister', 'commands.shortcut'] as const),
+          ...taskMethods(module?.sdk, currentPlatform),
+          ...(['workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove', 'files.present', 'clipboard.access', 'cooperation.register', 'cooperation.unregister', 'cooperation.openWith', 'links.openWith', 'shares.take', 'shares.ack'] as const),
           'files.selectLocal' as const,
+          'files.localSources' as const,
+          ...(options.windowKey ? ['navigation.openWindow' as const, 'navigation.setRestorePoint' as const] : []),
           ...deviceHostMethods,
           'automation.actions' as const,
+          ...(['actions.list', 'actions.call'] as const),
           ...(platform() === 'ios' ? ['automation.saveShortcut' as const] : []),
+          ...(canSync(context) && typeof indexedDB !== 'undefined' ? ['database.sync' as const] : []),
+          ...(canUseDatabase(context) && typeof indexedDB !== 'undefined' ? ['database.request' as const] : []),
           ...(storage
             ? [
                 'storage.get' as const,
@@ -298,6 +424,14 @@ export function createHostTransport(options: HostOptions): AppTransport {
             : []),
         ]),
       ],
+    }
+    if (!stopPermissions) {
+      const unlisten = observeDevicePermissions(deviceScope(identity.user?.id, options.appId, context.generation), permissionsChanged, revokeSettings)
+      const stopActive = watch(isForeground, permissionsChanged)
+      stopPermissions = () => {
+        unlisten()
+        stopActive()
+      }
     }
     return bound
   }
@@ -506,8 +640,9 @@ export function createHostTransport(options: HostOptions): AppTransport {
     void connect()
     return { subscribed: true }
   }
-  return {
+  const transport: AppTransport = {
     getLayout,
+    nativeFilePicker: hasNativeFilePicker(),
     listen(listener) {
       listeners.add(listener)
       return () => {
@@ -526,13 +661,16 @@ export function createHostTransport(options: HostOptions): AppTransport {
       if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) {
         throw SdkErrorCode.INVALID_TIMEOUT()
       }
-      if (method === 'files.selectLocal') {
-        if (!options.trusted && !isApplicationActive(options.appId)) {
-          throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以选择文件')
+      if (method === 'files.localSources') {
+        if (Object.keys(object(args)).length) {
+          throw SdkErrorCode.INVALID_ARGUMENTS()
         }
-        const signal = callOptions.signal ? AbortSignal.any([lifetime.signal, callOptions.signal]) : lifetime.signal
-        const files = await selectLocalFiles(args as FilePickOptions, signal)
-        signal.throwIfAborted()
+        const sources = await localFileSources()
+        assertEpoch(started)
+        return sources as T
+      }
+      if (method === 'files.selectLocal') {
+        const files = await inForeground(requestSignal(callOptions.signal), (signal) => selectLocalFiles(args as FilePickOptions, signal))
         assertEpoch(started)
         return files as T
       }
@@ -547,7 +685,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
         if (Object.keys(action).some((key) => key !== 'action')) {
           throw SdkErrorCode.INVALID_ARGUMENTS('提醒操作无效')
         }
-        if (['enable', 'exact'].includes(String(action.action)) && promptNativeDownload(action.action === 'exact' ? '系统精确提醒' : '后台系统通知')) {
+        const requiresMobile = action.action === 'exact' || (action.action === 'enable' && !window.__TBOX_DESKTOP_KEY__)
+        if (requiresMobile && promptNativeDownload(action.action === 'exact' ? '系统精确提醒' : '后台系统通知')) {
           throw SdkErrorCode.DEVICE_UNSUPPORTED('后台系统通知需下载 App 后使用，网页前台提醒仍可使用')
         }
       }
@@ -557,14 +696,31 @@ export function createHostTransport(options: HostOptions): AppTransport {
       if (!isLocalMethod(method) && !navigator.onLine) {
         throw SdkErrorCode.NETWORK_REQUIRED()
       }
-      const context = await binding(callOptions.signal, isLocalMethod(method) || method.startsWith('automation.'))
+      // Status belongs to the live channel. Avoid re-fetching context and
+      // reordering frequent progress updates once the handshake has bound it.
+      const context = (method === 'dock.set' || method === 'navigation.setRestorePoint' || method === 'system.observe' || method.startsWith('settings.')) && bound
+        ? bound
+        : await binding(callOptions.signal, isLocalMethod(method) || method.startsWith('automation.'))
       assertEpoch(started)
       if (!context.capabilities.includes(method)) {
         throw SdkErrorCode.CAPABILITY_UNAVAILABLE(undefined, 403)
       }
       const a = object(args)
       let value: unknown
-      if (method === 'workspace.state' || method === 'workspace.check') {
+      if (method === 'system.observe') {
+        callOptions.signal?.throwIfAborted()
+        value = system.request(a)
+      } else if (method === 'dock.set') {
+        dock.set(a)
+      } else if (method.startsWith('settings.')) {
+        callOptions.signal?.throwIfAborted()
+        if (settingsExpired && method === 'settings.register') {
+          throw SdkErrorCode.APP_RUNTIME_EXPIRED()
+        }
+        settings.request(method, a)
+      } else if (method.startsWith('commands.')) {
+        value = commands.request(method, a)
+      } else if (method === 'workspace.state' || method === 'workspace.check') {
         startObserving()
         if (method === 'workspace.check') {
           await probeNetwork()
@@ -572,22 +728,121 @@ export function createHostTransport(options: HostOptions): AppTransport {
         value = stateSnapshot()
       } else if (method.startsWith('drafts.')) {
         value = await draftOperation(options.appId + '.' + deviceApplicationScope(options.appId, identity.user?.id, context.subject), method, a, () => assertEpoch(started))
-      } else if (method === 'files.present' || method === 'clipboard.access' || method === 'shares.take' || method === 'shares.ack') {
-        if (!isApplicationActive(options.appId)) {
-          throw SdkErrorCode.NAVIGATION_DENIED()
+      } else if (method === 'files.present' || method === 'clipboard.access') {
+        value = await inForeground(requestSignal(callOptions.signal), (signal) => presentFileAction(
+          method,
+          a,
+          module?.manifest.name ?? options.appId,
+          signal,
+          () => {
+            assertEpoch(started)
+            signal.throwIfAborted()
+          },
+          windowKey,
+        ))
+      } else if (method === 'cooperation.register' || method === 'cooperation.unregister') {
+        callOptions.signal?.throwIfAborted()
+        const entry = appCatalog.entries.find((row) => row.release.appId === options.appId)
+        if (method === 'cooperation.register' && (options.expected?.localOnly || appCatalog.stale || appCatalog.verifiedAccount !== identity.user?.id ||
+          entry?.installation?.releaseId !== context.releaseId || entry.installation.generation !== context.generation)) {
+          throw SdkErrorCode.APP_RUNTIME_EXPIRED()
         }
+        receivers.request(method, a, entry)
+      } else if (method === 'links.openWith' || method === 'cooperation.openWith') {
+        if (method === 'links.openWith' && Object.keys(a).some((key) => key !== 'url')) {
+          throw SdkErrorCode.INVALID_ARGUMENTS()
+        }
+        const owner = identity.user?.id
+        if (appCatalog.stale || appCatalog.verifiedAccount !== owner || options.expected?.localOnly) {
+          throw SdkErrorCode.CAPABILITY_UNAVAILABLE('请先联网确认当前账号的应用权限')
+        }
+        if (a.action !== undefined) {
+          const source = appCatalog.entries.find((row) => row.release.appId === options.appId)
+          if (source?.localOnly || source?.installation?.status !== 'active' || source.installation.releaseId !== context.releaseId ||
+            source.installation.generation !== context.generation || !source.installation.grants.includes(CALL_APPLICATION_ACTIONS_PERMISSION) ||
+            !(source.installedRelease ?? source.release).permissions.includes(CALL_APPLICATION_ACTIONS_PERMISSION)) {
+            throw SdkErrorCode.CAPABILITY_UNAVAILABLE('此应用未获准调用其他应用的动作', 403)
+          }
+        }
+        let choiceId: string | undefined
+        try {
+          const selection = await inForeground(requestSignal(callOptions.signal), (signal) => {
+            const choice = chooseReceiver(a, signal, method === 'cooperation.openWith' ? options.appId : undefined)
+            choiceId = choice.id
+            return choice.selection
+          })
+          assertEpoch(started)
+          value = false
+          if (selection) {
+            const entry = appCatalog.entries.find(({ release }) => release.appId === selection.appId)
+            if (appCatalog.stale || appCatalog.verifiedAccount !== owner || incomingShare.value?.id !== choiceId || !assignShare(entry, owner, selection.target)) {
+              throw SdkErrorCode.CAPABILITY_UNAVAILABLE('此应用已无法接收此内容，请重新选择')
+            }
+            const receiverWindow = selection.target?.windowKey ?? selection.appId
+            try {
+              await openApplication({ appId: selection.appId, params: { incomingShare: '1' } }, { windowKey: receiverWindow })
+              assertEpoch(started)
+              if (selection.remember) {
+                savePreferredLinkReceiver(owner, selection.appId)
+              }
+              value = true
+            } catch (error) {
+              abandonOpenWith(selection.appId, receiverWindow)
+              throw error
+            }
+          }
+        } finally {
+          if (choiceId) {
+            cancelReceiverChoice(choiceId)
+          }
+        }
+      } else if (method === 'shares.take' || method === 'shares.ack') {
+        if (appCatalog.stale || appCatalog.verifiedAccount !== identity.user?.id || options.expected?.localOnly) {
+          throw SdkErrorCode.CAPABILITY_UNAVAILABLE('请先联网确认接收权限')
+        }
+        if (!isForeground()) {
+          throw SdkErrorCode.NAVIGATION_DENIED('请切换到接收窗口后再领取内容')
+        }
+        const entry = appCatalog.entries.find(({ release }) => release.appId === options.appId)
         value = method === 'shares.ack'
-          ? await ackIncomingShare(options.appId, identity.user?.id, a.id)
-          : method === 'shares.take'
-            ? takeIncomingShare(options.appId, identity.user?.id)
-            : await presentFileAction(method, a, module?.manifest.name ?? options.appId, callOptions.signal ? AbortSignal.any([callOptions.signal, lifetime.signal]) : lifetime.signal, () => {
-                assertEpoch(started)
-                if (!isApplicationActive(options.appId)) {
-                  throw SdkErrorCode.APP_CLOSED()
-                }
-              })
+          ? await ackIncomingShare(entry, identity.user?.id, a.id, windowKey)
+          : takeIncomingShare(entry, identity.user?.id, windowKey)
       } else if (deviceHostMethods.includes(method)) {
-        value = await handleDeviceCall({ method, args, context, owner: identity.user?.id, name: module?.manifest.name || options.appId, bundled: module?.sdk?.deviceCapabilities, requestId: callOptions.idempotencyKey || createRequestId(), signal: AbortSignal.any([lifetime.signal, ...(callOptions.signal ? [callOptions.signal] : [])]), assertCurrent: () => assertEpoch(started) })
+        const owner = identity.user?.id
+        const entry = appCatalog.entries.find((row) => row.release.appId === options.appId)
+        const release = entry?.installedRelease ?? entry?.release
+        const bundled = module?.sdk?.deviceCapabilities ?? []
+        const policy = devicePolicy(entry, appCatalog.stale, bundled, context.access === 'local' ? [] : context.permissions)
+        value = await handleDeviceCall({
+          method,
+          args,
+          context,
+          owner,
+          name: release?.manifest.name || module?.manifest.name || options.appId,
+          policy,
+          foreground: isForeground,
+          openSettings: openDevicePermissions,
+          changed: permissionsChanged,
+          requestId: callOptions.idempotencyKey || createRequestId(),
+          signal: requestSignal(callOptions.signal),
+          assertCurrent: () => assertEpoch(started),
+          assertForeground,
+          async consent(name, capabilities, signal) {
+            const granted = await inForeground(requestSignal(signal), (activeSignal) => requestDeviceConsent(name, capabilities, activeSignal))
+            if (!granted && !closed && method !== 'device.invoke') {
+              trace.record('denied', { method })
+            }
+            return granted
+          },
+        })
+      } else if (method.startsWith('tasks.')) {
+        if (!['tasks.get', 'tasks.list'].includes(method)) {
+          assertForeground()
+        }
+        stopTasks ??= observeTasks(context, (items) => emit({ type: 'event', name: 'tasks.changed', data: items }))
+        value = await taskRequest(context, module?.sdk, method, a)
+      } else if (method === 'actions.list' || method === 'actions.call') {
+        value = await inForeground(requestSignal(callOptions.signal), (signal) => callApplicationAction(context, method, a, signal, () => assertEpoch(started)))
       } else if (method === 'automation.actions') {
         if (Object.keys(a).length) {
           throw SdkErrorCode.INVALID_ARGUMENTS()
@@ -596,7 +851,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
       } else if (method === 'automation.saveShortcut') {
         value = await saveApplicationShortcut(context, args, AbortSignal.any([lifetime.signal, ...(callOptions.signal ? [callOptions.signal] : [])]), () => assertEpoch(started))
       } else if (method === 'runtime.context') {
-        value = context
+        const fields = options.windowKey && restoredWindowState(options.appId, windowKey, context.releaseId)
+        value = fields ? { ...context, windowState: fields } : context
       } else if (method === 'updates.getAvailable') {
         value = availableUpdate(
           appCatalog.entries.find(
@@ -604,18 +860,19 @@ export function createHostTransport(options: HostOptions): AppTransport {
           ),
         )
       } else if (method === 'updates.openMarket') {
-        if (
-          !isApplicationActive(options.appId)
-        ) {
-          throw SdkErrorCode.NAVIGATION_DENIED()
+        if (appCatalog.stale || appCatalog.verifiedAccount !== identity.user?.id || options.expected?.localOnly) {
+          throw SdkErrorCode.CAPABILITY_UNAVAILABLE('请先联网确认接收权限')
+        }
+        if (!isForeground()) {
+          throw SdkErrorCode.NAVIGATION_DENIED('请切换到接收窗口后再领取内容')
+        }
+        if (!canOpenMarket(options.appId)) {
+          throw SdkErrorCode.CAPABILITY_UNAVAILABLE('应用市场当前不可用')
         }
         // Cross-origin frames need a delivery turn before navigation tears down their MessageChannel.
         setTimeout(() => {
-          if (!closed && isApplicationActive(options.appId)) {
-            void openApplication({
-              appId: 'market',
-              params: { appId: options.appId },
-            }).catch(() => {})
+          if (!closed && isForeground()) {
+            void openMarket(options.appId).catch(() => {})
           }
         }, 50)
       } else if (method === 'updates.presentation') {
@@ -631,14 +888,14 @@ export function createHostTransport(options: HostOptions): AppTransport {
             throw SdkErrorCode.CUSTOM_UPDATE_PROMPT_DISABLED()
           }
           updatePrompts.register(
-            options.appId,
+            windowKey,
             updateOwner,
             a.registrationId,
             (data) => emit({ type: 'event', name: 'runtime.update', data }),
           )
         } else {
           updatePrompts.unregister(
-            options.appId,
+            windowKey,
             updateOwner,
             a.registrationId,
           )
@@ -648,7 +905,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
           throw SdkErrorCode.INVALID_ARGUMENTS('更新提示确认无效')
         }
         value = updatePrompts.respond(
-          options.appId,
+          windowKey,
           updateOwner,
           a.promptId,
           a.shown,
@@ -684,10 +941,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
           : lifetime.signal
         const files =
           method === 'files.private.pick'
-            ? await chooseApplicationFiles(
-                (a.options || {}) as FilePickOptions,
-                signal,
-              )
+            ? await inForeground(signal, (activeSignal) => chooseApplicationFiles((a.options || {}) as FilePickOptions, activeSignal))
             : [decodeApplicationFile(a.file as Record<string, unknown>)]
         assertEpoch(started)
         const uploaded = []
@@ -720,7 +974,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
           : lifetime.signal
         const files =
           method === 'files.pick'
-            ? await chooseApplicationFiles(a, signal)
+            ? await inForeground(signal, (activeSignal) => chooseApplicationFiles(a, activeSignal))
             : [decodeApplicationFile(a)]
         assertEpoch(started)
         const uploaded = []
@@ -766,7 +1020,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
             ...(http.body === undefined
               ? {}
               : { body: JSON.stringify(http.body) }),
-            signal: callOptions.signal,
+            signal: requestSignal(callOptions.signal),
+            canShowQuota,
             timeoutMs,
             redirect: 'error',
             headers: {
@@ -777,7 +1032,10 @@ export function createHostTransport(options: HostOptions): AppTransport {
         }
       } else if (method === 'api.invoke') {
         if (platform() === 'ios' && typeof a.method === 'string' && applicationModules.find((module) => module.manifest.id === options.appId)?.sdk?.methodCapabilities?.[a.method] === 'ai') {
-          throw SdkErrorCode.PERMISSION_DENIED('此平台不提供 AI 功能', 403)
+          throw SdkErrorCode.PERMISSION_DENIED('此平台暂不支持该功能', 403)
+        }
+        if (typeof a.method === 'string' && module?.sdk?.methodCapabilities?.[a.method] === 'ai') {
+          await assertAiQuota(canShowQuota)
         }
         if (typeof a.method !== 'string') {
           throw SdkErrorCode.INVALID_ARGUMENTS('应用方法无效')
@@ -787,7 +1045,8 @@ export function createHostTransport(options: HostOptions): AppTransport {
             `/applications/${encodeURIComponent(options.appId)}/invoke`,
             {
               method: 'POST',
-              signal: callOptions.signal,
+              signal: requestSignal(callOptions.signal),
+              canShowQuota,
               timeoutMs,
               headers: {
                 'Idempotency-Key':
@@ -802,6 +1061,20 @@ export function createHostTransport(options: HostOptions): AppTransport {
             },
           )
         ).data
+      } else if (method === 'database.sync') {
+        const userId = identity.user?.id
+        if (!userId) {
+          throw SdkErrorCode.AUTH_REQUIRED()
+        }
+        const allowed = () => !closed && started === epoch && identity.user?.id === userId && canSync(context)
+        value = await sync.request({ userId, appId: options.appId, subject: context.subject, generation: context.generation, releaseId: context.releaseId, allowed }, a)
+      } else if (method === 'database.request') {
+        const userId = identity.user?.id
+        const allowed = () => !closed && started === epoch && identity.user?.id === userId && canUseDatabase(context)
+        value = await database.request(userId, a, requestSignal(callOptions.signal), allowed, canSync(context) ? context.generation : undefined)
+        if (userId && a.op === 'write') {
+          wakeSync(userId, options.appId, a.name)
+        }
       } else if (method.startsWith('storage.')) {
         if (typeof a.key !== 'string' || !/^[\w.-]{1,80}$/.test(a.key)) {
           throw SdkErrorCode.INVALID_STORAGE_KEY()
@@ -858,27 +1131,59 @@ export function createHostTransport(options: HostOptions): AppTransport {
         const params = object(a.params)
         // Trusted app adapters interpret their existing login intents without granting cross-app navigation.
         const requestsLogin = !identity.user && applicationModules.find((module) => module.manifest.id === options.appId)?.sdk?.loginIntent?.(params)
-        if (requestsLogin) {
-          if (!isApplicationActive(options.appId)) {
-            throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以打开登录窗口')
-          }
-          value = await openApplication({ appId: 'profile' })
-        } else {
-          value = await openApplication({ appId: options.appId, params })
+        if (!isForeground()) {
+          throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以发起导航')
         }
+        if (requestsLogin) {
+          value = await openProfile()
+        } else {
+          value = await openApplication({ appId: options.appId, params }, { windowKey })
+        }
+      } else if (method === 'navigation.setRestorePoint') {
+        if (!options.windowKey || !setWindowRestorePoint(options.appId, windowKey, a.params, a.windowTitle, a.windowState, context.releaseId)) {
+          throw SdkErrorCode.INVALID_ARGUMENTS('窗口恢复参数无效')
+        }
+        if (a.windowState !== undefined && !await windowCheckpointCommitted()) {
+          throw SdkErrorCode.INVALID_STORAGE_VALUE('无法保存窗口恢复状态')
+        }
+      } else if (method === 'navigation.openWindow') {
+        if (!options.windowKey) {
+          throw SdkErrorCode.CAPABILITY_UNAVAILABLE()
+        }
+        if (!isForeground()) {
+          throw SdkErrorCode.NAVIGATION_DENIED('只有当前窗口可以打开新窗口')
+        }
+        const params = object(a.params)
+        if (Object.hasOwn(params, 'incomingShare') || typeof a.title !== 'string' || a.title.length > 120) {
+          throw SdkErrorCode.INVALID_ARGUMENTS('窗口参数无效')
+        }
+        value = await openApplication({ appId: options.appId, params }, { newWindowTitle: a.title.trim() || module?.manifest.name || options.appId })
       } else if (method === 'navigation.back') {
-        if (!isApplicationActive(options.appId)) {
+        if (!isForeground()) {
           throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以返回')
         }
         // Allow the reply to reach the cross-origin frame before disposing its pending back request.
         setTimeout(() => {
-          if (isApplicationActive(options.appId)) {
+          if (isForeground()) {
             backFromApplication()
           }
         }, 50)
       }
       assertEpoch(started)
       return value as T
+    },
+  }
+  return {
+    ...transport,
+    async call<T>(method: HostMethod, args: unknown, options?: RequestOptions) {
+      try {
+        return await transport.call<T>(method, args, options)
+      } catch (error) {
+        if (!closed) {
+          trace.record('sdk', { method, error })
+        }
+        throw error
+      }
     },
   }
 }

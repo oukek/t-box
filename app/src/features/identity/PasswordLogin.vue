@@ -74,7 +74,7 @@ async function submit() {
         :disabled="busy || desktopBusy"
       >{{ busy ? '正在登录…' : '登录' }}</button>
     </form>
-    <PolicyLinks :documents="legalDocuments" notice />
+    <PolicyLinks :documents="legalDocuments" />
   </Modal>
 </template>
 

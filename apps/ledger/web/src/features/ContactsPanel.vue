@@ -7,6 +7,7 @@ import type {
 } from '@t-box/ledger-contracts'
 import type { FormValues, LedgerFormField } from './form'
 import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, onMounted, ref } from 'vue'
 import { localDate } from '../bills/format'
 import { featureApi, useFeatureAction } from './api'
@@ -239,10 +240,8 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
         没有符合条件的未结往来。
       </p>
     </div>
-    <details class="feature-card">
-      <summary class="feature-section-title">
-        减免与核销记录（包含已结清）
-      </summary>
+    <Disclosure class="feature-card">
+      <template #summary><span class="feature-section-title">减免与核销记录（包含已结清）</span></template>
       <div
         v-for="r in allAdjustments"
         :key="r.id"
@@ -268,7 +267,7 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
         </div>
       </div>
       <p v-if="!allAdjustments.length" class="feature-empty">暂无调整记录。</p>
-    </details>
+    </Disclosure>
     <p v-if="action.error.value" class="form-error">
       {{ action.error.value }}
     </p>

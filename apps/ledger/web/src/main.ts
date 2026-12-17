@@ -18,7 +18,7 @@ import {
 } from './financialConsent'
 import Host from './Host.vue'
 import { clearSharedAttachments, receiveSharedAttachments } from './incomingShare'
-import { configureRuntime, runtime } from './runtime'
+import { canCloseLedger, configureRuntime, runtime } from './runtime'
 import './base.css'
 
 const cancel = () => {
@@ -76,7 +76,7 @@ connectAppClient({
           h(Host),
         ]),
     }).mount(root)
-    connection.ready()
+    connection.ready({ beforeSystemUpdate: canCloseLedger })
     if (connection.context.params.incomingShare) {
       void receiveSharedAttachments()
     }

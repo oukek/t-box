@@ -26,8 +26,23 @@ final class VerifiedPackageStore {
     return root.appendingPathComponent(app).appendingPathComponent(digest, isDirectory: true)
   }
   func has(_ app: String, _ digest: String) throws -> Bool {
-    FileManager.default.fileExists(
-      atPath: try directory(app, digest).appendingPathComponent(".ready").path)
+    try verifiedBytes(app, digest) != nil
+  }
+  func verifiedBytes(_ app: String, _ digest: String) throws -> Int? {
+    _ = try directory(app, digest)
+    // A completion marker alone says nothing about eviction or later corruption.
+    do {
+      let files = try manifest(app, digest)
+      guard files["index.html"] != nil, files.count <= 2000 else { return nil }
+      var remaining = 20 * 1024 * 1024
+      for path in files.keys {
+        remaining -= try read(app, digest, path: path, files: files).count
+        if remaining < 0 { return nil }
+      }
+      return 20 * 1024 * 1024 - remaining
+    } catch {
+      return nil
+    }
   }
   /// Signed application resources share the download verifier but never create a network request.
   func prepareBundled(_ app: String, _ digest: String, filesJson: String, read: (String) throws -> Data) throws {
@@ -36,7 +51,8 @@ final class VerifiedPackageStore {
       download: { url in try read(String(url.path.dropFirst(prefix.count))) }, progress: { _, _, _ in })
   }
   func manifest(_ app: String, _ digest: String) throws -> [String: String] {
-    let bytes = try Data(contentsOf: directory(app, digest).appendingPathComponent(".ready"))
+    let marker = try directory(app, digest).appendingPathComponent(".ready")
+    let bytes = try boundedRead(marker, limit: 1024 * 1024)
     guard bytes.count <= 1024 * 1024, Self.sha(bytes) == digest,
       let files = try JSONSerialization.jsonObject(with: bytes) as? [String: String]
     else { throw PackageFailure(message: "Invalid local manifest") }
@@ -96,11 +112,19 @@ final class VerifiedPackageStore {
     values.isExcludedFromBackup = true
     try excluded.setResourceValues(values)
   }
+  private func boundedRead(_ url: URL, limit: Int) throws -> Data {
+    let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    guard attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+      let size = attributes.fileSize, size <= limit else {
+      throw PackageFailure(message: "Invalid local resource")
+    }
+    return try Data(contentsOf: url)
+  }
   func read(_ app: String, _ digest: String, path: String, files: [String: String]) throws -> Data {
     guard Self.validPath(path), let hash = files[path] else {
       throw PackageFailure(message: "Unknown resource")
     }
-    let data = try Data(contentsOf: directory(app, digest).appendingPathComponent(path))
+    let data = try boundedRead(directory(app, digest).appendingPathComponent(path), limit: 5 * 1024 * 1024)
     guard data.count <= 5 * 1024 * 1024, Self.sha(data) == hash else {
       throw PackageFailure(message: "Local resource corrupted")
     }

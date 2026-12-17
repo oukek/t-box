@@ -3,20 +3,24 @@ import type { ClientApplicationModule } from '@t-box/app-shell-sdk'
 import type { ApplicationManifest } from '@t-box/shared'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import { onErrorCaptured, provide, ref } from 'vue'
+import { diagnosticInstance, diagnostics } from '../diagnostics'
 import { backFromApplication, navigation, tabLabel } from '../navigation'
 import ApplicationLaunch from './ApplicationLaunch.vue'
 import ApplicationUpdatePrompt from './ApplicationUpdatePrompt.vue'
 import { createLaunchState, launchStateKey } from './launchState'
 
-defineProps<{ module: ClientApplicationModule, application: ApplicationManifest, params: Record<string, string>, openRevision: number, embedded?: boolean }>()
+const props = defineProps<{ module: ClientApplicationModule, application: ApplicationManifest, params: Record<string, string>, openRevision: number, embedded?: boolean }>()
+const instance = diagnostics.open(props.application.id)
+provide(diagnosticInstance, instance)
 const launch = createLaunchState()
 provide(launchStateKey, launch)
 const error = ref(false)
 const attempt = ref(0)
-onErrorCaptured(() => {
+onErrorCaptured((cause) => {
   if (launch.stage.value === 'ready') {
     return
   }
+  instance.capture().record('failed', { error: cause, stage: launch.stage.value })
   error.value = true
   launch.update('failed')
   return false

@@ -2,6 +2,7 @@
 import type { AppUser, PaymentOrder } from '@t-box/shared'
 import type { CheckoutPhase } from './wechatCheckout'
 import { AppIcon, Modal, UserAvatar } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
 import { identity } from '../../core/session'
 import { displayMoney as fee } from './format'
@@ -99,12 +100,12 @@ async function copyLink() {
         <div v-if="recipient" class="checkout-recipient"><UserAvatar :src="recipient.avatarUrl" :size="28" /><span>充值给 {{ recipient.nickname }}<small>账号尾号 {{ recipient.id.slice(-6) }}</small></span></div>
       </div>
       <div v-if="order?.status === 'pending' && deadline" class="checkout-deadline"><span>{{ phase === 'expired' ? '有效时间已结束' : qr ? '二维码剩余时间' : '订单剩余支付时间' }}</span><time>{{ paymentCountdown(deadline, now) }}</time></div>
-      <div v-if="link && phase === 'waiting'" class="checkout-link-actions"><button class="billing-text-button" @click="copyLink"><AppIcon name="copy" :size="14" />{{ copied ? '支付链接已复制' : '在本机付款？复制链接到微信打开' }}</button><label v-if="copyError" class="checkout-manual-link">请长按复制链接<input
+      <div v-if="link && phase === 'waiting'" class="checkout-link-actions"><button class="billing-text-button" @click="copyLink"><AppIcon name="copy" :size="14" />{{ copied ? '支付链接已复制' : '在本机付款？复制链接到微信打开' }}</button><label v-if="copyError" class="checkout-manual-link">请长按复制链接<FormControl
         :value="link"
         readonly
         aria-label="支付链接"
         @focus="($event.target as HTMLInputElement).select()"
-      ></label></div>
+      /></label></div>
       <p
         v-if="error"
         class="wallet-error"

@@ -18,3 +18,14 @@ export interface ConversationSummary {
   protectedResources: ResourceRef[]
   unavailable: boolean
 }
+
+/** Only the host sees the tree. Receivers get a single File via the share channel. */
+export interface DriveItem {
+  id: string
+  name: string
+  parent: string | null
+  favorite: boolean
+  recent: number
+  trashed: boolean
+  file?: Resource
+}

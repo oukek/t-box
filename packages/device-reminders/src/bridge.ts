@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core'
+import { getDesktopReminderDevice } from './desktopDevice'
 import {
   enableDeviceReminders,
   reminderStatus,
@@ -24,5 +25,5 @@ export async function reminderHostAction(action: unknown) {
   if (action === 'exact') {
     await requestExactAlarms()
   }
-  return { ...reminderStatus, platform: Capacitor.getPlatform(), result }
+  return { ...reminderStatus, platform: getDesktopReminderDevice() ? 'macos' : Capacitor.getPlatform(), result }
 }

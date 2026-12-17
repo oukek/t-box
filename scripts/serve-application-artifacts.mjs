@@ -59,6 +59,7 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, {
       'Content-Type': types[extname(file)] || 'application/octet-stream',
+      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'public,max-age=31536000,immutable',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',

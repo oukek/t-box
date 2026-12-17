@@ -1,31 +1,50 @@
 import type {
+  ApplicationActionCall,
   ApplicationBridgeEvent,
   ApplicationContext,
+  ApplicationDockStatus,
   ApplicationFile,
   ApplicationFileContent,
   ApplicationLayout,
+  ApplicationReceivers,
   ApplicationSession,
+  ApplicationTask,
   ApplicationUpdateInfo,
+  CrossApplicationAction,
+  FilePickerSource,
   FilePickOptions,
   HostMethod,
   InstalledApplicationAction,
+  OpenWithInput,
   PrivateFileScope,
+  SharedAction,
   ShortcutTemplateInput,
 } from '@t-box/app-contracts'
 import {
   APPLICATION_FILE_MAX_BYTES,
   createApplicationRequestId,
 } from '@t-box/app-contracts'
+import { withPickerSources } from './browser-picker.js'
+import { createCommands } from './commands.js'
+import { createDatabase } from './database.js'
 import { createDeviceClient } from './device.js'
 import { SdkErrorCode } from './error-codes.js'
+import { createPermissions } from './permissions.js'
 import { AppSdkError } from './sdk-error.js'
+import { createSettings } from './settings.js'
+import { createSystemEvents } from './system.js'
 
 import { imageDataUrl, processImage, workspaceClient } from './workspace.js'
 
-export { SdkErrorCode } from './error-codes.js'
-export { AppSdkError } from './sdk-error.js'
+export { browserDevice } from './browser-device.js'
 
-export type { Draft, WorkspaceState } from './workspace.js'
+export type { Command } from './commands.js'
+export type * from './database.js'
+export { SdkErrorCode } from './error-codes.js'
+
+export { AppSdkError } from './sdk-error.js'
+export type { SettingEntry } from './settings.js'
+export type { SystemEvents } from './system.js'
 
 export interface RequestOptions {
   signal?: AbortSignal
@@ -35,6 +54,8 @@ export interface RequestOptions {
 }
 /** Implemented by the host adapter or the isolated MessageChannel adapter. No framework dependency. */
 export interface AppTransport {
+  nativeFilePicker?: boolean
+  onShortcut?(handle: (shortcut: string) => boolean): () => void
   getLayout?(): ApplicationLayout | null
   call<T>(
     method: HostMethod,
@@ -63,6 +84,7 @@ export function createAppClient(transport: AppTransport) {
   const authListeners = new Set<(session: ApplicationSession) => void>()
   const closeListeners = new Set<(reason: AppSdkError) => void>()
   const interactionListeners = new Set<() => void>()
+  const taskListeners = new Set<(tasks: ApplicationTask[]) => void>()
   const navigationListeners = new Set<
     (params: Record<string, string>) => void
   >()
@@ -86,8 +108,22 @@ export function createAppClient(transport: AppTransport) {
       controller.abort(reason)
     }
   }
+  const permissions = createPermissions(call)
+  const commands = createCommands(call)
+  const database = createDatabase(call, report)
+  const settings = createSettings(call)
+  const system = createSystemEvents(call, report)
+  const stopShortcuts = transport.onShortcut?.(commands.shortcut)
   const stopListening = transport.listen((event) => {
     if (closed) {
+      return
+    }
+    if (event.name === 'database.changed') {
+      database.receive(event.data)
+      return
+    }
+    system.receive(event)
+    if (event.name === 'runtime.system') {
       return
     }
     if (event.name === 'runtime.state') {
@@ -130,7 +166,19 @@ export function createAppClient(transport: AppTransport) {
       for (const listener of layoutListeners) {
         report(() => listener(transport.getLayout?.() ?? null))
       }
+    } else if (event.name === 'device.permissions.changed') {
+      permissions.notify(report)
+    } else if (event.name === 'settings.open') {
+      report(() => settings.open(event.data))
+    } else if (event.name === 'settings.cleared') {
+      settings.clear()
+    } else if (event.name === 'commands.run') {
+      report(() => commands.run(event.data))
     } else if (event.name === 'auth.changed') {
+      database.clear()
+      permissions.clear()
+      commands.clear()
+      settings.clear()
       for (const listener of stateListeners) {
         report(() => listener(event))
       }
@@ -146,6 +194,10 @@ export function createAppClient(transport: AppTransport) {
       }
       for (const listener of authListeners) {
         report(() => listener(event.data as ApplicationSession))
+      }
+    } else if (event.name === 'tasks.changed') {
+      for (const listener of taskListeners) {
+        report(() => listener(event.data as ApplicationTask[]))
       }
     } else if (event.name === 'runtime.navigation') {
       for (const listener of navigationListeners) {
@@ -179,9 +231,15 @@ export function createAppClient(transport: AppTransport) {
       return
     }
     closed = true
+    database.clear()
+    system.dispose()
     updateAbort?.abort()
     updateHandler = undefined
     abortRequests(reason)
+    permissions.clear()
+    stopShortcuts?.()
+    commands.clear()
+    settings.clear()
     stopListening()
     transport.close()
     for (const listener of closeListeners) {
@@ -190,6 +248,7 @@ export function createAppClient(transport: AppTransport) {
     authListeners.clear()
     closeListeners.clear()
     interactionListeners.clear()
+    taskListeners.clear()
     navigationListeners.clear()
     layoutListeners.clear()
     for (const listener of stateListeners) {
@@ -234,13 +293,20 @@ export function createAppClient(transport: AppTransport) {
     )
     try {
       controller.signal.throwIfAborted()
-      return await Promise.race([
+      const result = await Promise.race([
         transport.call<T>(method, args, {
           ...options,
           signal: controller.signal,
         }),
         cancelled,
       ])
+      if (method === 'runtime.context') {
+        const context = result as ApplicationContext
+        if (context?.capabilities) {
+          permissions.bind(context.capabilities.includes('device.access'))
+        }
+      }
+      return result
     } catch (error) {
       throw AppSdkError.from(error)
     } finally {
@@ -250,7 +316,79 @@ export function createAppClient(transport: AppTransport) {
       controller.signal.removeEventListener('abort', rejected)
     }
   }
+  async function localSources(request?: RequestOptions): Promise<FilePickerSource[]> {
+    try {
+      return await call<FilePickerSource[]>('files.localSources', {}, request)
+    } catch (error) {
+      // Earlier hosts can open a file without advertising individual sources.
+      if (error instanceof AppSdkError && ['CAPABILITY_UNAVAILABLE', 'METHOD_UNAVAILABLE'].includes(error.code)) {
+        return ['files']
+      }
+      throw error
+    }
+  }
   return {
+    dock: {
+      set: (status: ApplicationDockStatus) => call<void>('dock.set', status),
+      clear: () => call<void>('dock.set', {}),
+    },
+    system: { subscribe: system.subscribe },
+    settings: { register: settings.register },
+    commands: { register: commands.register },
+    tasks: {
+      onChange(listener: (tasks: ApplicationTask[]) => void) {
+        taskListeners.add(listener)
+        return () => taskListeners.delete(listener)
+      },
+      /** Detaching the observer must never cancel the host-owned job. */
+      async wait<T = unknown>(id: string): Promise<T> {
+        for (;;) {
+          let wake!: () => void
+          const changed = new Promise<void>((resolve) => {
+            wake = resolve
+          })
+          const listener = (rows: ApplicationTask[]) => {
+            const row = rows.find((item) => item.id === id)
+            if (!row || (row.status !== 'running' && row.status !== 'queued')) {
+              wake()
+            }
+          }
+          taskListeners.add(listener)
+          closeListeners.add(wake)
+          const timeout = setTimeout(wake, 15000)
+          try {
+            const task = await call<ApplicationTask<T>>('tasks.get', { id })
+            if (task.status === 'completed') {
+              return task.result!
+            }
+            if (task.status === 'failed') {
+              throw SdkErrorCode.TASK_FAILED(task.error)
+            }
+            if (task.status === 'cancelled') {
+              throw SdkErrorCode.REQUEST_CANCELLED()
+            }
+            await changed
+          } finally {
+            taskListeners.delete(listener)
+            closeListeners.delete(wake)
+            clearTimeout(timeout)
+          }
+        }
+      },
+      upload: (file: File, options?: { operationId: string }) => options
+        ? call<string>('tasks.submitOnce', { kind: 'upload', operationId: options.operationId, file })
+        : call<string>('tasks.upload', { file }),
+      download: (fileId: string, name: string, options?: { operationId: string }) => options
+        ? call<string>('tasks.submitOnce', { kind: 'download', operationId: options.operationId, fileId, name })
+        : call<string>('tasks.download', { fileId, name }),
+      start: (name: string, input: unknown, options?: { operationId: string }) => options
+        ? call<string>('tasks.submitOnce', { kind: 'processing', operationId: options.operationId, name, input })
+        : call<string>('tasks.start', { name, input }),
+      get: <T = unknown>(id: string) => call<ApplicationTask<T>>('tasks.get', { id }),
+      list: () => call<ApplicationTask[]>('tasks.list', {}),
+      cancel: (id: string) => call<void>('tasks.cancel', { id }),
+      retry: (id: string) => call<void>('tasks.retry', { id }),
+    },
     auth: {
       getSession: () => call<ApplicationSession>('auth.session', {}),
       async ensureSignedIn() {
@@ -299,10 +437,24 @@ export function createAppClient(transport: AppTransport) {
       }
     }),
     images: { process: processImage, dataUrl: imageDataUrl },
-    incomingShares: { take: () => call<{ id: string, text: string, files: File[] } | null>('shares.take', {}), acknowledge: (id: string) => call<boolean>('shares.ack', { id }) },
+    cooperation: {
+      async register(receivers: ApplicationReceivers) {
+        const registrationId = createApplicationRequestId()
+        await call<void>('cooperation.register', { receivers, registrationId })
+        return () => call<void>('cooperation.unregister', { registrationId })
+      },
+      openWith: (input: OpenWithInput, options?: Pick<RequestOptions, 'signal'>) =>
+        call<boolean>('cooperation.openWith', input, { ...options, timeoutMs: 120000 }),
+    },
+    links: { openWith: (url: string) => call<boolean>('links.openWith', { url }, { timeoutMs: 120000 }) },
+    incomingShares: { take: () => call<{ id: string, text: string, files: File[], url?: string, action?: SharedAction } | null>('shares.take', {}), acknowledge: (id: string) => call<boolean>('shares.ack', { id }) },
     clipboard: {
       read: () => call<{ text: string, image?: Blob } | null>('clipboard.access', { action: 'read' }, { timeoutMs: 120000 }),
       write: (value: string | Blob) => call<boolean>('clipboard.access', { action: 'write', value }, { timeoutMs: 120000 }),
+    },
+    actions: {
+      list: () => call<CrossApplicationAction[]>('actions.list', {}),
+      call: <T = unknown>(input: ApplicationActionCall, options?: Pick<RequestOptions, 'signal'>) => call<T>('actions.call', input, { ...options, timeoutMs: 120_000 }),
     },
     automation: {
       actions: () => call<InstalledApplicationAction[]>('automation.actions', {}),
@@ -325,10 +477,11 @@ export function createAppClient(transport: AppTransport) {
       save: (file: File) => call<boolean>('files.present', { action: 'save', file }, { timeoutMs: 120000 }),
       share: (file: File) => call<boolean>('files.present', { action: 'share', file }, { timeoutMs: 120000 }),
       preview: (file: File) => call<boolean>('files.present', { action: 'preview', file }, { timeoutMs: 120000 }),
+      localSources,
       /** A user-selected local File can be previewed or encrypted without any upload. */
-      selectLocal(options: FilePickOptions = {}, request: RequestOptions = {}) {
+      selectLocal: withPickerSources((options: FilePickOptions = {}, request: RequestOptions = {}) => {
         return call<File[]>('files.selectLocal', options, { timeoutMs: 120000, ...request })
-      },
+      }, transport.nativeFilePicker ? localSources : undefined),
       private: {
         pick(scope: PrivateFileScope, options: FilePickOptions = {}, request: RequestOptions = {}) {
           return call<ApplicationFile[]>('files.private.pick', { scope, options }, { timeoutMs: 120000, ...request })
@@ -438,7 +591,9 @@ export function createAppClient(transport: AppTransport) {
         }
       },
     },
+    capabilities: permissions.capabilities,
     permissions: {
+      ...permissions.permissions,
       async list() {
         return (await call<ApplicationContext>('runtime.context', {}))
           .permissions
@@ -449,6 +604,7 @@ export function createAppClient(transport: AppTransport) {
         ).permissions.includes(permission)
       },
     },
+    database: { open: database.open },
     storage: {
       get<T>(key: string) {
         return call<T | null>('storage.get', { key })
@@ -466,6 +622,13 @@ export function createAppClient(transport: AppTransport) {
       },
       async open(params: Record<string, string> = {}) {
         await call('navigation.open', { params })
+      },
+      /** Only pass stable, non-sensitive navigation identifiers. Null opts this window out. */
+      async setRestorePoint(params: Record<string, string> | null, windowTitle?: string, windowState?: Record<string, string>) {
+        await call('navigation.setRestorePoint', { params, ...(windowState && { windowState }), ...(windowTitle !== undefined && { windowTitle }) })
+      },
+      async openWindow(params: Record<string, string> = {}, title = '') {
+        await call('navigation.openWindow', { params, title })
       },
     },
     events: {
@@ -556,14 +719,20 @@ export function createAppClient(transport: AppTransport) {
   }
 }
 
+export type { Draft, WorkspaceState } from './workspace.js'
+
 export type {
   ApplicationContext,
   ApplicationLayout,
+  ApplicationReceivers,
   ApplicationSession,
+  ApplicationTask,
   ApplicationUpdateInfo,
   ApplicationUpdatePrompt,
   HostMethod,
   InstalledApplicationAction,
+  OpenWithInput,
   SafeAreaInsets,
+  SharedAction,
   ShortcutTemplateInput,
 } from '@t-box/app-contracts'

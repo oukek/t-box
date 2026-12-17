@@ -3,6 +3,8 @@ import { AppIcon, BrandMark } from '@t-box/ui-kit'
 import { computed, onMounted } from 'vue'
 import { localApplications } from '../../core/app-runtime/localApplications'
 import { navigateTab, openApplication } from '../../core/navigation'
+import { appleEnabled } from './appleLogin'
+import AppleLoginButton from './AppleLoginButton.vue'
 import { phoneFirst } from './loginEntry'
 import { phoneLogin, refreshPhoneLogin, showPhoneLogin } from './phoneLogin'
 import { refreshWechatAvailability, wechatAvailability } from './wechatAvailability'
@@ -36,6 +38,7 @@ onMounted(() => Promise.all([refreshPhoneLogin(), refreshWechatAvailability()]))
       <span class="login-gate-account-icon" aria-hidden="true"><AppIcon name="user" :size="25" /></span>
       <h2>登录 T方舟</h2>
       <p>登录你的账号，<br>在不同设备上继续自己的日常。</p>
+      <AppleLoginButton />
       <button
         v-if="(phoneFirst || !wechatAvailability.enabled) && phoneLogin.enabled"
         class="wechat-login-primary"
@@ -52,7 +55,7 @@ onMounted(() => Promise.all([refreshPhoneLogin(), refreshWechatAvailability()]))
         class="wechat-login-secondary"
         @click="showPhoneLogin"
       >切换短信登录</button>
-      <p v-if="wechatAvailability.checked && !wechatAvailability.enabled && !phoneLogin.enabled" class="auth-login-hint">暂时没有可用的登录方式，可先使用本地工具。</p>
+      <p v-if="!appleEnabled && wechatAvailability.checked && !wechatAvailability.enabled && !phoneLogin.enabled" class="auth-login-hint">暂时没有可用的登录方式，可先使用本地工具。</p>
       <span class="login-gate-note"><AppIcon name="lock" :size="13" />仅云端功能需要登录</span>
     </section>
   </div>

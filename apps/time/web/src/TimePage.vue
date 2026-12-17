@@ -10,10 +10,11 @@ import {
   validTimezone,
 } from '@t-box/time-contracts'
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { timeApi } from './api'
 import { ErrorCode } from './error-codes.js'
-import { application, identity, preferences } from './runtime'
+import { application, identity, preferences, runtime } from './runtime'
 import { durationLabel } from './stopwatch'
 import StopwatchPanel from './StopwatchPanel.vue'
 import TimeConversion from './TimeConversion.vue'
@@ -22,6 +23,7 @@ import '@t-box/ui-kit/temporal.css'
 import './time.css'
 
 const props = defineProps<{
+  timerId?: string
   tab?: string
   timezone?: string
   openRevision?: number
@@ -76,8 +78,11 @@ let tick: ReturnType<typeof setInterval> | undefined
 let poll: ReturnType<typeof setInterval> | undefined
 let loadId = 0
 watch(
-  () => [props.tab, props.timezone, props.openRevision],
+  () => [props.timerId, props.tab, props.timezone, props.openRevision],
   () => {
+    if (props.timerId && identity.signedIn && synced.value) {
+      void refresh()
+    }
     tab.value = props.tab ?? 'clock'
     zone.value = props.timezone ?? deviceZone
   },
@@ -105,6 +110,20 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
+watch([tab, zone, () => props.timerId], ([tab, timezone, timerId]) => {
+  void application.client.navigation.setRestorePoint({ tab, timezone, ...(timerId && tab === 'timers' && { timerId }) }).catch(() => {})
+}, { immediate: true })
+const targetTimer = useTemplateRef<HTMLElement>('timerList')
+watch(() => [timers.value, props.timerId, props.openRevision] as const, async (_, previous) => {
+  if (!props.timerId || !synced.value || tab.value !== 'timers') {
+    return
+  }
+  await nextTick()
+  const el = targetTimer.value?.querySelector('.time-timer-target')
+  if (previous?.[1] !== props.timerId || previous?.[2] !== props.openRevision || !previous?.[0]?.length) {
+    el?.scrollIntoView({ block: 'nearest' })
+  }
+})
 function restoreClocks() {
   try {
     const saved = preferences.clocks
@@ -166,29 +185,47 @@ async function refresh() {
     }
   }
 }
-function foreground() {
-  if (document.visibilityState === 'visible') {
+let foreground = true
+const stopLifecycle = application.client.system.subscribe('lifecycle', (state) => {
+  const active = state === 'active'
+  if (active && !foreground) {
     now.value = Date.now()
     void refresh()
   }
-}
-onMounted(() => {
-  void refresh()
+  foreground = active
+})
+const reminders = useTemplateRef<InstanceType<typeof ReminderSettings>>('reminders')
+const settings = application.client.settings.register([{
+  id: 'reminders',
+  title: '提醒设置',
+  async open() {
+    tab.value = 'timers'
+    await nextTick()
+    reminders.value?.reveal()
+  },
+}]).catch(() => undefined)
+watch(() => runtime.sleeping, (sleeping, _, onCleanup) => {
+  if (sleeping) {
+    return
+  }
+  now.value = Date.now()
   tick = setInterval(() => {
     now.value = Date.now()
   }, 250)
   poll = setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (foreground) {
       void refresh()
     }
   }, 15000)
-  document.addEventListener('visibilitychange', foreground)
-})
+  onCleanup(() => {
+    clearInterval(tick)
+    clearInterval(poll)
+  })
+}, { immediate: true })
 onBeforeUnmount(() => {
+  void settings.then((group) => group?.dispose()).catch(() => {})
   loadId++
-  clearInterval(tick)
-  clearInterval(poll)
-  document.removeEventListener('visibilitychange', foreground)
+  stopLifecycle()
 })
 function clockSnap(z: string) {
   return timeSnapshot(z, new Date(now.value + offset.value))
@@ -384,12 +421,13 @@ async function remove() {
           <AppIcon name="plus" :size="16" />新建
         </button>
       </div>
-      <div class="time-timer-grid">
+      <p v-if="timerId && synced && !timers.some(t => t.id === timerId)" role="status">该倒计时已删除或无法访问。</p>
+      <div ref="timerList" class="time-timer-grid">
         <article
           v-for="timer in liveTimers"
           :key="timer.id"
           class="time-timer"
-          :class="timer.status"
+          :class="[timer.status, { 'time-timer-target': timer.id === timerId }]"
         >
           <header>
             <strong>{{ timer.label }}</strong><button
@@ -442,7 +480,7 @@ async function remove() {
       <p v-if="!timers.length" class="temporal-empty">
         专注、休息、烹饪，给每件事一段时间。
       </p>
-      <ReminderSettings />
+      <ReminderSettings ref="reminders" />
       <p class="temporal-note">
         倒计时保存在账号中，刷新不会重置。网页关闭后不提醒；App
         系统提醒需授权且受系统限制。
@@ -458,29 +496,29 @@ async function remove() {
     >
       <form class="temporal-editor" @submit.prevent="create">
         <fieldset :disabled="busy">
-          <label class="temporal-field">名称<input
+          <label class="temporal-field">名称<FormControl
             v-model="label"
             aria-label="倒计时名称"
             maxlength="100"
             placeholder="例如：专注阅读"
-          ></label>
+          /></label>
           <div class="time-duration-fields">
-            <label>小时<input
+            <label>小时<FormControl
               v-model="hours"
               inputmode="numeric"
               aria-label="倒计时小时"
               maxlength="3"
-            ></label><label>分钟<input
+            /></label><label>分钟<FormControl
               v-model="minutes"
               inputmode="numeric"
               aria-label="倒计时分钟"
               maxlength="2"
-            ></label><label>秒<input
+            /></label><label>秒<FormControl
               v-model="seconds"
               inputmode="numeric"
               aria-label="倒计时秒"
               maxlength="2"
-            ></label>
+            /></label>
           </div>
           <div class="time-presets">
             <button
@@ -554,12 +592,12 @@ async function remove() {
         </button>
       </div>
       <form class="temporal-inline" @submit.prevent="addZone(customZone)">
-        <input
+        <FormControl
           v-model="customZone"
           aria-label="自定义 IANA 时区"
           placeholder="例如 Pacific/Honolulu"
           maxlength="80"
-        ><button class="temporal-text-button">添加</button>
+        /><button class="temporal-text-button">添加</button>
       </form>
       <p
         v-if="error"

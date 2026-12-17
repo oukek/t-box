@@ -1,4 +1,13 @@
+export interface CategoryGroup {
+  id: string
+  type: 'income' | 'expense'
+  label: string
+  sortOrder: number
+}
+
 export interface CategoryPreset {
+  groupId?: string
+  groupLabel?: string
   id: string
   type: 'income' | 'expense'
   label: string

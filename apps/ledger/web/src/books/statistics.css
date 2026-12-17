@@ -297,3 +297,16 @@
 .statistics-charts.single {
   grid-template-columns: 1fr;
 }
+
+.statistics-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.statistics-totals article small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}

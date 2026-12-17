@@ -27,6 +27,30 @@ export const operationsSchema: DatabaseSchema = {
       reminders_at datetime(3) NOT NULL,
       PRIMARY KEY (user_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+  }, {
+    id: '2026-12-13.notification-push',
+    tables: [`CREATE TABLE notification_devices (
+      binding_id char(36) NOT NULL PRIMARY KEY,
+      address_hash char(64) NOT NULL,
+      session_hash char(64) NOT NULL,
+      user_id char(36) NOT NULL,
+      channel varchar(8) NOT NULL,
+      subscription json NOT NULL,
+      muted json NOT NULL,
+      started_at datetime(3) NOT NULL DEFAULT (utc_timestamp(3)),
+      UNIQUE KEY push_address (address_hash),
+      KEY push_session (session_hash),
+      KEY push_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`, `CREATE TABLE notification_deliveries (
+      binding_id char(36) NOT NULL,
+      notification_id char(36) NOT NULL,
+      attempts tinyint unsigned NOT NULL DEFAULT 0,
+      retry_at datetime(3) DEFAULT (utc_timestamp(3)),
+      created_at datetime(3) NOT NULL DEFAULT (utc_timestamp(3)),
+      PRIMARY KEY (binding_id,notification_id),
+      KEY push_retry (retry_at),
+      KEY push_expiry (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
   }],
   tables: [
     `CREATE TABLE notification_watermark (

@@ -4,12 +4,12 @@ import type { ConfigurationService } from '../admin/service.js'
 import type { PlatformService } from '../platform/service.js'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { DatabaseChatProvider } from '../admin/runtime.js'
 import { applicationActor } from '../application-platform/actor-context.js'
 import { publicRunError } from '../chat/errors.js'
 import { ErrorCode } from '../error-codes.js'
 import { ApplicationFiles } from '../resources/application-files.js'
 import { downloadImage } from '../resources/image-output.js'
+import { meteredApplicationText } from './metered-text.js'
 
 /** Creates a narrow capability port bound to the authenticated invocation, never browser-supplied identity. */
 export function creativeServices(platform: Pick<PlatformService, 'applications' | 'resources' | 'billing' | 'providerConcurrency' | 'images'>, configuration: ConfigurationService | undefined, appId: string, r: BackendInvocation): CreativeServices {
@@ -22,14 +22,7 @@ export function creativeServices(platform: Pick<PlatformService, 'applications' 
   }
   const files = new ApplicationFiles(platform.applications, platform.resources)
   return {
-    async text(input, signal) {
-      const model = await new DatabaseChatProvider(configuration, platform.billing, platform.providerConcurrency).forRun({ supportsVision: input.supportsVision })
-      let output = ''
-      await model.next({ history: [{ role: 'user', content: input.content }], instructions: input.instructions, tools: [], signal, onDelta: (value) => {
-        output += value
-      }, localDate: new Date().toISOString().slice(0, 10), execution: { operationId: randomUUID(), userId: actor.user.id, agentId: r.appId, purpose: 'response' } })
-      return output
-    },
+    text: (input, signal) => meteredApplicationText({ configuration, billing: platform.billing, concurrency: platform.providerConcurrency }, { userId: actor.user.id, appId: r.appId, operationId: randomUUID() }, input, signal),
     original: (id) => files.read(actor, r.appId, id),
     readAuthorized: async (id, authorize) => (await platform.resources.readForApplication(id, authorize)).bytes,
     download: downloadImage,

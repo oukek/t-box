@@ -7,6 +7,13 @@
   --tbox-content-safe-right: var(--tbox-safe-right);
   --tbox-content-safe-bottom: var(--tbox-safe-bottom);
   --tbox-content-safe-left: var(--tbox-safe-left);
+  --tbox-topbar-bottom: var(--tbox-safe-top);
+  --desktop-controls-gap: 10px;
+  --desktop-control-height: 36px;
+  --tbox-toast-anchor: var(--tbox-topbar-bottom);
+}
+:root:has(.workspace-plane--desktop .os-desktop:not([inert]) .desktop-controls button) {
+  --tbox-toast-anchor: calc(var(--tbox-topbar-bottom) + var(--desktop-controls-gap) + var(--desktop-control-height));
 }
 .super-app,
 .super-app.super-app--detail {
@@ -17,8 +24,8 @@
   position: absolute;
   z-index: 4;
   top: var(--tbox-safe-top);
-  left: max(20px, env(safe-area-inset-left));
-  right: max(20px, env(safe-area-inset-right));
+  left: max(20px, var(--tbox-safe-left));
+  right: max(20px, var(--tbox-safe-right));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -80,9 +87,12 @@
 .super-app .desktop-clock {
   margin: 24px 4px 32px;
 }
+.super-app .desktop-controls {
+  top: calc(var(--tbox-topbar-bottom) + var(--desktop-controls-gap));
+  right: max(24px, var(--tbox-safe-right));
+}
 .super-app .desktop-control {
-  top: calc(96px + var(--tbox-safe-top));
-  right: 32px;
+  min-height: var(--desktop-control-height);
 }
 @media (min-width: 768px) {
   .super-app .workspace-plane {
@@ -110,9 +120,6 @@
   }
   .desktop-topbar__actions {
     gap: 6px;
-  }
-  .super-app .desktop-control {
-    right: 20px;
   }
 }
 
@@ -206,8 +213,8 @@
     font-size: clamp(52px, 16vw, 70px);
   }
   .desktop-topbar {
-    left: 12px;
-    right: 12px;
+    left: max(12px, var(--tbox-safe-left));
+    right: max(12px, var(--tbox-safe-right));
     gap: 5px;
   }
   .desktop-brand {
@@ -226,13 +233,22 @@
   .desktop-account > span:last-child {
     display: none;
   }
+  .super-app .desktop-controls {
+    right: max(12px, var(--tbox-safe-right));
+  }
+  .super-app .os-desktop:has(.desktop-controls button) {
+    padding-top: calc(var(--tbox-topbar-bottom) + 52px);
+  }
 }
 @media (max-height: 550px) {
   .desktop-topbar {
     height: 42px;
   }
   .super-app .os-desktop {
-    padding-top: calc(46px + var(--tbox-safe-top));
+    padding-top: calc(var(--tbox-topbar-bottom) + 8px);
+  }
+  .super-app .os-desktop:has(.desktop-controls button) {
+    padding-top: calc(var(--tbox-topbar-bottom) + 52px);
   }
   .super-app .desktop-clock {
     margin: 2px 0 8px;
@@ -383,32 +399,79 @@
   min-height: 44px;
   cursor: pointer;
 }
-.app-window:not(.expanded) {
-  --win-w: calc(100vw - clamp(56px, 9vw, 144px));
-  --win-h: 85dvh;
+/* The plane is the containing block for every desktop window and its stacking order. */
+.window-plane--desktop {
+  position: absolute;
+  isolation: isolate;
+  z-index: 4;
+  inset: var(--shell-menu-height) var(--tbox-safe-right) calc(var(--tbox-safe-bottom) + var(--dock-space, 0px))
+    var(--tbox-safe-left);
+  pointer-events: none;
 }
-@media (min-width: 800px) {
-  .app-window[data-window-bar='shown']:not(.expanded) {
-    width: var(--win-w);
-    height: var(--win-h);
-    inset: auto;
-    left: clamp(calc(80px - var(--win-w)), calc((100vw - var(--win-w)) / 2 + var(--offset-x)), calc(100vw - 144px));
-    top: clamp(0px, calc((100dvh - var(--win-h)) / 2 + var(--offset-y)), calc(100dvh - 36px));
-    border-radius: 14px;
-    overflow: hidden;
-    box-shadow: 0 12px 55px #07182f55;
-  }
+.window-plane--desktop .app-window {
+  position: absolute;
+  inset: auto;
+  padding-top: 0;
+  pointer-events: auto;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 12px 55px #07182f55;
 }
-@media (max-width: 799px) {
-  .native-desktop-window:not(.expanded) {
-    width: 92vw;
-    height: 90dvh;
-    inset: auto;
-    left: clamp(calc(80px - 92vw), calc(4vw + var(--offset-x)), calc(100vw - 144px));
-    top: clamp(0px, calc(5dvh + var(--offset-y)), calc(100dvh - 36px));
-    border-radius: 12px;
-    overflow: hidden;
-  }
+.window-plane--desktop .app-window.expanded {
+  border-radius: 0;
+}
+/* Keep fast pointer movements in the shell across sandboxed frame boundaries. */
+.window-plane--dragging iframe {
+  pointer-events: none;
+}
+.window-resize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.window-resize--n,
+.window-resize--s {
+  inset-inline: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.window-resize--e,
+.window-resize--w {
+  inset-block: 10px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.window-resize--n,
+.window-resize--ne,
+.window-resize--nw {
+  top: 0;
+}
+.window-resize--e,
+.window-resize--ne,
+.window-resize--se {
+  right: 0;
+}
+.window-resize--s,
+.window-resize--se,
+.window-resize--sw {
+  bottom: 0;
+}
+.window-resize--w,
+.window-resize--sw,
+.window-resize--nw {
+  left: 0;
+}
+.window-resize--ne,
+.window-resize--sw {
+  width: 10px;
+  height: 10px;
+  cursor: nesw-resize;
+}
+.window-resize--nw,
+.window-resize--se {
+  width: 10px;
+  height: 10px;
+  cursor: nwse-resize;
 }
 
 @media (min-width: 1024px) {
@@ -430,12 +493,12 @@
 }
 .desktop-topbar.desktop-topbar--menu {
   position: fixed;
-  z-index: 30;
+  z-index: 40;
   inset: 0 0 auto;
   height: calc(44px + var(--tbox-safe-top));
   max-width: none;
   padding: var(--tbox-safe-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
-  background: rgb(18 33 43 / 26%);
+  background: rgb(18 33 43 / 68%);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid #ffffff24;
   color: #f5faf8;
@@ -465,15 +528,6 @@
 .desktop-topbar--menu .desktop-account:hover {
   background: #193a2710;
 }
-.super-app--menubar .app-window {
-  top: var(--shell-menu-height);
-  padding-top: 0;
-}
-.super-app--menubar .app-window:not(.expanded) {
-  --win-h: min(85dvh, calc(var(--visible-height, 100dvh) - var(--shell-menu-height) - 16px));
-  max-height: calc(var(--visible-height, 100dvh) - var(--shell-menu-height) - 8px);
-  top: clamp(var(--shell-menu-height), calc((100dvh - var(--win-h)) / 2 + var(--offset-y)), calc(100dvh - 36px));
-}
 .super-app--menubar .os-desktop {
   padding-top: calc(var(--shell-menu-height) + 12px);
 }
@@ -483,6 +537,7 @@
 }
 
 .super-app--menubar .workspace-plane {
+  position: relative;
   isolation: isolate;
 }
 .desktop-wallpaper--strip {
@@ -508,23 +563,24 @@
 }
 
 .super-app--menubar .desktop-topbar--menu {
-  background: #f6f7f8;
-  color: #283548;
-  border-bottom-color: #dce1e6;
+  background: rgb(18 33 43 / 68%);
+  color: #f5faf8;
+  border-bottom-color: #ffffff24;
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
 }
 .desktop-topbar--menu .desktop-brand-mark {
-  color: #34566a;
+  color: inherit;
 }
 .desktop-topbar--menu :is(.desktop-action, .desktop-account, .application-menu-trigger):hover {
-  background: #e8ecf1;
+  background: #ffffff24;
 }
 .super-app--menubar .os-desktop {
   max-width: none;
   padding-top: calc(var(--shell-menu-height) + clamp(64px, 15vh, 132px));
 }
-.super-app--menubar .desktop-control {
-  top: calc(var(--shell-menu-height) + 14px);
-  right: 28px;
+.super-app--menubar .desktop-controls {
+  right: max(28px, var(--tbox-safe-right));
 }
 .super-app--menubar .desktop-shelf {
   width: min(810px, 100%);
@@ -536,4 +592,18 @@
   .super-app--menubar .desktop-app-launch {
     gap: 10px;
   }
+}
+
+.super-app--dock {
+  --dock-space: 66px;
+}
+.super-app--dock .os-desktop {
+  padding-bottom: calc(var(--dock-space) + var(--tbox-safe-bottom));
+}
+
+/* Docked AI and the window plane share the workspace margins. */
+.super-app--assistant-docked > .workspace-plane {
+  margin-left: var(--assistant-space-left);
+  margin-right: var(--assistant-space-right);
+  width: calc(100% - var(--assistant-space-left) - var(--assistant-space-right));
 }

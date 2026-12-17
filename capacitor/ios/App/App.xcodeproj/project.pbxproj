@@ -21,6 +21,8 @@
 		B70100000000000000000001 /* tbox-packages in Resources */ = {isa = PBXBuildFile; fileRef = B70100000000000000000002 /* tbox-packages */; };
 		C80100000000000000000001 /* TBoxIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000002 /* TBoxIntents.swift */; };
 		C80100000000000000000003 /* TBoxBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000005 /* TBoxBridgeViewController.swift */; };
+		C81200000000000000000003 /* WindowCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81200000000000000000005 /* WindowCompositor.swift */; };
+		C81100000000000000000003 /* RuntimeWebViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81100000000000000000005 /* RuntimeWebViews.swift */; };
 		C80100000000000000000004 /* NativeBridgePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80100000000000000000006 /* NativeBridgePolicy.swift */; };
 		C80200000000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C80200000000000000000002 /* InfoPlist.strings */; };
 		E9E121BBDBA4BFDF1A6943B1 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE5301406DEB0B9B60528106 /* ShareViewController.swift */; };
@@ -69,6 +71,8 @@
 		B70100000000000000000002 /* tbox-packages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "tbox-packages"; sourceTree = "<group>"; };
 		C80100000000000000000002 /* TBoxIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxIntents.swift; sourceTree = "<group>"; };
 		C80100000000000000000005 /* TBoxBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxBridgeViewController.swift; sourceTree = "<group>"; };
+		C81200000000000000000005 /* WindowCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../../native/apple/WindowCompositor.swift; sourceTree = SOURCE_ROOT; };
+		C81100000000000000000005 /* RuntimeWebViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../../native/apple/RuntimeWebViews.swift; sourceTree = SOURCE_ROOT; };
 		C80100000000000000000006 /* NativeBridgePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridgePolicy.swift; sourceTree = "<group>"; };
 		C80200000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		C80200000000000000000004 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
@@ -155,6 +159,8 @@
 				C80100000000000000000002 /* TBoxIntents.swift */,
 				C80100000000000000000006 /* NativeBridgePolicy.swift */,
 				C80100000000000000000005 /* TBoxBridgeViewController.swift */,
+				C81200000000000000000005 /* WindowCompositor.swift */,
+				C81100000000000000000005 /* RuntimeWebViews.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -324,6 +330,8 @@
 				C80100000000000000000001 /* TBoxIntents.swift in Sources */,
 				C80100000000000000000004 /* NativeBridgePolicy.swift in Sources */,
 				C80100000000000000000003 /* TBoxBridgeViewController.swift in Sources */,
+				C81200000000000000000003 /* WindowCompositor.swift in Sources */,
+				C81100000000000000000003 /* RuntimeWebViews.swift in Sources */,
 				9582B6852FE996820072D4E8 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -489,6 +497,7 @@
 			baseConfigurationReference = FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ARK_APS_ENVIRONMENT = development;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -510,6 +519,7 @@
 			baseConfigurationReference = AF51FD2D460BCFE21FA515B2 /* Pods-App.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ARK_APS_ENVIRONMENT = production;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;

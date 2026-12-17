@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BabyInput, BabyTheme } from '@t-box/baby-diary-contracts'
 import { babyThemeNames, babyThemes, resolveBabyTheme } from '@t-box/baby-diary-contracts'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed } from 'vue'
 
 const props = defineProps<{ modelValue: BabyTheme | null, sex: BabyInput['sex'] }>()
@@ -15,11 +16,11 @@ function toggleAutomatic(event: Event) {
   <fieldset class="theme-picker">
     <legend>档案主题 · 可选</legend>
     <label class="check-row">
-      <input
+      <FormControl
         type="checkbox"
         :checked="modelValue === null"
         @change="toggleAutomatic"
-      >跟随性别自动选择
+      />跟随性别自动选择
     </label>
     <div
       class="theme-options"
@@ -32,13 +33,14 @@ function toggleAutomatic(event: Event) {
         class="theme-option"
         :class="{ selected: modelValue === theme }"
       >
-        <input
+        <FormControl
+          flat
           type="radio"
           name="baby-profile-theme"
           :value="theme"
           :checked="modelValue === theme"
           @change="emit('update:modelValue', theme)"
-        >
+        />
         <span
           class="theme-swatch"
           :data-baby-theme="theme"

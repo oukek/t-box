@@ -1,0 +1,18 @@
+const labClient = connection.client
+const report = (value) => labClient.storage.get('lab.' + value).catch(() => {})
+labClient.runtime.onNavigate(async ({ value }) => {
+  if (!value) return
+  try {
+    if (value === '801') {
+      const handlers = window.webkit?.messageHandlers
+      const privileged = handlers?.testHost || handlers?.bridge || window.__TAURI_INTERNALS__
+      const context = await labClient.runtime.getContext()
+      await report(!privileged && context.access === 'local' ? 'isolated' : 'failed')
+      return
+    }
+    if (value !== '0') await labClient.storage.set('isolation', value)
+    await report(await labClient.storage.get('isolation'))
+  } catch (error) {
+    await report(error.code)
+  }
+})

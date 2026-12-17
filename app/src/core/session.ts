@@ -86,6 +86,7 @@ export function enterAccountSession(session: UserSession) {
   }
   // Switching requires durable storage; never continue old application instances with a new token.
   localStorage.setItem(storageKey, session.token)
+  window.dispatchEvent(new window.Event('ark-account-leaving'))
   clearLocalAccount(state.user.id)
   saveLocalProfile(session.user)
   location.reload()
@@ -97,6 +98,7 @@ window.addEventListener('storage', (event) => {
     if (!event.newValue) {
       setSession(null)
     } else {
+      window.dispatchEvent(new window.Event('ark-account-leaving'))
       location.reload()
     }
   }

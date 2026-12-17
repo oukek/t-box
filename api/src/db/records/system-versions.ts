@@ -64,7 +64,7 @@ export const SystemWebCandidate = new EntitySchema<WebCandidate>({
     state: { type: 'varchar', length: 16 },
     files: { type: 'int', unsigned: true },
     bytes: { type: 'int', unsigned: true },
-    createdAt: { name: 'created_at', type: 'datetime', precision: 3, createDate: true },
+    createdAt: { name: 'created_at', type: 'datetime', precision: 3, createDate: true, default: () => 'CURRENT_TIMESTAMP(3)' },
     actor: { type: 'varchar', length: 64, nullable: true },
   },
 })
@@ -101,7 +101,7 @@ export const SystemDesktopCandidate = new EntitySchema<DesktopCandidate>({
     core: { type: 'json' },
     notes: { type: 'varchar', length: 1000 },
     state: { type: 'varchar', length: 16 },
-    createdAt: { name: 'created_at', type: 'datetime', precision: 3, createDate: true },
+    createdAt: { name: 'created_at', type: 'datetime', precision: 3, createDate: true, default: () => 'CURRENT_TIMESTAMP(3)' },
     actor: { type: 'varchar', length: 64, nullable: true },
   },
 })

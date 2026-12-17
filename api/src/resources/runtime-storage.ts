@@ -6,9 +6,11 @@ export function runtimeResourceStorage(root: string) {
   const options = resourceStorageSettings()
   const local = { id: 'local', storage: new LocalResourceStorage(root) }
   if (!options) {
-    return new ResourceStorageRegistry('local', [local])
+    const restricted = { id: 'private-local', storage: local.storage }
+    return new ResourceStorageRegistry('local', [local, restricted], restricted.id)
   }
   const id = ossResourceBackend(options)
   const remote = { id, storage: new OssResourceStorage(options) }
-  return new ResourceStorageRegistry(id, process.env.NODE_ENV === 'production' ? [remote] : [local, remote])
+  const restricted = { id: `private-${id}`, storage: new OssResourceStorage({ ...options, private: true }) }
+  return new ResourceStorageRegistry(id, process.env.NODE_ENV === 'production' ? [remote, restricted] : [local, remote, restricted], restricted.id)
 }

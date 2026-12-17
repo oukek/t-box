@@ -227,15 +227,3 @@ export async function importBook(
   return validateBook({ version: 1, activeSheetId: sheets[0]?.id, sheets })
     .sheets
 }
-export function download(buffer: ArrayBuffer, name: string) {
-  const url = URL.createObjectURL(
-    new Blob([buffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    }),
-  )
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 10000)
-}

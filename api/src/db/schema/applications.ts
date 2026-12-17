@@ -2,6 +2,109 @@ import type { DatabaseSchema } from '@t-box/server-foundation/persistence/schema
 
 export const applicationsSchema: DatabaseSchema = {
   id: 'applications',
+  extensions: [{
+    id: '2026-12-13.application-sync-documents',
+    tables: [`CREATE TABLE application_sync_documents (
+      user_id char(36) NOT NULL,
+      app_id varchar(64) NOT NULL,
+      db_name varchar(64) NOT NULL,
+      collection_name varchar(64) NOT NULL,
+      record_id varchar(128) NOT NULL,
+      revision bigint unsigned NOT NULL,
+      document mediumtext DEFAULT NULL,
+      operation_id varchar(80) NOT NULL,
+      fingerprint char(64) NOT NULL,
+      PRIMARY KEY (user_id,app_id,db_name,collection_name,record_id),
+      KEY sync_cursor (user_id,app_id,db_name,collection_name,revision)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`],
+  }, {
+    id: '2026-12-13.application-sync-binary-keys-and-usage',
+    alterations: [{
+      table: 'application_sync_documents',
+      // VARCHAR limits characters, VARBINARY limits bytes. Also reject distinct
+      // owners that would share a quota after changing the collation.
+      unsafeRows: `SELECT 1 FROM application_sync_documents
+        GROUP BY user_id COLLATE utf8mb4_unicode_ci, app_id COLLATE utf8mb4_unicode_ci
+        HAVING MAX(OCTET_LENGTH(db_name)) > 64 OR MAX(OCTET_LENGTH(collection_name)) > 64
+          OR MAX(OCTET_LENGTH(record_id)) > 128 OR COUNT(DISTINCT BINARY user_id, BINARY app_id) > 1
+        LIMIT 1`,
+      sql: `ALTER TABLE application_sync_documents
+        CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+        MODIFY db_name varbinary(64) NOT NULL,
+        MODIFY collection_name varbinary(64) NOT NULL,
+        MODIFY record_id varbinary(128) NOT NULL`,
+    }],
+    tables: [`CREATE TABLE application_sync_usage (
+      user_id char(36) NOT NULL,
+      app_id varchar(64) NOT NULL,
+      records int unsigned NOT NULL,
+      payload_bytes bigint unsigned NOT NULL,
+      PRIMARY KEY (user_id,app_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+    // Deleted documents retain a revision and count as records, with zero bytes.
+    statements: [{
+      sql: `INSERT INTO application_sync_usage (user_id,app_id,records,payload_bytes)
+        SELECT user_id,app_id,COUNT(*),COALESCE(SUM(OCTET_LENGTH(document)),0)
+        FROM application_sync_documents GROUP BY user_id,app_id`,
+    }],
+  }, {
+    id: '2026-12-13.application-task-claims',
+    tables: [`CREATE TABLE application_task_claims (
+      user_id char(36) NOT NULL,
+      app_id varchar(64) NOT NULL,
+      generation bigint unsigned NOT NULL,
+      operation_hash binary(32) NOT NULL,
+      owner_hash binary(32) NOT NULL,
+      created_at datetime(3) NOT NULL DEFAULT (utc_timestamp(3)),
+      PRIMARY KEY (user_id,app_id,generation,operation_hash)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+  }, {
+    id: '2026-12-13.application-transfer-leases',
+    tables: [`CREATE TABLE application_transfer_runs (
+      id char(36) NOT NULL PRIMARY KEY,
+      user_id char(36) NOT NULL,
+      app_id varchar(64) NOT NULL,
+      generation bigint unsigned NOT NULL,
+      operation_hash binary(32) NOT NULL,
+      input_hash binary(32) NOT NULL,
+      owner_hash binary(32) NOT NULL,
+      kind varchar(12) NOT NULL,
+      epoch int unsigned NOT NULL DEFAULT 1,
+      expires_at datetime(3) NOT NULL,
+      progress tinyint unsigned NOT NULL DEFAULT 0,
+      status varchar(16) NOT NULL DEFAULT 'running',
+      result_id char(36) DEFAULT NULL,
+      updated_at datetime(3) NOT NULL DEFAULT (utc_timestamp(3)),
+      UNIQUE KEY transfer_operation (user_id,app_id,generation,operation_hash),
+      KEY transfer_feed (user_id,updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+  }, {
+    id: '2026-12-13.application-processing',
+    tables: [`CREATE TABLE application_processing (
+      id char(36) NOT NULL PRIMARY KEY,
+      user_id char(36) NOT NULL,
+      app_id varchar(64) NOT NULL,
+      generation bigint unsigned NOT NULL,
+      release_id varchar(80) NOT NULL,
+      name varchar(64) NOT NULL,
+      input_hash binary(32) NOT NULL,
+      operation_hash binary(32) NOT NULL,
+      progress tinyint unsigned NOT NULL DEFAULT 0,
+      status varchar(16) NOT NULL DEFAULT 'running',
+      output json DEFAULT NULL,
+      created_at datetime(3) NOT NULL DEFAULT (utc_timestamp(3)),
+      UNIQUE KEY processing_operation (user_id,app_id,generation,operation_hash),
+      KEY processing_recent (user_id,app_id,created_at),
+      KEY processing_expiry (status,created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+  }, {
+    id: '2026-12-15.application-processing-leases',
+    tables: [`CREATE TABLE application_processing_leases (
+      task_id char(36) NOT NULL PRIMARY KEY,
+      lease_until datetime(3) NOT NULL,
+      KEY processing_lease_expiry (lease_until)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+  }],
   tables: [
     `CREATE TABLE application_build_imports (
       app_id varchar(64) NOT NULL,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AppIcon } from '@t-box/ui-kit'
+import AppleLoginButton from './AppleLoginButton.vue'
 import { phoneLogin } from './phoneLogin'
 import { wechatAvailability } from './wechatAvailability'
 
@@ -8,6 +9,7 @@ defineEmits<{ change: [method: 'phone' | 'wechat'] }>()
 </script>
 
 <template>
+  <AppleLoginButton :disabled="disabled" />
   <nav
     v-if="phoneLogin.enabled && wechatAvailability.enabled"
     class="login-methods"

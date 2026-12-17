@@ -2,11 +2,30 @@ use reqwest::blocking::Client;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs,
     io::Read,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, Weak},
     time::Duration,
 };
+
+// A slow download must not hold up repairs for unrelated applications.
+#[derive(Default)]
+pub struct PackageWrites(Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>);
+
+impl PackageWrites {
+    pub fn for_dir(&self, dir: &Path) -> Result<Arc<Mutex<()>>, String> {
+        let mut locks = self.0.lock().map_err(|_| "资源缓存不可用")?;
+        if let Some(existing) = locks.get(dir).and_then(Weak::upgrade) {
+            return Ok(existing);
+        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(Mutex::new(()));
+        locks.insert(dir.to_owned(), Arc::downgrade(&lock));
+        Ok(lock)
+    }
+}
 
 const MAX_FILE: usize = 5 * 1024 * 1024;
 const MAX_PACKAGE: usize = 20 * 1024 * 1024;
@@ -81,9 +100,96 @@ fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+pub type Files = serde_json::Map<String, serde_json::Value>;
+
+fn bounded_read(path: &Path, limit: usize) -> Option<Vec<u8>> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > limit as u64 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
+
+pub fn read_verified(dir: &Path, path: &str, files: &Files) -> Option<Vec<u8>> {
+    let expected = files.get(path)?.as_str()?;
+    let bytes = bounded_read(&dir.join(path), MAX_FILE)?;
+    (hash(&bytes) == expected).then_some(bytes)
+}
+
+// Older installations persisted only the digest. Reconstruct their manifest
+// offline and accept it only when it matches the authorized package digest.
+fn legacy_files(dir: &Path, prefix: &str, files: &mut Files, remaining: &mut usize) -> Option<()> {
+    let mut entries = fs::read_dir(dir)
+        .ok()?
+        .take(2002)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if entries.len() > 2001 {
+        return None;
+    }
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = format!("{}{}", prefix, entry.file_name().to_str()?);
+        if path == COMPLETE {
+            continue;
+        }
+        if !valid_file(&path) || files.len() >= 2000 {
+            return None;
+        }
+        if entry.file_type().ok()?.is_dir() {
+            legacy_files(&entry.path(), &format!("{path}/"), files, remaining)?;
+        } else {
+            let bytes = bounded_read(&entry.path(), MAX_FILE.min(*remaining))?;
+            *remaining -= bytes.len();
+            files.insert(path, hash(&bytes).into());
+        }
+    }
+    Some(())
+}
+
+pub fn verified_files(dir: &Path, digest: &str, bundled: bool) -> Option<Files> {
+    inspect_files(dir, digest, bundled).map(|(files, _)| files)
+}
+
+pub fn inspect_files(dir: &Path, digest: &str, bundled: bool) -> Option<(Files, usize)> {
+    let marker = if bundled {
+        dir.with_extension("complete")
+    } else {
+        dir.join(COMPLETE)
+    };
+    let bytes = bounded_read(&marker, MAX_MANIFEST)?;
+    let mut remaining = MAX_PACKAGE;
+    if bytes == digest.as_bytes() {
+        let mut files = Files::new();
+        legacy_files(dir, "", &mut files, &mut remaining)?;
+        return (files.contains_key("index.html")
+            && hash(&serde_json::to_vec(&files).ok()?) == digest)
+            .then_some((files, MAX_PACKAGE - remaining));
+    }
+    if hash(&bytes) != digest {
+        return None;
+    }
+    let files: Files = serde_json::from_slice(&bytes).ok()?;
+    if !files.contains_key("index.html") || files.len() > 2000 {
+        return None;
+    }
+    for path in files.keys() {
+        if !valid_file(path) {
+            return None;
+        }
+        remaining = remaining.checked_sub(read_verified(dir, path, &files)?.len())?;
+    }
+    Some((files, MAX_PACKAGE - remaining))
+}
+
 pub fn ready(dir: &Path, digest: &str) -> bool {
-    fs::read_to_string(dir.join(COMPLETE)).ok().as_deref() == Some(digest)
-        && dir.join("index.html").is_file()
+    verified_files(dir, digest, false).is_some()
 }
 
 fn download(client: &Client, url: &str, limit: usize) -> Result<Vec<u8>, String> {
@@ -161,7 +267,11 @@ pub fn prepare(
             .map_err(|_| "写入应用资源失败")?;
         progress(i + 1, count, total);
     }
-    fs::write(temp.path().join(COMPLETE), &pkg.digest).map_err(|_| "无法保存完成标记")?;
+    fs::write(
+        temp.path().join(COMPLETE),
+        serde_json::to_vec(&manifest.files).map_err(|_| "清单无效")?,
+    )
+    .map_err(|_| "无法保存完成标记")?;
     if !ready(&dir, &pkg.digest) {
         if dir.exists() {
             fs::remove_dir_all(&dir).map_err(|_| "无法修复损坏的缓存")?;
@@ -176,6 +286,23 @@ mod tests {
     use super::*;
     use crate::server::PackageServer;
     use tiny_http::{Response, Server};
+
+    #[test]
+    fn repairs_only_serialize_for_the_same_package() {
+        let writes = PackageWrites::default();
+        let first = writes.for_dir(Path::new("notes/a")).unwrap();
+        let _active = first.lock().unwrap();
+        assert!(writes
+            .for_dir(Path::new("notes/a"))
+            .unwrap()
+            .try_lock()
+            .is_err());
+        assert!(writes
+            .for_dir(Path::new("calendar/b"))
+            .unwrap()
+            .try_lock()
+            .is_ok());
+    }
 
     #[test]
     fn verifies_files_and_opens_previous_version_offline() {
@@ -220,12 +347,27 @@ mod tests {
             first.directory(root.path(), &origin).unwrap(),
             &first.digest,
             &first.app_id,
+            verified_files(
+                &first.directory(root.path(), &origin).unwrap(),
+                &first.digest,
+                false,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(
             reqwest::blocking::get(&local.url).unwrap().text().unwrap(),
             "old"
         );
+        let dir = first.directory(root.path(), &origin).unwrap();
+        fs::write(dir.join("index.html"), "tampered").unwrap();
+        assert!(!ready(&dir, &first.digest));
+        assert_eq!(reqwest::blocking::get(&local.url).unwrap().status(), 404);
+        fs::write(dir.join("index.html"), "old").unwrap();
+        fs::write(dir.join(COMPLETE), &first.digest).unwrap();
+        assert!(ready(&dir, &first.digest));
+        fs::write(dir.join("index.html"), "bad").unwrap();
+        assert!(!ready(&dir, &first.digest));
         assert!(!valid_file("../.complete"));
         assert!(first
             .directory(root.path(), "https://other.example")

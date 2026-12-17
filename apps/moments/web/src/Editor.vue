@@ -10,6 +10,7 @@ import type {
 import { MomentsError } from '@t-box/moments-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
@@ -201,8 +202,8 @@ function select(id: string, checked: boolean) {
             <AppIcon name="image" :size="16" />{{ photosBusy ? '处理照片…' : '添加照片' }}
           </button>
         </section>
-        <details v-if="mode === 'note'">
-          <summary>人物和地点</summary>
+        <Disclosure v-if="mode === 'note'">
+          <template #summary>人物和地点</template>
           <label>
             人物
             <FormControl v-model="note.person" maxlength="80" />
@@ -211,7 +212,7 @@ function select(id: string, checked: boolean) {
             地点
             <FormControl v-model="note.place" maxlength="80" />
           </label>
-        </details>
+        </Disclosure>
       </template>
       <label v-if="mode !== 'later'" class="option">
         <FormControl v-model="lock" type="checkbox" />

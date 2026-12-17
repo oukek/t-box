@@ -23,6 +23,7 @@ export function createCalculatorShellModule(
     parseParams: parseCalculatorParams,
     props: (params, context) => ({
       initializeStorage: migrateHistory,
+      nativeWindow: true,
       appId: 'calculator',
       params,
       openRevision: context.openRevision,

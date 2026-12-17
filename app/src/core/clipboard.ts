@@ -5,7 +5,10 @@ export async function copyText(text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text)
       return
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && ['NotAllowedError', 'SecurityError', 'AbortError'].includes(error.name)) {
+        throw error
+      }
       /* Try the browser fallback. */
     }
   }

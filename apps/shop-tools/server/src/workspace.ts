@@ -147,6 +147,15 @@ export class ShopToolsService {
 
   backend(): ApplicationBackend {
     return {
+      processing: {
+        optimize: {
+          method: 'creative',
+          execute: async (request, signal, report) => {
+            await this.source.transaction((db) => this.current(db, request, 'pessimistic_read'))
+            return this.creative.process(request, signal, report)
+          },
+        },
+      },
       lifecycle: (r) => this.lifecycle(r),
       operation: async (r) => {
         binding(r)
@@ -201,7 +210,7 @@ export class ShopToolsService {
       const args = (r.arguments || {}) as Record<string, unknown>
       if (args.temporary === true) {
         await this.source.transaction((db) => this.current(db, r, 'pessimistic_read'))
-        return this.creative.temporary(r)
+        return this.creative.temporary(r, signal)
       }
       const project = await this.source.transaction(async (db) => {
         await this.current(db, r, 'pessimistic_read')

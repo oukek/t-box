@@ -444,14 +444,14 @@
   border-radius: 20px;
   background: #fff;
 }
-.auth-login-dialog .dialog-heading {
+.auth-login-dialog > .dialog-content > .dialog-heading {
   padding: 20px 24px 0;
 }
-.auth-login-dialog .dialog-heading h2 {
+.auth-login-dialog > .dialog-content > .dialog-heading h2 {
   font-size: 13px;
   color: #60756a;
 }
-.auth-login-dialog .dialog-body {
+.auth-login-dialog > .dialog-content > .dialog-body {
   padding: 20px 24px 22px;
 }
 .auth-login-content {
@@ -536,7 +536,7 @@
   outline: 0;
   background: transparent;
 }
-.auth-login-dialog .ark-control {
+.auth-login-dialog .ark-control:not([type='radio'], [type='checkbox']) {
   min-width: 0;
   width: 100%;
   min-height: 44px;
@@ -584,20 +584,20 @@
   padding-top: 0;
 }
 @media (max-width: 480px) {
-  .auth-login-dialog .dialog-heading {
+  .auth-login-dialog > .dialog-content > .dialog-heading {
     padding: 18px 20px 0;
   }
-  .auth-login-dialog .dialog-body {
+  .auth-login-dialog > .dialog-content > .dialog-body {
     padding: 18px 20px 20px;
   }
 }
-.auth-login-dialog.dialog .dialog-content {
+.auth-login-dialog.dialog > .dialog-content {
   padding: 0;
 }
-.auth-login-dialog.dialog .dialog-heading {
+.auth-login-dialog.dialog > .dialog-content > .dialog-heading {
   margin-bottom: 0;
 }
-.auth-login-dialog.dialog .dialog-heading h2 {
+.auth-login-dialog.dialog > .dialog-content > .dialog-heading h2 {
   font-size: 13px;
 }
 .phone-number-control > span {

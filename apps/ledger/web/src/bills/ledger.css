@@ -131,6 +131,8 @@ h1 {
 }
 .month-heading {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 14px;
@@ -737,6 +739,17 @@ h1 {
 .amount-input-wrap:focus-within {
   border-bottom-color: var(--focus-border);
 }
+.amount-preview {
+  display: block;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.amount-preview-error {
+  color: var(--expense);
+}
 .category-field {
   border: 0;
   margin: 0 0 22px;
@@ -893,8 +906,8 @@ h1 {
     height: auto;
     border-right: 0;
     border-bottom: 1px solid #e7ecef;
-    padding: calc(15px + var(--tbox-content-safe-top, env(safe-area-inset-top))) max(22px, env(safe-area-inset-right)) 15px
-      max(22px, env(safe-area-inset-left));
+    padding: calc(15px + var(--tbox-content-safe-top, env(safe-area-inset-top))) max(22px, env(safe-area-inset-right))
+      15px max(22px, env(safe-area-inset-left));
     flex-direction: row;
     justify-content: space-between;
     align-items: center;
@@ -1123,7 +1136,9 @@ h1 {
     letter-spacing: 0.8px;
   }
   .dialog {
-    max-height: calc(100dvh - max(32px, var(--tbox-content-safe-top, env(safe-area-inset-top))) - env(safe-area-inset-bottom));
+    max-height: calc(
+      100dvh - max(32px, var(--tbox-content-safe-top, env(safe-area-inset-top))) - env(safe-area-inset-bottom)
+    );
   }
   .dialog-content {
     padding: 24px;
@@ -1235,4 +1250,11 @@ h1 {
 .book-tabs {
   overflow-x: auto;
   white-space: nowrap;
+}
+
+.month-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }

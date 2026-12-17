@@ -1,5 +1,5 @@
 import type { AppRelease } from '@t-box/app-contracts'
-import { validateRelease } from '@t-box/app-contracts'
+import { publicLocalRelease, validateRelease } from '@t-box/app-contracts'
 
 /** Public metadata only. Guest eligibility belongs to trusted app declarations, never an administrator form. */
 export function publicLocalReleases(releases: readonly AppRelease[], allowed: ReadonlySet<string>, development = false): AppRelease[] {
@@ -15,13 +15,7 @@ export function publicLocalReleases(releases: readonly AppRelease[], allowed: Re
       if (!developmentEntry && (/^0{64}$/.test(digest) || url.protocol !== 'https:' || url.pathname !== `/${release.appId}/${digest}/` || url.search)) {
         return []
       }
-      return [{
-        ...release,
-        guestAccess: 'local' as const,
-        manifest: { ...release.manifest, skillIds: [] },
-        backend: { type: 'none' as const, binding: '' },
-        permissions: release.permissions.includes('storage') ? ['storage'] : [],
-      }]
+      return [publicLocalRelease(release)]
     } catch {
       return []
     }

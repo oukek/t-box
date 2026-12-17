@@ -7,6 +7,7 @@ import { LessThan } from 'typeorm'
 import { digest } from '../admin/crypto.js'
 import { ErrorCode } from '../error-codes.js'
 import { AccountGuard, AccountPreference, CredentialAccount } from './account-entities.js'
+import { releaseAppleGrant } from './apple-grants.js'
 import { AccountDeactivation, assertAccountActive, DeactivationTicket } from './deactivation-entities.js'
 
 export class AccountDeactivationService {
@@ -41,9 +42,14 @@ export class AccountDeactivationService {
       await db.getRepository(AccountDeactivation).insert({ userId, createdAt: new Date() })
       await db.getRepository(AppUserEntity).update({ id: userId }, { enabled: false, passwordHash: '!permanently-deactivated' })
       // Revoke authentication metadata only. Business rows and profile stay under the old ID.
+      const apple = await db.getRepository(CredentialAccount).findOneBy({ userId, kind: 'apple' })
       await db.getRepository(CredentialAccount).delete({ userId })
+      if (apple) {
+        await releaseAppleGrant(db, apple.credentialId)
+      }
       await db.getRepository(AccountPreference).delete({ userId })
-      for (const table of ['phone_identities', 'wechat_identities', 'password_login_accounts', 'user_recovery_codes', 'wechat_bindings']) {
+      await db.createQueryBuilder().update('apple_grants').set({ revoke_pending: 1 }).where({ user_id: userId }).execute()
+      for (const table of ['apple_identities', 'phone_identities', 'wechat_identities', 'password_login_accounts', 'user_recovery_codes', 'wechat_bindings']) {
         await db.createQueryBuilder().delete().from(table).where('user_id=:userId', { userId }).execute()
       }
       await db.createQueryBuilder().update('review_accounts').set({ enabled: false, revision: () => 'revision+1' }).where('user_id=:userId', { userId }).execute()

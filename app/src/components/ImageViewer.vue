@@ -2,6 +2,7 @@
 import type { Resource } from '@t-box/shared'
 import { AppIcon } from '@t-box/ui-kit'
 import { closeDialog, showDialog } from '@t-box/ui-kit/dialogFocus'
+import DialogSurface from '@t-box/ui-kit/DialogSurface.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { downloadResource } from '../features/resources/resourcesApi'
 import ResourceImage from './ResourceImage.vue'
@@ -191,8 +192,8 @@ async function download() {
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <DialogSurface
+    :ref="(el) => { dialog = (el as { $el?: HTMLDialogElement } | null)?.$el }"
     class="image-viewer"
     aria-label="图片预览"
     @cancel.prevent="emit('close')"
@@ -286,7 +287,7 @@ async function download() {
         </button>
       </footer>
     </template>
-  </dialog>
+  </DialogSurface>
 </template>
 
 <style scoped>

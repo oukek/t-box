@@ -21,7 +21,7 @@ export function ossResourceBackend(
 export class OssResourceStorage implements ResourceStorage {
   readonly origin: string | undefined
   readonly prefix: string
-  readonly client: Pick<OSS, 'put' | 'get' | 'delete'>
+  readonly client: Pick<OSS, 'put' | 'get' | 'delete'> & Partial<Pick<OSS, 'signatureUrlV4'>>
   constructor(
     options: OssResourceOptions & { private?: boolean },
     client?: OssResourceStorage['client'],
@@ -95,6 +95,17 @@ export class OssResourceStorage implements ResourceStorage {
         throw ErrorCode.RESOURCE_MISSING()
       }
       throw ErrorCode.RESOURCE_STORAGE_UNAVAILABLE('文件存储暂时不可用')
+    }
+  }
+
+  async temporaryReadUrl(path: string) {
+    if (this.origin || !this.client.signatureUrlV4) {
+      throw ErrorCode.RESOURCE_STORAGE_UNAVAILABLE()
+    }
+    try {
+      return await this.client.signatureUrlV4('GET', 180, undefined, this.key(path))
+    } catch {
+      throw ErrorCode.RESOURCE_STORAGE_UNAVAILABLE('无法签发图片读取链接')
     }
   }
 

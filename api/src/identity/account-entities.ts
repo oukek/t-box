@@ -1,6 +1,6 @@
 import { EntitySchema } from 'typeorm'
 
-export interface LoginCredentialRow { id: string, kind: 'phone' | 'wechat', scope: string, identifierHash: string, cipher: string, label: string }
+export interface LoginCredentialRow { id: string, kind: 'phone' | 'wechat' | 'apple', scope: string, identifierHash: string, cipher: string, label: string }
 export const LoginCredential = new EntitySchema<LoginCredentialRow>({
   name: 'LoginCredential',
   tableName: 'login_credentials',

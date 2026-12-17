@@ -5,14 +5,17 @@ import { lockDocumentScroll } from '@t-box/ui-kit/scroll'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { online } from '../../core/connectivity'
 import { closeAssistant, navigation, openAssistant } from '../../core/navigation'
+import { isNativeIos } from '../../core/platform'
+import { preferences } from '../../core/preferences'
 import { identity } from '../../core/session'
+import { hasWindowBar } from '../../core/viewport'
 import ChatPage from '../chat/ChatPage.vue'
 import { chatBusy, chatState } from '../chat/chatStore'
 import { showDefaultLogin } from '../identity/loginEntry'
 import { AssistantActivityIndicator } from './activity'
 import { canFloatAssistant, constrainAssistant, dockLauncher, initialAssistant, launcherPoint, readAssistantLayout } from './geometry'
 
-const emit = defineEmits<{ fullscreen: [value: boolean] }>()
+const emit = defineEmits<{ fullscreen: [value: boolean], dock: [value: { side: 'left' | 'right', width: number } | null] }>()
 const storageKey = 'tbox.assistant.layout.v1'
 let saved: ReturnType<typeof readAssistantLayout> = {}
 try {
@@ -25,7 +28,17 @@ function visibleViewport() {
 const viewport = ref(visibleViewport())
 const floating = computed(() => canFloatAssistant(viewport.value))
 const expanded = ref(false)
-const fullscreen = computed(() => navigation.assistantOpen && (!floating.value || expanded.value))
+const placement = computed(() => isNativeIos() ? 'floating' : preferences.assistantPlacement)
+const docked = computed(() => hasWindowBar.value && floating.value && placement.value !== 'floating')
+watch(placement, () => {
+  expanded.value = false
+})
+const visible = computed(() => docked.value || navigation.assistantOpen)
+const dockWidth = computed(() => Math.min(460, Math.floor(viewport.value.width * 0.36)))
+watch([docked, placement, dockWidth], () => {
+  emit('dock', docked.value ? { side: placement.value === 'left' ? 'left' : 'right', width: dockWidth.value } : null)
+}, { immediate: true })
+const fullscreen = computed(() => !docked.value && navigation.assistantOpen && (!floating.value || expanded.value))
 const dock = ref<DockPosition>(saved.dock || { side: 'right', ratio: 0.72 })
 const initialViewport = floating.value ? viewport.value : { width: 1280, height: 800 }
 const rect = ref<WindowRect>(constrainAssistant(saved.rect || initialAssistant(initialViewport), initialViewport))
@@ -37,12 +50,12 @@ const activity = new AssistantActivityIndicator()
 let activityAccount = identity.user?.id
 const panel = ref<HTMLElement>()
 const draggedPoint = ref<Point | null>(null)
-const point = computed(() => draggedPoint.value || launcherPoint(dock.value, viewport.value))
+const point = computed(() => draggedPoint.value || launcherPoint(docked.value ? { side: placement.value === 'left' ? 'left' : 'right', ratio: dock.value.ratio } : dock.value, viewport.value))
 const drag = ref<{ id: number, kind: 'launcher' | 'move' | 'resize', start: Point, point: Point, rect: WindowRect, moved: boolean } | null>(null)
 const tucked = computed(() => idle.value && (coarse.value || !floating.value) && !chatBusy.value && !unread.value)
 const launcherLabel = computed(() => unread.value ? '打开方舟 AI，有新进展' : chatBusy.value ? '打开方舟 AI，正在处理' : '打开方舟 AI')
 const layerStyle = computed(() => ({ left: `${viewport.value.left}px`, top: `${viewport.value.top}px`, width: `${viewport.value.width}px`, height: `${viewport.value.height}px` }))
-const windowStyle = computed(() => fullscreen.value ? {} : ({ left: `${rect.value.x}px`, top: `${rect.value.y}px`, width: `${rect.value.width}px`, height: `${rect.value.height}px` }))
+const windowStyle = computed(() => fullscreen.value ? {} : docked.value ? { top: hasWindowBar.value ? 'calc(44px + var(--tbox-safe-top, 0px))' : '0px', bottom: '0px', width: `${dockWidth.value}px`, ...(placement.value === 'left' ? { left: '0px' } : { right: '0px' }) } : ({ left: `${rect.value.x}px`, top: `${rect.value.y}px`, width: `${rect.value.width}px`, height: `${rect.value.height}px` }))
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let suppressClick = false
 let releaseScroll: (() => void) | undefined
@@ -71,7 +84,7 @@ function open(event: MouseEvent) {
   openAssistant()
 }
 function startDrag(event: PointerEvent, kind: 'launcher' | 'move' | 'resize') {
-  if (event.button !== 0 || !event.isPrimary || (kind !== 'launcher' && fullscreen.value)) {
+  if (docked.value || event.button !== 0 || !event.isPrimary || (kind !== 'launcher' && fullscreen.value)) {
     return
   }
   event.preventDefault()
@@ -119,7 +132,7 @@ function endDrag(event?: PointerEvent) {
 function adjustWithKeys(event: KeyboardEvent, kind: 'launcher' | 'move' | 'resize') {
   const moves: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } }
   const delta = moves[event.key]
-  if (!delta || (kind !== 'launcher' && fullscreen.value)) {
+  if (docked.value || !delta || (kind !== 'launcher' && fullscreen.value)) {
     return
   }
   event.preventDefault()
@@ -136,10 +149,10 @@ function adjustWithKeys(event: KeyboardEvent, kind: 'launcher' | 'move' | 'resiz
 }
 function panelKeys(event: KeyboardEvent) {
   // Native dialogs (attachments, confirmations, history) own their focus and Escape.
-  if (document.querySelector('dialog[open]')) {
+  if (document.querySelector('dialog:modal')) {
     return
   }
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !docked.value) {
     event.preventDefault()
     closeAssistant()
   } else if (event.key === 'Tab' && fullscreen.value) {
@@ -180,7 +193,7 @@ watch(() => navigation.revision, () => {
 })
 watch([
   () => identity.user?.id,
-  () => navigation.assistantOpen,
+  () => visible.value,
   () => chatState.activeRun?.id || chatState.task?.id || '',
   () => chatState.activeRun?.status || chatState.task?.status || '',
   chatBusy,
@@ -198,6 +211,7 @@ onMounted(() => {
   wake()
 })
 onBeforeUnmount(() => {
+  emit('dock', null)
   window.removeEventListener('resize', resize)
   window.visualViewport?.removeEventListener('resize', resize)
   window.visualViewport?.removeEventListener('scroll', resize)
@@ -213,9 +227,9 @@ onBeforeUnmount(() => {
       :style="layerStyle"
     >
       <button
-        v-show="!navigation.assistantOpen"
+        v-show="!visible"
         class="assistant-launcher"
-        :class="{ 'is-idle': idle, 'is-tucked': tucked, 'is-left': dock.side === 'left', 'is-dragging': drag?.kind === 'launcher' }"
+        :class="{ 'is-idle': idle, 'is-tucked': tucked, 'is-left': docked ? placement === 'left' : dock.side === 'left', 'is-dragging': drag?.kind === 'launcher' }"
         :style="{ left: `clamp(calc(8px + env(safe-area-inset-left)), ${point.x}px, calc(100% - 64px - env(safe-area-inset-right)))`, top: `${point.y}px` }"
         :aria-label="launcherLabel"
         aria-haspopup="dialog"
@@ -241,13 +255,13 @@ onBeforeUnmount(() => {
         <span v-if="unread && !idle" class="assistant-launcher__hint">有新进展</span>
       </button>
       <section
-        v-show="navigation.assistantOpen"
+        v-show="visible"
         id="assistant-window"
         ref="panel"
         class="assistant-window"
-        :class="{ 'is-fullscreen': fullscreen, 'is-dragging': !!drag, 'is-compact': !floating }"
+        :class="{ 'is-fullscreen': fullscreen, 'is-dragging': !!drag, 'is-compact': !floating, 'is-docked': docked, 'is-docked-left': docked && placement === 'left' }"
         :style="windowStyle"
-        role="dialog"
+        :role="docked ? 'complementary' : 'dialog'"
         tabindex="-1"
         aria-label="方舟 AI"
         :aria-modal="fullscreen || undefined"
@@ -262,10 +276,10 @@ onBeforeUnmount(() => {
           ><AppIcon name="left" :size="20" /></button>
           <div
             class="assistant-window__title"
-            :class="{ 'is-movable': floating && !expanded }"
-            :tabindex="floating && !expanded ? 0 : -1"
-            :role="floating && !expanded ? 'button' : undefined"
-            :aria-label="floating && !expanded ? '移动方舟 AI 窗口，使用方向键调整位置' : '方舟 AI'"
+            :class="{ 'is-movable': floating && !expanded && !docked }"
+            :tabindex="floating && !expanded && !docked ? 0 : -1"
+            :role="floating && !expanded && !docked ? 'button' : undefined"
+            :aria-label="floating && !expanded && !docked ? '移动方舟 AI 窗口，使用方向键调整位置' : '方舟 AI'"
             @pointerdown="startDrag($event, 'move')"
             @pointermove="moveDrag"
             @pointerup="endDrag"
@@ -274,7 +288,7 @@ onBeforeUnmount(() => {
             @keydown="adjustWithKeys($event, 'move')"
           ><BrandMark class="assistant-brand" /><strong>方舟 AI</strong><span class="assistant-window__state">{{ !online ? '当前离线' : chatBusy ? '正在处理' : '随时在这里' }}</span></div>
           <button
-            v-if="floating"
+            v-if="floating && !docked"
             class="assistant-control"
             :aria-label="expanded ? '还原 AI 窗口' : '最大化 AI 窗口'"
             :title="expanded ? '还原' : '最大化'"
@@ -291,7 +305,7 @@ onBeforeUnmount(() => {
             ><path :d="expanded ? 'M8 8h12v12H8z M4 16V4h12' : 'M4 4h16v16H4z'" /></svg>
           </button>
           <button
-            v-if="floating"
+            v-if="floating && !docked"
             class="assistant-control"
             aria-label="收起 AI"
             title="收起 AI，对话和任务继续保留"
@@ -310,7 +324,7 @@ onBeforeUnmount(() => {
           <ChatPage
             v-if="identity.user"
             :key="identity.user.id"
-            :active="navigation.assistantOpen"
+            :active="visible"
           />
           <div v-else class="assistant-welcome">
             <span class="assistant-welcome__symbol"><BrandMark class="assistant-welcome__mark" /></span>
@@ -322,7 +336,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <button
-          v-if="floating && !expanded"
+          v-if="floating && !expanded && !docked"
           class="assistant-window__resize"
           aria-label="调整 AI 窗口大小，使用方向键调整"
           title="拖动调整大小"
@@ -675,5 +689,16 @@ onBeforeUnmount(() => {
   50% {
     opacity: 0.4;
   }
+}
+</style>
+
+<style scoped>
+.assistant-window.is-docked {
+  border-radius: 0;
+  box-shadow: none;
+  border-block: 0;
+}
+.assistant-window.is-docked:not(.is-docked-left) {
+  border-radius: 0;
 }
 </style>

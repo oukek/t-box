@@ -2,6 +2,20 @@ import type { DatabaseSchema } from '@t-box/server-foundation/persistence/schema
 
 export const resourcesSchema: DatabaseSchema = {
   id: 'resources',
+  extensions: [{
+    id: '2026-12-13.resource-library',
+    tables: [`CREATE TABLE resource_library (
+      user_id char(36) NOT NULL,
+      item_id char(36) NOT NULL,
+      folder_name varchar(100) DEFAULT NULL,
+      parent_id char(36) DEFAULT NULL,
+      favorite tinyint unsigned NOT NULL DEFAULT 0,
+      recent bigint unsigned NOT NULL DEFAULT 0,
+      trashed tinyint unsigned NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id,item_id),
+      KEY library_parent (user_id,parent_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
+  }],
   tables: [
     `CREATE TABLE resources (
       id char(36) NOT NULL,

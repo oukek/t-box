@@ -603,6 +603,8 @@ export class ApplicationPublishing {
         backend: base?.backend || { type: 'none', binding: '' },
         permissions: base?.permissions || [],
         clientTools: base?.clientTools || [],
+        ...(base?.receivers && { receivers: base.receivers }),
+        ...(base?.receiveFileTypes && { receiveFileTypes: base.receiveFileTypes }),
         updatePrompt: (b.updatePrompt ??
           base?.updatePrompt) as AppRelease['updatePrompt'],
         defaultInstalled: base?.defaultInstalled ?? false,

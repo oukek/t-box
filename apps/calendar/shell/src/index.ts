@@ -15,7 +15,7 @@ export function createCalendarShellModule(load: () => Promise<{ default: Compone
     navigation: 'feature',
     installation: { kind: 'system' },
     parseParams: parseCalendarParams,
-    props: (params, context) => ({ appId: 'calendar', params, openRevision: context.openRevision, persistentNavigation: true }),
+    props: (params, context) => ({ appId: 'calendar', nativeWindow: true, params, openRevision: context.openRevision, persistentNavigation: true }),
     sdk: { loginIntent: (params) => Object.keys(params).length === 1 && params.appId === 'profile', deviceCapabilities: ['calendar.presentCreate', 'calendar.create', 'calendar.list', 'calendar.update', 'calendar.remove', 'system.openSettings'], restPrefixes: ['/calendar'], storage: true, reminders: reminderHostAction },
     ai: { interactions: calendarClientInteractions, bindings: () => [], clientTools: { calendar_confirm: (args: unknown) => ports.invoke('calendar_confirm', args), calendar_reminders_sync: validateSyncArguments }, async authorize(ref) {
       if (ref.resourceType !== 'event') {

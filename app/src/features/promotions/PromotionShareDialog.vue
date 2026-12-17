@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Modal } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { ref, watch } from 'vue'
 import { identity } from '../../core/session'
 import { accountChanged, copyPromotionLink, loadPromotionShare, promotionAssetUrl, promotionShare } from './share'
@@ -82,12 +83,12 @@ function retryImage() {
             class="promotion-share-notice"
             role="status"
           >{{ promotionShare.notice }}</p>
-          <label class="promotion-link-label">你的推广链接<input
+          <label class="promotion-link-label">你的推广链接<FormControl
             :value="promotionShare.info.shareUrl"
             readonly
             aria-label="个人推广链接"
             @focus="($event.target as HTMLInputElement).select()"
-          ></label>
+          /></label>
         </template>
       </div>
     </div>

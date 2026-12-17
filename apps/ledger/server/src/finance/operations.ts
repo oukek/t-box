@@ -30,6 +30,26 @@ export class FinancialOperations {
     }
   }
 
+  private async recorded<T>(db: EntityManager, principal: Principal, ledgerId: string, key: string, hash: string) {
+    const previous = await db.getRepository(LedgerOperationEntity).findOne({
+      select: { payloadHash: true, result: true },
+      where: { ledgerId, userId: principal.user.id, requestKey: key },
+    })
+    if (!previous) {
+      return undefined
+    }
+    if (previous.payloadHash !== hash) {
+      throw ErrorCode.REQUEST_CONFLICT()
+    }
+    const result = typeof previous.result === 'string' ? JSON.parse(previous.result) : previous.result
+    return { result: result as T }
+  }
+
+  async replay<T>(principal: Principal, ledgerId: string, key: string | undefined, action: string, payload: unknown) {
+    this.validateKey(key)
+    return this.recorded<T>(this.manager, principal, ledgerId, key, digest(JSON.stringify({ action, payload })))
+  }
+
   async run<T>(
     principal: Principal,
     ledgerId: string,
@@ -41,31 +61,9 @@ export class FinancialOperations {
     this.validateKey(key)
     const hash = digest(JSON.stringify({ action, payload }))
     const execute = async (db: EntityManager, access: Access) => {
-      const previous = await db
-        .getRepository(LedgerOperationEntity)
-        .findOne({
-          select: { payloadHash: true, result: true },
-          where: {
-            ledgerId,
-            userId: principal.user.id,
-            requestKey: key,
-          },
-        })
-        .then((row) =>
-          row
-            ? {
-                payload_hash: row.payloadHash,
-                result_json: row.result,
-              }
-            : null,
-        )
+      const previous = await this.recorded<T>(db, principal, ledgerId, key, hash)
       if (previous) {
-        if (previous.payload_hash !== hash) {
-          throw ErrorCode.REQUEST_CONFLICT()
-        }
-        return typeof previous.result_json === 'string'
-          ? JSON.parse(previous.result_json)
-          : previous.result_json
+        return previous.result
       }
       const result = await this.context.run(
         { db, access, ledgerId, sessionHash: principal.sessionHash },

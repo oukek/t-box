@@ -1,3 +1,6 @@
+import type { MarketEntry } from '@t-box/app-contracts'
+import type { ClientApplicationModule } from '@t-box/app-shell-sdk'
+
 const parse = (version: string) => {
   if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) {
     return null
@@ -25,4 +28,12 @@ export function shellVersionCompatible(installed: string, bundled: string, minim
   const host = parse(bundled)
   const lower = parse(minimum)
   return !!(old && host && lower && compare(lower, old) <= 0 && compare(old, host) <= 0)
+}
+
+export function hostShellCompatible(entry?: MarketEntry, module?: Pick<ClientApplicationModule, 'manifest' | 'shellCompatibility'>) {
+  const installed = entry?.installation?.version
+  if (entry?.release.runtime.type !== 'shell' || !installed) {
+    return true
+  }
+  return !!module && shellVersionCompatible(installed, module.manifest.version, module.shellCompatibility?.minimumVersion)
 }

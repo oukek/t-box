@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
 import type { Folder, Note, Saved } from '@t-box/notes-contracts'
+import { focusCommandInput } from '@t-box/app-web-sdk'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
@@ -11,11 +12,20 @@ import Editor from './Editor.vue'
 import LibraryNav from './LibraryNav.vue'
 import { notebook } from './store'
 
-const props = defineProps<{ client: AppClient, subject: string }>()
-const store = notebook(props.client, props.subject)
+const props = defineProps<{ client: AppClient, subject: string, params: Record<string, string> }>()
+const documentWindow = props.params.documentWindow === '1'
+const store = notebook(props.client, props.subject, documentWindow)
 const { records, dirty, errors, loading, loadError } = store
+watch(() => errors.size || loadError.value ? 'error' : loading.value || dirty.size || store.saving.size ? 'busy' : undefined, (state) => {
+  void props.client.dock.set({ state }).catch(() => {})
+}, { immediate: true })
 const folder = ref('all')
 const selected = ref('')
+watch(selected, (noteId) => {
+  const params = noteId ? { noteId, ...(documentWindow && { documentWindow: '1' }) } : {}
+  const title = documentWindow && noteId ? records.get(noteId)?.item.title.slice(0, 120).replace(/[\r\n\t]/g, ' ') || '无标题备忘录' : undefined
+  void props.client.navigation.setRestorePoint(params, title).catch(() => {})
+})
 const query = ref('')
 const mobilePage = ref<'list' | 'edit'>('list')
 const railHidden = ref(false)
@@ -35,6 +45,8 @@ function closeDrawer() {
 const searchBox = ref<HTMLElement>()
 const root = ref<HTMLElement>()
 const editor = ref<InstanceType<typeof Editor>>()
+const canOpenWindow = ref(false)
+const windowError = ref('')
 const listPanel = ref<HTMLElement>()
 watch(mobilePage, (page) => {
   const forward = page === 'edit'
@@ -74,6 +86,22 @@ function open(id: string, focus = true) {
   mobilePage.value = 'edit'
   if (focus) {
     nextTick(() => editor.value?.start())
+  }
+}
+function selectNote(id: string) {
+  open(id)
+  void props.client.navigation.open({ noteId: id, ...(documentWindow && { documentWindow: '1' }) }).catch(() => {})
+}
+async function openNoteWindow() {
+  const note = active.value?.item
+  if (!note || dirty.has(note.id)) {
+    return
+  }
+  windowError.value = ''
+  try {
+    await props.client.navigation.openWindow({ noteId: note.id, documentWindow: '1' }, note.title.slice(0, 120) || '无标题备忘录')
+  } catch (cause) {
+    windowError.value = cause instanceof Error ? cause.message : '无法打开新窗口'
   }
 }
 function create() {
@@ -162,6 +190,7 @@ function back() {
   store.flushAll()
   mobilePage.value = 'list'
   selected.value = ''
+  void props.client.navigation.open(documentWindow ? { documentWindow: '1' } : {}).catch(() => {})
 }
 function viewport() {
   const height = (window.visualViewport?.height ?? innerHeight) + 'px'
@@ -170,20 +199,17 @@ function viewport() {
     root.value.style.height = height
   }
 }
-function hotkey(e: KeyboardEvent) {
-  if (drawerOpen.value || dialog.value || !(e.metaKey || e.ctrlKey)) {
-    return
-  }
-  if (e.key === 's') {
-    e.preventDefault()
-    store.flushAll()
-  }
-  if (e.key === 'k') {
-    e.preventDefault()
-    mobilePage.value = 'list'
-    nextTick(() => searchBox.value?.querySelector('input')?.focus())
-  }
+function searchNotes() {
+  mobilePage.value = 'list'
+  nextTick(() => focusCommandInput(searchBox.value?.querySelector('input')))
 }
+const commands = props.client.commands.register([
+  { id: 'new', title: '新建备忘录', shortcut: 'Mod+Enter', run: create },
+  { id: 'search', title: '搜索备忘录', shortcut: 'Mod+/', run: searchNotes },
+  { id: 'save', title: '保存备忘录', shortcut: 'Mod+S', run: () => {
+    store.flushAll()
+  } },
+]).catch(() => undefined)
 function guard(e: BeforeUnloadEvent) {
   if (dirty.size) {
     e.preventDefault()
@@ -195,7 +221,7 @@ async function receiveShare() {
   if (!share) {
     return
   }
-  const blocks: Note['blocks'] = [{ id: crypto.randomUUID(), kind: 'paragraph', text: share.text, checked: false }]
+  const blocks: Note['blocks'] = [{ id: crypto.randomUUID(), kind: 'paragraph', text: share.url ?? share.text, checked: false }]
   for (const file of share.files) {
     blocks.push({ id: crypto.randomUUID(), kind: 'image', text: '', checked: false, src: await props.client.images.dataUrl(file, { maxWidth: 1280, maxHeight: 1280, quality: 0.72 }) })
   }
@@ -208,7 +234,26 @@ async function receiveShare() {
 }
 let stopLifecycle: (() => void) | undefined
 let stopNavigate: (() => void) | undefined
-function acceptIncoming() {
+let route = props.params
+function applyRoute(params: Record<string, string>) {
+  if (route.noteId && !params.noteId && !params.incomingShare) {
+    selected.value = ''
+    mobilePage.value = 'list'
+  }
+  route = params
+  if (params.noteId) {
+    if (notes.value.some((record) => record.item.id === params.noteId)) {
+      open(params.noteId, false)
+    } else if (!loading.value && !loadError.value) {
+      selected.value = ''
+      mobilePage.value = 'list'
+      windowError.value = '该备忘录已删除或无法访问，请重新选择。'
+      void props.client.navigation.setRestorePoint(null).catch(() => {})
+    }
+  }
+  if (params.incomingShare !== '1') {
+    return
+  }
   void receiveShare().catch((cause) => {
     if (cause?.code !== 'CAPABILITY_UNAVAILABLE') {
       loadError.value = cause instanceof Error ? cause.message : '分享导入失败'
@@ -217,8 +262,11 @@ function acceptIncoming() {
 }
 onMounted(() => {
   phone.addEventListener('change', closeDrawer)
-  void store.load().then(acceptIncoming)
-  stopNavigate = props.client.runtime.onNavigate(acceptIncoming)
+  void store.load().then(() => applyRoute(route))
+  stopNavigate = props.client.runtime.onNavigate(applyRoute)
+  void props.client.runtime.supports('navigation.openWindow').then((supported) => {
+    canOpenWindow.value = supported
+  }).catch(() => {})
   stopLifecycle = props.client.lifecycle.subscribe((state) => {
     if (state.visibility !== 'active' || state.network === 'reachable') {
       store.flushAll()
@@ -226,7 +274,6 @@ onMounted(() => {
   })
   viewport()
   window.visualViewport?.addEventListener('resize', viewport)
-  window.addEventListener('keydown', hotkey)
   window.addEventListener('beforeunload', guard)
   window.addEventListener('pagehide', store.flushAll)
 })
@@ -236,7 +283,7 @@ onBeforeUnmount(() => {
   phone.removeEventListener('change', closeDrawer)
   store.flushAll()
   window.visualViewport?.removeEventListener('resize', viewport)
-  window.removeEventListener('keydown', hotkey)
+  void commands.then((group) => group?.dispose()).catch(() => {})
   window.removeEventListener('beforeunload', guard)
   window.removeEventListener('pagehide', store.flushAll)
 })
@@ -318,7 +365,7 @@ onBeforeUnmount(() => {
             :key="r.item.id"
             class="note-row"
             :class="{ selected: active?.item.id === r.item.id }"
-            @click="open(r.item.id)"
+            @click="selectNote(r.item.id)"
           >
             <span><b>{{ r.item.title || '新备忘录' }}</b><small>{{ civilDate(r.updated) }}</small></span>
             <span class="excerpt">{{ summary(r.item) }}</span>
@@ -335,13 +382,21 @@ onBeforeUnmount(() => {
       :updated="active.updated"
       :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : '已保存'"
       :purge-disabled="dirty.has(active.item.id) || loading || store.saving.has(active.item.id)"
+      :can-open-window="canOpenWindow"
+      :open-window-disabled="dirty.has(active.item.id)"
       @change="n => { selected = n.id; store.edit(n) }"
       @back="back"
       @move="dialog = 'move'"
       @remove="trash"
       @purge="confirmPurge"
+      @open-window="openNoteWindow"
     />
     <section v-else class="blank"><AppIcon name="file" :size="30" /><p>{{ loading ? '备忘录' : '选择或新建一条备忘录' }}</p></section>
+    <div
+      v-if="windowError"
+      class="errors"
+      role="alert"
+    >{{ windowError }} <button @click="windowError = ''">关闭</button></div>
     <div
       v-if="errors.size"
       class="errors"

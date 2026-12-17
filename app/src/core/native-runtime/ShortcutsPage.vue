@@ -4,7 +4,7 @@ import { Modal } from '@t-box/ui-kit'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import { onMounted, ref } from 'vue'
 import { backFromApplication } from '../navigation'
-import { nativeDevice } from './adapter'
+import { loadNativeDevice } from './adapter'
 
 const templates = ref<NativeShortcutTemplate[]>([])
 const supported = ref(false)
@@ -13,7 +13,7 @@ const removal = ref<NativeShortcutTemplate | null>(null)
 const busy = ref(false)
 async function load() {
   try {
-    const plugin = await nativeDevice()
+    const { DeviceRuntime: plugin } = await loadNativeDevice()
     supported.value = true
     templates.value = (await plugin.templates()).templates
   } catch {
@@ -26,7 +26,7 @@ async function remove() {
   }
   busy.value = true
   try {
-    await (await nativeDevice()).removeTemplate({ id: removal.value.id })
+    await (await loadNativeDevice()).DeviceRuntime.removeTemplate({ id: removal.value.id })
     removal.value = null
     await load()
   } catch (cause) {

@@ -54,36 +54,36 @@ export class UpdatePromptRegistry {
   constructor(private readonly timeoutMs = 2000) {}
 
   register(
-    appId: string,
+    windowKey: string,
     owner: object,
     registrationId: string,
     emit: (event: UpdatePromptEvent) => void,
   ) {
-    const previous = this.handlers.get(appId)
+    const previous = this.handlers.get(windowKey)
     if (previous && previous.owner !== owner) {
       throw ErrorCode.INTERNAL_UPDATE_PROMPT_ALREADY_HANDLED()
     }
     if (previous) {
-      this.cancel(appId)
+      this.cancel(windowKey)
     }
-    this.handlers.set(appId, { owner, registrationId, emit })
-    this.deliver(appId)
+    this.handlers.set(windowKey, { owner, registrationId, emit })
+    this.deliver(windowKey)
   }
 
-  unregister(appId: string, owner: object, registrationId?: string) {
-    const handler = this.handlers.get(appId)
+  unregister(windowKey: string, owner: object, registrationId?: string) {
+    const handler = this.handlers.get(windowKey)
     if (
       handler?.owner !== owner ||
       (registrationId && registrationId !== handler.registrationId)
     ) {
       return
     }
-    this.cancel(appId)
-    this.handlers.delete(appId)
+    this.cancel(windowKey)
+    this.handlers.delete(windowKey)
   }
 
-  request(update: ApplicationUpdateInfo): Promise<boolean> {
-    this.cancel(update.appId)
+  request(update: ApplicationUpdateInfo, windowKey = update.appId): Promise<boolean> {
+    this.cancel(windowKey)
     if (update.prompt.mode !== 'custom') {
       return Promise.resolve(false)
     }
@@ -91,29 +91,29 @@ export class UpdatePromptRegistry {
       const id = crypto.randomUUID()
       let timer: ReturnType<typeof setTimeout>
       const finish = (shown: boolean) => {
-        if (this.pending.get(update.appId)?.id !== id) {
+        if (this.pending.get(windowKey)?.id !== id) {
           return
         }
         clearTimeout(timer)
-        this.pending.delete(update.appId)
+        this.pending.delete(windowKey)
         // Abort a late handler so it cannot open custom UI on top of the fallback.
         if (shown) {
-          this.displayed.set(update.appId, id)
+          this.displayed.set(windowKey, id)
         } else {
-          this.emitCancelled(update.appId, id)
+          this.emitCancelled(windowKey, id)
         }
         resolve(shown)
       }
       timer = setTimeout(finish, this.timeoutMs, false)
-      this.pending.set(update.appId, { id, update, sent: false, finish })
-      this.deliver(update.appId)
+      this.pending.set(windowKey, { id, update, sent: false, finish })
+      this.deliver(windowKey)
     })
   }
 
-  respond(appId: string, owner: object, promptId: string, shown: boolean) {
-    const pending = this.pending.get(appId)
+  respond(windowKey: string, owner: object, promptId: string, shown: boolean) {
+    const pending = this.pending.get(windowKey)
     if (
-      this.handlers.get(appId)?.owner !== owner ||
+      this.handlers.get(windowKey)?.owner !== owner ||
       pending?.id !== promptId ||
       !pending.sent
     ) {
@@ -123,26 +123,26 @@ export class UpdatePromptRegistry {
     return true
   }
 
-  cancel(appId: string) {
-    this.pending.get(appId)?.finish(false)
-    const displayed = this.displayed.get(appId)
-    this.displayed.delete(appId)
+  cancel(windowKey: string) {
+    this.pending.get(windowKey)?.finish(false)
+    const displayed = this.displayed.get(windowKey)
+    this.displayed.delete(windowKey)
     if (displayed) {
-      this.emitCancelled(appId, displayed)
+      this.emitCancelled(windowKey, displayed)
     }
   }
 
-  private emitCancelled(appId: string, promptId: string) {
+  private emitCancelled(windowKey: string, promptId: string) {
     try {
-      this.handlers.get(appId)?.emit({ promptId, update: null })
+      this.handlers.get(windowKey)?.emit({ promptId, update: null })
     } catch {
       /* A broken app cannot block the host fallback. */
     }
   }
 
-  private deliver(appId: string) {
-    const pending = this.pending.get(appId)
-    const handler = this.handlers.get(appId)
+  private deliver(windowKey: string) {
+    const pending = this.pending.get(windowKey)
+    const handler = this.handlers.get(windowKey)
     if (!pending || !handler || pending.sent) {
       return
     }

@@ -3,7 +3,9 @@ import type { AppClient } from '@t-box/app-sdk'
 import type { CatalogVersion, OptimizationJob, OptimizationSlot, ProjectPrompt, ProjectSummary } from '@t-box/shop-tools-contracts'
 import { clone, optimizationSlots } from '@t-box/shop-tools-core'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import ProgressBar from '@t-box/ui-kit/ProgressBar.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CatalogImage from './CatalogImage.vue'
 
@@ -244,7 +246,7 @@ defineExpose({ flush: async () => {
         rows="2"
       /></label>
     </template>
-    <section v-if="step === 'running'" class="ai-progress"><h3>正在按项目要求优化</h3><p>文案与图片分别处理，按原位置回填。</p><progress :value="progress" :max="optimizeCount" /><strong>{{ progress }} / {{ optimizeCount }} 项已完成</strong><p>项目要求已保存为本次任务快照。</p></section>
+    <section v-if="step === 'running'" class="ai-progress"><h3>正在按项目要求优化</h3><p>文案与图片分别处理，按原位置回填。</p><ProgressBar :value="progress" :max="optimizeCount" /><strong>{{ progress }} / {{ optimizeCount }} 项已完成</strong><p>项目要求已保存为本次任务快照。</p></section>
     <template v-if="step === 'review'"><div class="ai-review-heading"><strong>{{ failed.length ? '部分项目失败，重试后确认' : '优化完成' }} · {{ progress }} / {{ optimizeCount }} 项完成，{{ removeCount }} 项删除</strong><span>目标语言：{{ job?.snapshot.rules.language }}</span></div>
       <div class="ai-compare-head"><span>原内容</span><span>新版本内容（可调整）</span></div>
       <article
@@ -268,7 +270,7 @@ defineExpose({ flush: async () => {
         :readonly="!!job?.appliedVersion"
         aria-label="优化后规格名称"
       /><small>原 SKU 与对应图片保持关联 · {{ images.filter(a => a.skuId === s.skuId && effective(a) !== 'remove').length }} 张图片</small></div><div v-else class="ai-deleted">此 SKU 及其图片从新版本删除</div></article>
-      <details class="ai-image-review"><summary>查看 {{ images.length }} 张图片的位置与对照</summary><div
+      <Disclosure class="ai-image-review"><template #summary>查看 {{ images.length }} 张图片的位置与对照</template><div
         v-for="a in images.slice(page * 20, (page + 1) * 20)"
         :key="a.id"
         class="ai-compare"
@@ -285,7 +287,7 @@ defineExpose({ flush: async () => {
         :product-id="productId"
         :asset="{ ...a.asset!, ...(a.mode === 'optimize' ? { fileId: job?.results[a.id]?.fileId } : {}) }"
         :alt="a.label + '优化结果'"
-      /><p v-if="job?.results[a.id]?.error" role="alert">{{ job.results[a.id]?.error }}</p><small>{{ effective(a) === 'remove' ? '已删除' : effective(a) === 'keep' ? '保留原图' : '已优化 · 回填原位置' }}</small></div></div></details>
+      /><p v-if="job?.results[a.id]?.error" role="alert">{{ job.results[a.id]?.error }}</p><small>{{ effective(a) === 'remove' ? '已删除' : effective(a) === 'keep' ? '保留原图' : '已优化 · 回填原位置' }}</small></div></div></Disclosure>
     </template>
     <div v-if="step !== 'running' && pageCount > 1" class="toolbar"><button :disabled="page === 0" @click="page--">上一页</button><span>{{ page + 1 }} / {{ pageCount }} 页</span><button :disabled="page + 1 >= pageCount" @click="page++">下一页</button></div>
     <footer class="ai-footer"><span v-if="step === 'prepare'">{{ optimizeCount }} 项待优化 · {{ removeCount }} 项将在新版本删除</span><span v-else-if="step === 'review'">确认后创建新版本，原版本保留。</span><span v-else>任务正在后台处理，关闭后可继续查看。</span><button

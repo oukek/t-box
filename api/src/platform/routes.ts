@@ -5,23 +5,31 @@ import { momentsRoutes } from '@t-box/moments-server'
 import { collectorRoutes } from '@t-box/shop-tools-server'
 import { registerApplicationRoutes } from '../application-platform/routes-adapter.js'
 import { ErrorCode } from '../error-codes.js'
+import { registerAppleLogin } from '../identity/apple-routes.js'
 import { registerPhoneLogin } from '../identity/phone-routes.js'
 import { deviceLabel } from '../identity/security.js'
 import { bearer } from '../identity/service.js'
 import { sessionDevice } from '../identity/session-policy.js'
 import { registerWechatLogin } from '../identity/wechat-routes.js'
+import { registerPush } from '../notifications/push.js'
 import { registerPromotions } from '../promotions/routes.js'
 
 export function registerPlatform(app: FastifyInstance, p: PlatformService) {
   registerPhoneLogin(app, p)
+  const appleAvailable = registerAppleLogin(app, p.identity)
   const principal = (req: FastifyRequest) =>
     p.identity.authenticate(bearer(req.headers.authorization))
+  registerPush(app, p.notifications, principal)
   app.get<{ Querystring: { filter?: string, cursor?: string } }>('/api/v1/notifications', async (req, reply) => {
     if ((req.query.filter !== undefined && !['all', 'unread'].includes(req.query.filter)) || (req.query.cursor !== undefined && typeof req.query.cursor !== 'string')) {
       throw ErrorCode.INVALID_ARGUMENTS('通知筛选或分页参数不正确')
     }
     reply.header('Cache-Control', 'no-store')
-    return { data: await p.notifications.list(await principal(req), { unread: req.query.filter === 'unread', cursor: req.query.cursor }) }
+    return { data: await p.notifications.list(await principal(req), { ios: req.headers['x-tbox-client'] === 'ios', unread: req.query.filter === 'unread', cursor: req.query.cursor }) }
+  })
+  app.get<{ Params: { id: string } }>('/api/v1/notifications/:id/available', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return { data: await p.notifications.reminderAvailable(await principal(req), req.params.id) }
   })
   app.patch<{ Body: { key: string } }>('/api/v1/notifications/reminders/read', async (req, reply) => {
     if (!req.body || Object.keys(req.body).some((key) => key !== 'key') || typeof req.body.key !== 'string') {
@@ -68,7 +76,13 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
   })
   app.post('/api/v1/auth/accounts/unbind', async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
-    return { data: await p.identity.accounts.unbind(req.body, await principal(req)) }
+    const actor = await principal(req)
+    const wechat = await p.wechatLogin?.configuration.view()
+    return { data: await p.identity.accounts.unbind(req.body, actor, {
+      phone: await p.phoneLogin.enabled(),
+      apple: appleAvailable(req.headers['x-tbox-client']),
+      wechatAppId: wechat?.enabled && wechat.hasAppSecret && wechat.frontendUrl ? wechat.appId : undefined,
+    }) }
   })
   app.post('/api/v1/auth/account/deactivation/prepare', async (req, reply) => {
     reply.header('Cache-Control', 'no-store')

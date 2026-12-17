@@ -1,19 +1,26 @@
 <script setup lang="ts">
 import type { LedgerAccount, LedgerMember } from '@t-box/ledger-contracts'
 import type { FormValues, LedgerFormField } from '../features/form'
+import type { SharedReceipt } from '../incomingShare'
 import { AppIcon, BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import DialogSurface from '@t-box/ui-kit/DialogSurface.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import CategoryDialog from '../categories/CategoryDialog.vue'
 import CategoryIcon from '../categories/CategoryIcon.vue'
 import { featureApi, useFeatureAction } from '../features/api'
 import AttachmentPicker from '../features/AttachmentPicker.vue'
 import BillDetailSheet from '../features/BillDetailSheet.vue'
 import LedgerFormSheet from '../features/LedgerFormSheet.vue'
-import { completeSharedAttachments, sharedAttachments } from '../incomingShare'
-import { identity } from '../runtime'
+import { sharedAttachments, sharedReceipt } from '../incomingShare'
+import { identity, registerCloseCheck } from '../runtime'
+import BillAmountField from './BillAmountField.vue'
+import BillDraftList from './BillDraftList.vue'
+import BillImageRecognition from './BillImageRecognition.vue'
 import CategoryPicker from './CategoryPicker.vue'
+import { useBillRecognition } from './useBillRecognition'
 import { useLedger } from './useLedger'
 
 const props = defineProps<{
@@ -23,7 +30,9 @@ const props = defineProps<{
   month?: string
   billId?: string
   openRevision?: number
+  sharedReceipt?: SharedReceipt
 }>()
+const ledger = useLedger(props)
 const {
   month,
   extraFilters,
@@ -41,7 +50,13 @@ const {
   editorOpen,
   confirmation,
   amountInput,
+  drafts,
+  activeIndex,
+  selection,
+  selectDraft,
+  setBillType,
   confirmationClosed,
+  confirmationTarget,
   editingId,
   deletingBill,
   saving,
@@ -66,50 +81,34 @@ const {
   resetFilters,
   openEditor,
   closeEditor,
-  saveBill,
   openDelete,
   closeDelete,
   removeBill,
   formatDate,
   formatMoney,
-} = useLedger(props)
-const uploadingAttachments = ref(false)
-const incomingId = ref('')
-const importedFiles = ref<File[]>([])
-const pendingFiles = computed(() => incomingId.value === sharedAttachments.value?.id
-  ? sharedAttachments.value.files.filter((file) => !importedFiles.value.includes(file))
-  : [])
-async function openSharedBill() {
-  incomingId.value = sharedAttachments.value?.id || ''
-  importedFiles.value = []
-  await openEditor()
-  draft.note = sharedAttachments.value?.text.slice(0, 200) || ''
-}
-async function saveWithShare() {
-  if (uploadingAttachments.value) {
-    return
+} = ledger
+onScopeDispose(registerCloseCheck(() => !editorOpen.value && !saving.value && !deleting.value))
+const {
+  recognitionAvailable,
+  refreshRecognitionAccess,
+  recognizing,
+  reviewing,
+  allowText,
+  hasDescription,
+  recognizeText,
+  fillRecognizedBill,
+  importedFiles,
+  uploadingAttachments,
+  pendingFiles,
+  openSharedBill,
+  saveWithShare,
+} = useBillRecognition(props, ledger)
+const billForm = ref<HTMLFormElement>()
+watch([reviewing, formError], ([review, error]) => {
+  if (editorOpen.value && (review || error)) {
+    billForm.value?.scrollIntoView({ block: 'start' })
   }
-  if (pendingFiles.value.length) {
-    formError.value = '请先导入分享附件，再保存账单'
-    return
-  }
-  const id = incomingId.value
-  await saveBill()
-  if (!editorOpen.value && id) {
-    try {
-      await completeSharedAttachments(id)
-    } catch {
-      toast.value = '账单已保存，分享接收回执暂未确认'
-    }
-  }
-}
-
-watch(editorOpen, (open) => {
-  if (!open) {
-    incomingId.value = ''
-    importedFiles.value = []
-  }
-}, { flush: 'sync' })
+}, { flush: 'post' })
 const api = featureApi(props.ledgerId)
 const featureAction = useFeatureAction()
 const detailId = ref<string | null>(null)
@@ -218,12 +217,12 @@ onMounted(async () => {
 
 <template>
   <button
-    v-if="sharedAttachments && canWrite && !editorOpen"
+    v-if="sharedAttachments && (!sharedReceipt || props.sharedReceipt) && canWrite && !editorOpen"
     type="button"
     class="button"
     @click="openSharedBill"
   >
-    用分享内容新建账单
+    {{ props.sharedReceipt ? '用分享图片手动记账' : '用分享内容新建账单' }}
   </button>
 
   <section class="ledger-feature">
@@ -257,13 +256,23 @@ onMounted(async () => {
               <AppIcon name="right" :size="18" />
             </button>
           </div>
-          <button
-            v-if="canWrite"
-            class="button button-primary add-button"
-            @click="openEditor()"
-          >
-            <AppIcon name="plus" /><span>记一笔</span>
-          </button>
+          <div v-if="canWrite" class="month-actions">
+            <BillImageRecognition
+              :ledger-id="ledgerId"
+              :available="recognitionAvailable"
+              :disabled="saving || editorOpen"
+              :shared-receipt="props.sharedReceipt"
+              @recognized="fillRecognizedBill"
+              @refresh="refreshRecognitionAccess"
+            />
+            <button
+              v-if="canWrite"
+              class="button button-primary add-button"
+              @click="openEditor()"
+            >
+              <AppIcon name="plus" /><span>记一笔</span>
+            </button>
+          </div>
         </div>
         <div class="summary-grid" :aria-busy="loading">
           <div class="summary-cell expense-summary">
@@ -353,13 +362,13 @@ onMounted(async () => {
                 收入
               </button>
             </div>
-            <label class="search-field"><AppIcon name="search" :size="18" /><input
+            <label class="search-field"><AppIcon name="search" :size="18" /><FormControl
               v-model="search"
               type="search"
               maxlength="100"
               placeholder="搜索备注"
               aria-label="搜索账单备注"
-            ></label>
+            /></label>
           </div>
 
           <ContentSkeleton v-if="loading" label="正在读取账单" />
@@ -421,13 +430,13 @@ onMounted(async () => {
                 class="bill-row"
                 :class="{ 'target-bill': bill.id === props.billId }"
               >
-                <input
+                <FormControl
                   v-if="multi"
                   v-model="selectedIds"
                   type="checkbox"
                   :value="bill.id"
                   :aria-label="`选择 ${bill.date} ${bill.amount} 元账单`"
-                >
+                />
                 <span
                   class="category-icon"
                   :class="bill.type"
@@ -571,60 +580,80 @@ onMounted(async () => {
 
   <BottomSheet
     :open="editorOpen"
-    :title="editingId ? '编辑账单' : '记一笔'"
-    :busy="saving || categorySaving || uploadingAttachments"
+    :title="editingId ? '编辑账单' : reviewing ? '核对账单' : '记一笔'"
+    :busy="saving || categorySaving || uploadingAttachments || recognizing"
     full-height
     compact
-    @close="!uploadingAttachments && closeEditor()"
-    @opened="amountInput?.focus()"
+    @close="!uploadingAttachments && !recognizing && closeEditor()"
+    @opened="!reviewing && !draft.amount && amountInput?.focus()"
   >
     <form
       id="ledger-bill-form"
+      ref="billForm"
+      novalidate
       @submit.prevent="saveWithShare()"
     >
       <fieldset
-        :disabled="saving || categorySaving || uploadingAttachments"
+        :disabled="saving || categorySaving || uploadingAttachments || recognizing"
         class="form-fields"
       >
         <legend class="sr-only">账单详情</legend>
+        <BillDraftList
+          v-if="reviewing"
+          :rows="drafts"
+          :active="activeIndex"
+          :summary="selection"
+          :category-label="categoryLabel"
+          @select="selectDraft"
+          @include="(index, value) => { drafts[index]!.included = value }"
+        />
+        <p
+          v-if="formError"
+          id="form-error"
+          class="form-error"
+          role="alert"
+        >{{ formError }}</p>
+        <p
+          v-if="draft.warnings.length"
+          class="feature-hint"
+          role="status"
+        >{{ draft.warnings.join('；') }}</p>
         <div class="form-type-control">
-          <label :class="{ selected: draft.type === 'expense' }"><input
-            v-model="draft.type"
+          <label :class="{ selected: draft.type === 'expense' }"><FormControl
+            :model-value="draft.type"
+            flat
             type="radio"
             value="expense"
             name="billType"
-          ><AppIcon name="arrowUp" :size="17" />支出</label><label :class="{ selected: draft.type === 'income' }"><input
-            v-model="draft.type"
+            @update:model-value="setBillType"
+          /><AppIcon name="arrowUp" :size="17" />支出</label><label :class="{ selected: draft.type === 'income' }"><FormControl
+            :model-value="draft.type"
+            flat
             type="radio"
             value="income"
             name="billType"
-          ><AppIcon name="arrowDown" :size="17" />收入</label>
+            @update:model-value="setBillType"
+          /><AppIcon name="arrowDown" :size="17" />收入</label>
         </div>
-        <label class="amount-field"><span class="field-label">金额 <span class="required-mark">*</span></span><span class="amount-input-wrap"><span>¥</span><input
-          :ref="(el) => { amountInput = el as HTMLInputElement | undefined; }"
+        <BillAmountField
+          ref="amountInput"
           v-model="draft.amount"
-          name="amount"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="0.00"
-          maxlength="12"
-          required
-          aria-label="金额"
-          :aria-describedby="formError ? 'form-error' : undefined"
-        ></span></label>
-        <fieldset class="category-field">
+          :allow-text="allowText"
+          :recognizing="recognizing"
+          @recognize="recognizeText"
+        />
+        <fieldset v-if="draft.type" class="category-field">
           <legend class="field-label">
             分类 <span class="required-mark">*</span>
           </legend>
           <CategoryPicker
             v-if="editorOpen"
-            :key="draft.type"
+            :key="activeIndex + ':' + draft.type"
             v-model="draft.category"
             :ledger-id="ledgerId"
             :categories="categories"
             :type="draft.type"
-            :disabled="saving || categorySaving || uploadingAttachments"
+            :disabled="saving || categorySaving || uploadingAttachments || recognizing"
           />
           <button
             type="button"
@@ -655,13 +684,13 @@ onMounted(async () => {
             @update:model-value="draft.accountId = $event || null"
           />
         </div>
-        <label class="form-field"><span class="field-label">备注 <span class="optional-label">选填</span></span><input
+        <label class="form-field"><span class="field-label">备注 <span class="optional-label">选填</span></span><FormControl
           v-model="draft.note"
           type="text"
           name="note"
           maxlength="200"
           placeholder="这笔收支，想记点什么？"
-        ></label>
+        /></label>
         <AttachmentPicker
           v-if="editorOpen"
           :model-value="draft.attachmentResourceIds ?? []"
@@ -673,24 +702,16 @@ onMounted(async () => {
           @busy="uploadingAttachments = $event"
         />
       </fieldset>
-      <p
-        v-if="formError"
-        id="form-error"
-        class="form-error"
-        role="alert"
-      >
-        {{ formError }}
-      </p>
     </form>
     <template #footer>
       <button
         type="button"
         class="button button-secondary"
-        :disabled="saving || categorySaving || uploadingAttachments"
+        :disabled="saving || categorySaving || uploadingAttachments || recognizing"
         @click="closeEditor"
       > 取消</button><button
         class="button button-primary"
-        :disabled="saving || categorySaving || uploadingAttachments"
+        :disabled="saving || categorySaving || uploadingAttachments || recognizing || hasDescription || !selection.count"
         type="submit"
         form="ledger-bill-form"
       >
@@ -699,13 +720,14 @@ onMounted(async () => {
           name="check"
           :size="18"
         />{{
-          saving ? "正在保存…" : "保存账单"
+          saving ? "正在保存…" : reviewing ? `保存 ${selection.count} 笔` : "保存账单"
         }}
       </button>
     </template>
   </BottomSheet>
 
   <CategoryDialog
+    v-if="draft.type"
     :open="categoryFormVisible && editorOpen"
     :ledger-id="ledgerId"
     :type="draft.type"
@@ -744,56 +766,58 @@ onMounted(async () => {
     @close="recategorizeOpen = false"
     @submit="changeCategories"
   />
-  <dialog
-    ref="confirmation"
-    class="dialog confirm-dialog"
-    aria-labelledby="delete-title"
-    aria-describedby="delete-description"
-    @cancel.prevent="closeDelete"
-    @close="confirmationClosed"
-    @click="
-      (event) => {
-        if (event.target === confirmation) closeDelete();
-      }
-    "
-  >
-    <div class="dialog-content">
-      <span class="delete-symbol"><AppIcon name="trash" :size="24" /></span>
-      <h2
-        id="delete-title"
-      >删除这笔账单？</h2>
-      <p
-        v-if="deletingBill"
-        id="delete-description"
-        class="delete-description"
-      >
-        {{ deletingBill.date }} 的{{ categoryLabel(deletingBill.category)
-        }}{{ deletingBill.type === "income" ? "收入" : "支出" }} ¥
-        {{ formatMoney(deletingBill.amount) }}
-        将被删除，删除后移入回收站，可恢复。
-      </p>
-      <p
-        v-if="deleteError"
-        class="form-error"
-        role="alert"
-      >
-        {{ deleteError }}
-      </p>
-      <div class="dialog-footer">
-        <button
-          class="button button-secondary"
-          :disabled="deleting"
-          @click="closeDelete"
-        > 保留账单</button><button
-          class="button button-danger"
-          :disabled="deleting"
-          @click="removeBill"
+  <Teleport :to="confirmationTarget || 'body'" :disabled="!confirmationTarget">
+    <DialogSurface
+      :ref="(el) => { confirmation = (el as { $el?: HTMLDialogElement } | null)?.$el }"
+      class="dialog confirm-dialog"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-description"
+      @cancel.prevent="closeDelete"
+      @close="confirmationClosed"
+      @click="
+        (event: MouseEvent) => {
+          if (event.target === confirmation) closeDelete();
+        }
+      "
+    >
+      <div class="dialog-content">
+        <span class="delete-symbol"><AppIcon name="trash" :size="24" /></span>
+        <h2
+          id="delete-title"
+        >删除这笔账单？</h2>
+        <p
+          v-if="deletingBill"
+          id="delete-description"
+          class="delete-description"
         >
-          {{ deleting ? "正在删除…" : "确认删除" }}
-        </button>
+          {{ deletingBill.date }} 的{{ categoryLabel(deletingBill.category)
+          }}{{ deletingBill.type === "income" ? "收入" : "支出" }} ¥
+          {{ formatMoney(deletingBill.amount) }}
+          将被删除，删除后移入回收站，可恢复。
+        </p>
+        <p
+          v-if="deleteError"
+          class="form-error"
+          role="alert"
+        >
+          {{ deleteError }}
+        </p>
+        <div class="dialog-footer">
+          <button
+            class="button button-secondary"
+            :disabled="deleting"
+            @click="closeDelete"
+          > 保留账单</button><button
+            class="button button-danger"
+            :disabled="deleting"
+            @click="removeBill"
+          >
+            {{ deleting ? "正在删除…" : "确认删除" }}
+          </button>
+        </div>
       </div>
-    </div>
-  </dialog>
+    </DialogSurface>
+  </Teleport>
 
   <div
     class="toast-region"

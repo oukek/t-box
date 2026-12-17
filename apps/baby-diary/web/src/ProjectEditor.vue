@@ -9,6 +9,8 @@ import { parseFrames, parseProject } from '@t-box/baby-diary-contracts'
 import { frameTransform } from '@t-box/baby-diary-core'
 import { BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
 import DateField from '@t-box/ui-kit/DateSheetField.vue'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import CreativePlayer from './CreativePlayer.vue'
 import MediaThumb from './MediaThumb.vue'
@@ -198,7 +200,7 @@ async function save() {
         <label
           v-if="frames.length > 7"
           class="speed-control"
-        >跳到第几张<input
+        >跳到第几张<FormControl
           :value="index + 1"
           type="number"
           min="1"
@@ -212,7 +214,7 @@ async function save() {
               ),
             )
           "
-        ></label>
+        /></label>
         <div v-if="current" class="form-stack">
           <div class="section-heading">
             <h3>第 {{ index + 1 }} 张 · {{ frames.length }} 张</h3>
@@ -235,45 +237,49 @@ async function save() {
               v-model="current.date"
               label="照片日期"
               :max="today()"
-            /></label><label>照片说明<input
+            /></label><label>照片说明<FormControl
               v-model="current.caption"
               maxlength="200"
               placeholder="这天的小变化"
-            ></label>
+            /></label>
           </div>
           <label
             v-if="previous"
             class="check-row"
-          ><input
+          ><FormControl
             v-model="reference"
             type="checkbox"
-          >叠加上一张作为对齐参考</label>
+          />叠加上一张作为对齐参考</label>
           <div class="two-columns">
-            <label>左右位置 {{ current.x }}%<input
+            <label>左右位置 {{ current.x }}%<FormControl
               v-model.number="current.x"
+              flat
               type="range"
               min="-50"
               max="50"
               step="1"
-            ></label><label>上下位置 {{ current.y }}%<input
+            /></label><label>上下位置 {{ current.y }}%<FormControl
               v-model.number="current.y"
+              flat
               type="range"
               min="-50"
               max="50"
               step="1"
-            ></label><label>缩放 {{ current.scale }}×<input
+            /></label><label>缩放 {{ current.scale }}×<FormControl
               v-model.number="current.scale"
+              flat
               type="range"
               min="1"
               max="3"
               step=".01"
-            ></label><label>旋转 {{ current.rotation }}°<input
+            /></label><label>旋转 {{ current.rotation }}°<FormControl
               v-model.number="current.rotation"
+              flat
               type="range"
               min="-20"
               max="20"
               step=".5"
-            ></label>
+            /></label>
           </div>
           <button
             class="text-button"
@@ -285,18 +291,18 @@ async function save() {
           </button>
         </div>
       </template>
-      <details
+      <Disclosure
         v-if="editable"
         class="project-settings"
         open
       >
-        <summary>项目与播放设置</summary>
+        <template #summary>项目与播放设置</template>
         <div class="form-stack">
-          <label>项目名称<input
+          <label>项目名称<FormControl
             v-model="draft.title"
             maxlength="60"
             required
-          ></label>
+          /></label>
           <div class="two-columns">
             <label>变化方式<SheetSelect
               v-model="draft.settings.transition"
@@ -316,7 +322,7 @@ async function save() {
                   label: value,
                 }))
               "
-            /></label><label>每张停留 · 秒<input
+            /></label><label>每张停留 · 秒<FormControl
               :value="draft.settings.frameMs / 1000"
               type="number"
               min=".04"
@@ -331,13 +337,13 @@ async function save() {
                   draft.settings.frameMs,
                 );
               "
-            ></label><label>转场时长 · 毫秒<input
+            /></label><label>转场时长 · 毫秒<FormControl
               v-model.number="draft.settings.transitionMs"
               type="number"
               min="0"
               :max="draft.settings.frameMs"
               step="10"
-            ></label>
+            /></label>
           </div>
           <label>画面文字<SheetSelect
             v-model="draft.settings.overlay"
@@ -349,16 +355,16 @@ async function save() {
             ]"
           /></label>
           <div class="two-columns">
-            <label class="check-row"><input
+            <label class="check-row"><FormControl
               v-model="draft.settings.loop"
               type="checkbox"
-            >循环播放</label><label class="check-row"><input
+            />循环播放</label><label class="check-row"><FormControl
               v-model="draft.settings.reverse"
               type="checkbox"
-            >倒序播放</label>
+            />倒序播放</label>
           </div>
         </div>
-      </details>
+      </Disclosure>
       <p
         v-if="error"
         class="error"

@@ -2,6 +2,7 @@
 import type { BabyProfile } from '@t-box/baby-diary-contracts'
 import { babyAge } from '@t-box/baby-diary-core'
 import { AppIcon, BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BabyDoodle from './BabyDoodle.vue'
 import BabyEditor from './BabyEditor.vue'
@@ -501,18 +502,19 @@ onBeforeUnmount(() => {
      class="form-stack"
      @submit.prevent="join"
    >
-     <label>家人发来的邀请码<textarea
+     <label>家人发来的邀请码<FormControl
        v-model="token"
+       multiline
        rows="3"
        maxlength="128"
        required
        placeholder="粘贴邀请码"
-     /></label><label>你在档案中的称呼<input
+     /></label><label>你在档案中的称呼<FormControl
        v-model="displayName"
        maxlength="40"
        required
        placeholder="例如：外婆"
-     ></label>
+     /></label>
      <p class="subtle">
        加入后，此宝宝将显示在你的档案列表里。权限由邀请人设定。
      </p>

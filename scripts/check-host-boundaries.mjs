@@ -20,7 +20,8 @@ async function files(dir) {
 }
 const errors = []
 const tables = new Set()
-for (const app of await readdir(resolve(root, 'apps'))) {
+const apps = await readdir(resolve(root, 'apps'))
+for (const app of apps) {
   const server = resolve(root, 'apps', app, 'server/src')
   let sources
   try {
@@ -62,10 +63,19 @@ for (const file of await files(resolve(root, 'api/src'))) {
   }
 }
 // Keep app-ID business branching out of generic runtime code. Trusted static composition stays in applications/.
-for (const file of await files(resolve(root, 'app/src/core/app-runtime'))) {
-  const source = await readFile(file, 'utf8')
-  if (/appId\s*===\s*['"](?:moments|shop-tools|ledger|calendar|time|todo|notes|baby-diary)['"]/.test(source)) {
-    errors.push(`${relative(root, file)}: app-specific runtime policy must be declared by the trusted application adapter`)
+const appIds = new Set(['profile', ...apps])
+const genericSurfaces = ['core', 'components', 'features/applications']
+for (const dir of genericSurfaces) {
+  for (const file of await files(resolve(root, 'app/src', dir))) {
+    const source = await readFile(file, 'utf8')
+    for (const match of source.matchAll(/(?:\bappId\s*:|(?:\bappId|\.id|\bid)\s*[!=]==?|\b(?:getApplication|isInstalled|hostCompatible)\()\s*['"]([a-z][\w-]*)['"]/g)) {
+      if (appIds.has(match[1])) {
+        errors.push(`${relative(root, file)}: register ${match[1]} in applications/ instead of branching in the host`)
+      }
+    }
+    if (file.endsWith('/DesktopDock.vue') && [...source.matchAll(/['"]([a-z][\w-]*)['"]/g)].some((match) => appIds.has(match[1]))) {
+      errors.push(`${relative(root, file)}: Dock pins belong to the trusted desktop registration`)
+    }
   }
 }
 if (errors.length) {

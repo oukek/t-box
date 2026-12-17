@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AppClient } from '@t-box/app-sdk'
 import type { CalculationInput, CalculationResult, CalculatorKind } from '@t-box/calculator-contracts'
 import type { CalculationHistory } from './history'
 import {
@@ -6,6 +7,7 @@ import {
   getCalculatorDefinition,
 } from '@t-box/calculator-contracts'
 import { AppIcon, Modal, SheetSelect, SidePanel } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, ref, toRaw, watch } from 'vue'
 import CalculationForm from './CalculationForm.vue'
 import ExpressionCalculator from './ExpressionCalculator.vue'
@@ -14,6 +16,8 @@ import { runtime, saveCalculationShortcut, shortcutState } from './runtime'
 import './calculator.css'
 
 const props = defineProps<{
+  client: AppClient
+  windowState?: Readonly<Record<string, string>>
   kind?: string
   expression?: string
   openRevision?: number
@@ -21,7 +25,10 @@ const props = defineProps<{
 const kind = ref<CalculatorKind>('scientific')
 const revision = ref(0)
 const restored = ref<CalculationInput | null>(null)
-const historyOpen = ref(false)
+const pickerOpen = ref(props.windowState?.panel === 'kind')
+const historyOpen = ref(props.windowState?.panel === 'history')
+const draft = ref<Record<string, string>>({})
+const recoveryWarning = ref(false)
 const clearOpen = ref(false)
 const copied = ref('')
 const userId = () => runtime.subject
@@ -36,6 +43,7 @@ const groups = [...new Set(calculatorCatalog.map((c) => c.group))]
 function choose(value: CalculatorKind) {
   kind.value = value
   restored.value = null
+  draft.value = {}
   revision.value++
   copied.value = ''
 }
@@ -52,6 +60,20 @@ watch(
   },
   { immediate: true },
 )
+if (props.windowState) {
+  const { panel: _panel, ...values } = props.windowState
+  restored.value = { kind: kind.value, values }
+}
+watch([kind, draft, pickerOpen, historyOpen], () => {
+  const panel = pickerOpen.value ? 'kind' : historyOpen.value ? 'history' : ''
+  void props.client.navigation.setRestorePoint({ kind: kind.value }, undefined, { ...draft.value, panel })
+    .then(() => {
+      recoveryWarning.value = false
+    })
+    .catch(() => {
+      recoveryWarning.value = true
+    })
+}, { flush: 'post' })
 watch(
   () => [runtime.subject, runtime.initialHistory],
   () => {
@@ -97,11 +119,13 @@ function clear() {
 }
 async function copy(record: CalculationHistory) {
   try {
-    await navigator.clipboard.writeText(
+    if (!await props.client.clipboard.write(
       record.result.items
         .map((item) => `${item.label}: ${item.value}${item.unit ?? ''}`)
         .join('\n'),
-    )
+    )) {
+      return
+    }
     copied.value = record.id
   } catch {
     copied.value = 'failed'
@@ -111,8 +135,10 @@ async function copy(record: CalculationHistory) {
 
 <template>
   <div class="calculator-page">
+    <small v-if="recoveryWarning" role="status">当前输入暂时无法在重启后恢复</small>
     <div class="calc-mobile-selector">
       <SheetSelect
+        v-model:open="pickerOpen"
         :model-value="kind"
         :options="options"
         label="计算类型"
@@ -165,7 +191,7 @@ async function copy(record: CalculationHistory) {
         <header class="calc-workbench-heading">
           <h2>{{ definition.title }}</h2>
           <p>{{ definition.description }}</p>
-          <span>本地计算 · 无需 AI · 不扣额度</span>
+          <span>本地计算 · 离线可用</span>
         </header>
         <ExpressionCalculator
           v-if="kind === 'basic' || kind === 'scientific'"
@@ -174,6 +200,7 @@ async function copy(record: CalculationHistory) {
           :initial-angle="restored?.values.angle ?? undefined"
           :initial-ans="restored?.values.ans ?? undefined"
           :revision="revision"
+          @draft="draft = $event"
           @calculated="remember"
         />
         <CalculationForm
@@ -181,12 +208,13 @@ async function copy(record: CalculationHistory) {
           :definition="definition"
           :initial-values="restored?.values"
           :revision="revision"
+          @draft="draft = $event"
           @calculated="remember"
         />
-        <details class="calc-notes">
-          <summary>计算说明</summary>
+        <Disclosure class="calc-notes">
+          <template #summary>计算说明</template>
           <p>{{ definition.note }}</p>
-        </details>
+        </Disclosure>
       </section>
     </div>
     <SidePanel

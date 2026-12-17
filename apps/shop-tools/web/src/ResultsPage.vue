@@ -6,6 +6,7 @@ import type {
   Route,
 } from '@t-box/shop-tools-contracts'
 import { display } from '@t-box/shop-tools-core'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, ref } from 'vue'
 
 const props = defineProps<{
@@ -100,8 +101,8 @@ function money(value: number, route: Route) {
             <small>净利润率</small><strong>{{ money(entry.result.margin, entry.route) }}%</strong>
           </div>
         </div>
-        <details>
-          <summary>费用与计算明细</summary>
+        <Disclosure>
+          <template #summary>费用与计算明细</template>
           <dl class="fee-list">
             <div
               v-for="[key, label] in [
@@ -134,7 +135,7 @@ function money(value: number, route: Route) {
               entry.result.sellerFormula
             }}<br>买家运费：{{ entry.result.buyerFormula }}
           </p>
-        </details></template>
+        </Disclosure></template>
       <p v-else class="error-text">{{ entry.error }}</p>
     </article>
   </div>

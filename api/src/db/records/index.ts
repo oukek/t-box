@@ -31,6 +31,7 @@ import {
   AiProviderPoolEntity,
 } from './models-entities.js'
 import {
+  LegacyUserNotificationEntity,
   NotificationWatermarkEntity,
   OperationsEventEntity,
   UserNotificationEntity,
@@ -137,6 +138,7 @@ export const platformRecordEntities = [
   PlatformConfigurationHistoryEntity,
   PlatformConfigurationStateEntity,
   PlatformConfigurationEntity,
+  LegacyUserNotificationEntity,
   NotificationWatermarkEntity,
   OperationsEventEntity,
   UserNotificationEntity,

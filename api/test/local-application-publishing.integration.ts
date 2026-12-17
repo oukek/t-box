@@ -118,6 +118,21 @@ try {
   assert.equal(installed.generation, 7)
   assert.deepEqual(installed.grants, staged.release.permissions)
   assert.equal((await source.getRepository(ApplicationReleaseEntity).findOneByOrFail({ release_id: deployed.releaseId })).definition.runtime.type === 'web', true, 'original preview remains intact')
+  const next = { ...preview, releaseId: 'fixture-1.3.0', manifest: { ...preview.manifest, version: '1.3.0' }, permissions: [...deployed.permissions, 'files'] }
+  const nextPlatform = new ApplicationPlatform(source, [next])
+  await nextPlatform.initialize()
+  const nextPublishing = new ApplicationPublishing(source, nextPlatform, artifacts, 'http://localhost:6176')
+  const nextBuild = await nextPublishing.submitLocalBuild('fixture', '1.3.0', changed.digest)
+  assert.equal((await nextPlatform.change(userId, 'fixture', 'uninstall', releaseId, randomUUID(), [])).status, 'completed')
+  assert.equal((await nextPlatform.change(userId, 'fixture', 'install', releaseId, randomUUID(), staged.release.permissions)).status, 'completed')
+  await nextPublishing.transition(nextBuild.releaseId, { action: 'publish', revision: nextBuild.revision, expectedCurrentReleaseId: releaseId }, userId)
+  assert.equal((await nextPlatform.change(userId, 'fixture', 'update', nextBuild.releaseId, randomUUID(), next.permissions)).status, 'completed')
+  const rollback = () => nextPlatform.change(userId, 'fixture', 'update', releaseId, randomUUID(), staged.release.permissions, { rollbackFrom: nextBuild.releaseId })
+  assert.equal((await rollback()).status, 'completed')
+  await assert.rejects(rollback, { code: 'APP_ROLLBACK_REJECTED' }, 'a stale failure cannot undo a different installed release')
+  await nextPlatform.change(userId, 'fixture', 'uninstall', releaseId, randomUUID(), [])
+  await nextPlatform.change(userId, 'fixture', 'install', nextBuild.releaseId, randomUUID(), next.permissions)
+  await assert.rejects(rollback, { code: 'APP_ROLLBACK_REJECTED' }, 'an earlier installation is not a fallback for a fresh install')
   // Production-style release IDs include the artifact hash. Repacking the
   // same version on another worker must never enqueue another candidate.
   const seed = (version: string, digit: string): AppRelease => ({

@@ -3,6 +3,7 @@ import type { ReleaseProgress } from './activate'
 import type { DesktopOffer, DesktopProgress } from './desktopTransfer'
 import { compareSystemVersions } from '@t-box/app-contracts'
 import { Modal } from '@t-box/ui-kit'
+import ProgressBar from '@t-box/ui-kit/ProgressBar.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { activateRelease } from './activate'
 import { desktopChecks } from './desktopCheck'
@@ -345,7 +346,7 @@ onBeforeUnmount(() => {
     <p v-else>当前运行环境不支持网页更新检查。</p>
     <div v-if="busy && desktop" class="release-progress">
       <div class="progress-heading"><span role="status">{{ nativeProgress?.phase || '正在准备更新…' }}</span><strong v-if="percent !== undefined">{{ percent }}%</strong></div>
-      <progress
+      <ProgressBar
         aria-label="本次更新总下载进度"
         :max="100"
         :value="percent"
@@ -355,7 +356,7 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="busy" class="release-progress">
       <span role="status">{{ switching ? '正在切换到新版…' : progress ? '已校验 ' + progress.completed + ' / ' + progress.total + ' 个文件' : '正在准备新版资源…' }}</span>
-      <progress
+      <ProgressBar
         aria-label="新版资源准备进度"
         :max="progress?.total || 1"
         :value="switching ? progress?.total || 1 : progress?.completed"

@@ -497,3 +497,273 @@ test('draft sync retries on recovery, retires only the uploaded revision, and st
   assert.equal(sent.length, 1)
   fixtureClient.client.dispose()
 })
+
+test('closing a runtime cancels its active draft writer and leaves the same revision for reopening', async () => {
+  let draft = { key: 'note', value: 'offline changes', revision: 'stable-revision' }
+  const handle = async (method, args) => {
+    if (method === 'workspace.state') {
+      return { network: 'offline', visibility: 'active' }
+    }
+    if (method === 'drafts.list') {
+      return draft ? [draft] : []
+    }
+    if (method === 'drafts.remove' && args.revision === draft?.revision) {
+      draft = undefined
+      return true
+    }
+  }
+  const first = fixture(handle)
+  let started
+  const writing = new Promise((resolve) => {
+    started = resolve
+  })
+  const errors = []
+  const sync = first.client.drafts.synchronize((_draft, signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    started(signal)
+  }), (error) => errors.push(error))
+  const uploading = sync.flush()
+  const signal = await writing
+  first.emit('runtime.closed', { code: 'APP_RUNTIME_EXPIRED', message: 'expired' })
+  await uploading
+  assert.equal(signal.aborted, true)
+  assert.deepEqual(errors, [])
+  assert.equal(draft.revision, 'stable-revision')
+
+  const next = fixture(handle)
+  const resumes = []
+  const resumed = next.client.drafts.synchronize(async (row, signal) => {
+    assert.equal(signal.aborted, false)
+    resumes.push(row.revision)
+  }, (error) => errors.push(error))
+  await resumed.flush()
+  assert.deepEqual(resumes, ['stable-revision'])
+  assert.equal(draft, undefined)
+  next.client.dispose()
+})
+
+test('task wait listens before reading and detaches without cancelling host work', async () => {
+  let status = 'running'
+  const f = fixture(async () => ({ id: 'job', status, result: 'done' }))
+  const pending = f.client.tasks.wait('job')
+  status = 'completed'
+  f.emit('tasks.changed', [{ id: 'job', status }])
+  assert.equal(await pending, 'done')
+  status = 'failed'
+  await assert.rejects(f.client.tasks.wait('job'), { code: 'TASK_FAILED' })
+  status = 'cancelled'
+  await assert.rejects(f.client.tasks.wait('job'), { code: 'REQUEST_CANCELLED' })
+  status = 'running'
+  const closing = f.client.tasks.wait('job')
+  await new Promise((resolve) => setImmediate(resolve))
+  f.client.dispose()
+  await assert.rejects(closing, { code: 'APP_CLOSED' })
+  assert.ok(f.calls.every((item) => item.method === 'tasks.get'))
+})
+
+test('command handlers stay local and expire on unregister, identity change and disposal', async () => {
+  const f = fixture(async () => [])
+  let count = 0
+  const command = { id: 'find', title: '搜索', shortcut: 'Mod+/', run() {
+    count++
+  } }
+  for (const action of ['dispose', 'auth', 'close']) {
+    const group = await f.client.commands.register([command])
+    const { registrationId, commands } = f.calls.at(-1).args
+    assert.deepEqual(structuredClone(commands), [{ id: 'find', title: '搜索', shortcut: 'Mod+/' }])
+    const invoke = () => f.emit('commands.run', { registrationId, id: 'find' })
+    invoke()
+    if (action === 'dispose') {
+      await group.dispose()
+    } else if (action === 'auth') {
+      f.emit('auth.changed', { status: 'signed_out' })
+    } else {
+      f.client.dispose()
+    }
+    invoke()
+  }
+  assert.equal(count, 3)
+})
+
+test('dock.set sends one complete snapshot and dock.clear resets the calling window', async () => {
+  const f = fixture()
+  const status = { unread: 105, progress: 0, state: 'busy' }
+  await f.client.dock.set(status)
+  await f.client.dock.clear()
+  assert.deepEqual(f.calls.map(({ method, args }) => [method, args]), [['dock.set', status], ['dock.set', {}]])
+  f.client.dispose()
+  await assert.rejects(f.client.dock.set(status))
+})
+
+test('unified access detects legacy hosts and removes observers on account changes', async () => {
+  let supported = false
+  const f = fixture(async (method) => method === 'runtime.context' ? { capabilities: supported ? ['device.access'] : [] } : {})
+  await f.client.runtime.getContext()
+  assert.equal((await f.client.capabilities.get('camera')).reason, 'old-host')
+  assert.equal(f.calls.length, 1)
+  supported = true
+  await f.client.runtime.getContext()
+  let changes = 0
+  f.client.permissions.onChange(() => changes++)
+  await f.client.permissions.request('notifications.post')
+  assert.deepEqual(f.calls.at(-1).args, { action: 'request', capability: 'notifications.post' })
+  f.emit('device.permissions.changed', {})
+  f.emit('auth.changed', { status: 'signed_out' })
+  f.emit('device.permissions.changed', {})
+  assert.equal(changes, 1)
+  f.client.dispose()
+})
+
+test('settings send only labels and route callbacks to a live registration until disposal or revocation', async () => {
+  const f = fixture()
+  let count = 0
+  const entries = [{ id: 'reminders', title: '提醒设置', open: () => count++ }]
+  const group = await f.client.settings.register(entries)
+  const { method, args } = f.calls[0]
+  assert.equal(method, 'settings.register')
+  assert.deepEqual(args.entries, [{ id: 'reminders', title: '提醒设置' }])
+  const target = { registrationId: args.registrationId, id: 'reminders' }
+  f.emit('settings.open', target)
+  await group.dispose()
+  await group.dispose()
+  f.emit('settings.open', target)
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.calls[1].method, 'settings.unregister')
+  for (const event of ['settings.cleared', 'auth.changed', 'runtime.closed']) {
+    await f.client.settings.register(entries)
+    const registrationId = f.calls.at(-1).args.registrationId
+    f.emit(event, {})
+    f.emit('settings.open', { registrationId, id: 'reminders' })
+  }
+  assert.equal(count, 1)
+})
+
+test('restore points carry only window-local navigation hints and support opt-out', async () => {
+  const f = fixture()
+  await f.client.navigation.setRestorePoint({ noteId: 'one' }, '笔记')
+  await f.client.navigation.setRestorePoint(null)
+  assert.deepEqual(f.calls.map(({ method, args }) => [method, args]), [
+    ['navigation.setRestorePoint', { params: { noteId: 'one' }, windowTitle: '笔记' }],
+    ['navigation.setRestorePoint', { params: null }],
+  ])
+  f.client.dispose()
+})
+
+test('system shares a snapshot, ignores stale replies and detaches only the last state listener', async () => {
+  let resolve
+  const pending = new Promise((done) => {
+    resolve = done
+  })
+  const f = fixture(() => pending)
+  const values = []
+  const handler = (value) => values.push(value)
+  const subscribe = f.client.system.subscribe
+  const stop = subscribe('theme', handler)
+  assert.equal(subscribe('theme', handler), stop)
+  const stopNetwork = subscribe('network', handler)
+  assert.equal(f.calls.length, 1)
+  const id = f.calls[0].args.id
+  const state = { theme: 'dark', network: 'reachable', lifecycle: 'active', language: 'zh-CN' }
+  f.emit('runtime.system', { id, state })
+  f.emit('runtime.system', { id, state })
+  resolve({ ...state, theme: 'light' })
+  await new Promise((done) => setImmediate(done))
+  const stopLang = subscribe('language', handler)
+  stopLang()
+  await Promise.resolve()
+  assert.deepEqual(values, ['reachable', 'dark'])
+  stop()
+  stop()
+  assert.equal(f.calls.length, 1)
+  stopNetwork()
+  assert.deepEqual(f.calls[1].args, { id, enabled: false })
+  subscribe('theme', handler)
+  f.emit('runtime.system', { id, state })
+  f.client.dispose()
+  await new Promise((done) => setImmediate(done))
+  assert.deepEqual(values, ['reachable', 'dark'])
+  assert.throws(() => subscribe('theme', handler), { code: 'APP_CLOSED' })
+})
+
+test('account invalidation sends no identity and retires previous permissions and state listeners', () => {
+  const f = fixture()
+  const seen = []
+  const subscribe = f.client.system.subscribe
+  assert.throws(() => subscribe('unsupported', () => {}), { code: 'INVALID_ARGUMENTS' })
+  for (const field of ['account', 'permissions', 'lifecycle']) {
+    subscribe(field, (value) => seen.push([field, value]))
+  }
+  const id = f.calls[0].args.id
+  f.emit('device.permissions.changed', {})
+  f.emit('auth.changed', { subject: 'other-account' })
+  f.emit('auth.changed', { status: 'signed_in' })
+  f.emit('device.permissions.changed', {})
+  f.emit('runtime.system', { id, state: { lifecycle: 'active' } })
+  assert.deepEqual(seen, [['permissions', 'changed'], ['account', 'changed']])
+  f.client.dispose()
+})
+
+test('older hosts still report foreground changes without inventing theme values', async () => {
+  const f = fixture(async (method) => {
+    if (method === 'system.observe') {
+      throw new Error('unsupported')
+    }
+    return { visibility: 'active', network: 'offline' }
+  })
+  const values = []
+  const stop = f.client.system.subscribe('lifecycle', (value) => values.push(value))
+  f.client.system.subscribe('theme', (value) => values.push(value))
+  await new Promise((done) => setImmediate(done))
+  f.emit('runtime.state', { visibility: 'inactive' })
+  stop()
+  f.emit('runtime.state', { visibility: 'background' })
+  assert.deepEqual(values, ['active', 'inactive'])
+  f.client.dispose()
+})
+
+test('database handles only receive changes for the opened name and expire on identity changes', async () => {
+  const { client, calls, emit } = fixture()
+  const db = await client.database.open('notes', { version: 2 })
+  const revisions = []
+  const off = db.onChange((change) => revisions.push(change.revision))
+  emit('database.changed', { name: 'other', revision: 1 })
+  emit('database.changed', { name: 'notes', revision: 2 })
+  off()
+  emit('database.changed', { name: 'notes', revision: 3 })
+  assert.deepEqual(revisions, [2])
+  await db.collection('items').insert({ id: 'n', title: 'A' })
+  assert.equal(calls[1].method, 'database.request')
+  assert.equal(calls[1].args.version, 2)
+  assert.equal(calls[1].args.writes[0].document.title, 'A')
+  emit('auth.changed', { status: 'signed_out', subject: null })
+  await assert.rejects(db.info(), { code: 'SESSION_CHANGED' })
+  assert.equal(calls.length, 2)
+  client.dispose()
+})
+
+test('offline sync registration uses the database handle and expires on account change', async () => {
+  const { client, calls, emit } = fixture()
+  const db = await client.database.open('notes')
+  const sync = await db.sync.register({ collection: 'items' })
+  assert.deepEqual(calls[1].args, { name: 'notes', version: 1, collection: 'items', op: 'register', policy: 'manual' })
+  await sync.resolve('conflict-key', 'remote')
+  assert.equal(calls[2].method, 'database.sync')
+  emit('auth.changed', { status: 'signed_out', subject: null })
+  await assert.rejects(sync.retry(), { code: 'SESSION_CHANGED' })
+  assert.equal(calls.length, 3)
+  client.dispose()
+})
+
+test('shared operations require the once-only method, independent requests stay distinct', async () => {
+  const f = fixture(async () => 'job')
+  const options = { operationId: 'invoice:123' }
+  const file = new File(['demo'], 'test.txt')
+  await f.client.tasks.upload(file, options)
+  await f.client.tasks.download('id', 'test.txt', options)
+  await f.client.tasks.start('process', {}, options)
+  await f.client.tasks.upload(file)
+  assert.deepEqual(f.calls.map((x) => x.method), ['tasks.submitOnce', 'tasks.submitOnce', 'tasks.submitOnce', 'tasks.upload'])
+  assert.deepEqual(f.calls.slice(0, 3).map((x) => x.args.kind), ['upload', 'download', 'processing'])
+  assert.ok(f.calls.slice(0, 3).every((x) => x.args.operationId === options.operationId))
+  assert.equal(f.calls[0].args.file, file)
+})

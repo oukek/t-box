@@ -1,9 +1,13 @@
+import type { TransferProgress } from './tasks/transfer'
 import { SdkErrorCode } from '@t-box/app-sdk'
 import { RequestError } from '@t-box/app-shell-sdk'
 import { ErrorCode } from '../error-codes.js'
+import { isQuotaFailure, showQuotaAccess } from '../features/billing/quota-access'
 import { clientKind } from './clientKind'
 import { createRequestId } from './identifiers'
+import { isNativeIos } from './platform'
 import { identity, setSession } from './session'
+import { transfer } from './tasks/transfer'
 
 export { RequestError } from '@t-box/app-shell-sdk'
 const configuredBase = import.meta.env.VITE_API_BASE_URL?.trim()
@@ -33,7 +37,7 @@ function verifySession(token: string) {
 
 export async function request<T>(
   path: string,
-  options: RequestInit & { timeoutMs?: number } = {},
+  options: RequestInit & { progress?: TransferProgress, timeoutMs?: number, canShowQuota?: () => boolean } = {},
 ): Promise<T> {
   if (!navigator.onLine) {
     throw SdkErrorCode.NETWORK_REQUIRED()
@@ -41,7 +45,7 @@ export async function request<T>(
   if (configurationError) {
     throw ErrorCode.INTERNAL_CLIENT_CONFIGURATION_REQUIRED(configurationError)
   }
-  const { timeoutMs = 15000, ...fetchOptions } = options
+  const { timeoutMs = 15000, canShowQuota, progress, ...fetchOptions } = options
   const token = identity.token
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -57,11 +61,11 @@ export async function request<T>(
     controller.abort()
   }, timeoutMs)
   try {
-    const response = await fetch(`${apiBase}${path}`, {
+    const init = {
       ...fetchOptions,
       signal: controller.signal,
       headers: {
-        'X-Tbox-Client': clientKind(),
+        'X-Tbox-Client': isNativeIos() && (path.startsWith('/notifications') || path === '/auth/accounts/unbind') ? 'ios' : clientKind(),
         ...(token
           ? { Authorization: `Bearer ${token}` }
           : {}),
@@ -73,7 +77,9 @@ export async function request<T>(
           : {}),
         ...options.headers,
       },
-    })
+    }
+    const url = apiBase + path
+    const response = progress ? await transfer(url, init, controller.signal, progress) : await fetch(url, init)
     if (response.status === 204) {
       return undefined as T
     }
@@ -100,6 +106,12 @@ export async function request<T>(
         } else if (!path.startsWith('/auth/')) {
           void verifySession(token)
         }
+      }
+      if (isNativeIos() && (isQuotaFailure(errorBody.error?.code) || /^(?:AI|BILLING|QUOTA|PAYMENT|BALANCE)_/.test(errorBody.error?.code ?? '') || /\bAI\b|充值|额度不足|购买资源包/i.test(errorBody.error?.message ?? ''))) {
+        throw RequestError.fromResponse(response.status, { code: 'SERVICE_UNAVAILABLE', message: '此功能暂时不可用，请稍后再试' })
+      }
+      if (identity.token === token && !controller.signal.aborted && (canShowQuota?.() ?? true)) {
+        showQuotaAccess(errorBody.error?.code)
       }
       throw RequestError.fromResponse(response.status, errorBody.error)
     }

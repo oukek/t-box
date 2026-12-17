@@ -9,6 +9,7 @@ import {
   defaultPlayback,
 } from '@t-box/baby-diary-contracts'
 import { Modal, SheetSelect } from '@t-box/ui-kit'
+import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import BabyDoodle from './BabyDoodle.vue'
 import ProjectEditor from './ProjectEditor.vue'
@@ -249,12 +250,12 @@ onBeforeUnmount(() => {
      class="form-stack"
      @submit.prevent="create"
    >
-     <label>项目名称<input
+     <label>项目名称<FormControl
        v-model="draft.title"
        maxlength="60"
        placeholder="例如：小满的每一天"
        required
-     ></label><label>记录灵感<SheetSelect
+     /></label><label>记录灵感<SheetSelect
        v-model="draft.template"
        label="记录灵感"
        :options="

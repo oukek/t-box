@@ -12,6 +12,7 @@ interface ImportMetaEnv {
 }
 
 interface Window {
+  readonly __TBOX_DESKTOP_PICKER__?: boolean
   readonly __TBOX_DESKTOP_KEY__?: string
   Capacitor?: { isNativePlatform(): boolean, getPlatform?(): string }
 }

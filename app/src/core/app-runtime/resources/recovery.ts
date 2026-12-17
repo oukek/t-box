@@ -11,8 +11,9 @@ export class LaunchRecovery {
     rollback(failedReleaseId: string, releaseId: string): Promise<{ status: string }>
     started(): void
   }) {
-    const previous = this.resources.fallback(runtime.subject, runtime.appId, runtime.releaseId)
-    if (!previous || this.resources.journal().quarantined.includes(previous.entryUrl) || this.attempted.has(runtime.releaseId) || !ports.current()) {
+    const previous = this.resources.fallback(runtime.subject, runtime.appId, runtime.releaseId, runtime.generation)
+    const failed = applicationPackage(runtime)
+    if (runtime.localOnly || !previous || previous.digest === failed?.digest || this.resources.isQuarantined(previous, runtime) || this.attempted.has(runtime.releaseId) || !ports.current()) {
       return false
     }
     this.attempted.add(runtime.releaseId)
@@ -30,9 +31,8 @@ export class LaunchRecovery {
     if (!ports.current() || result.status !== 'completed') {
       return false
     }
-    const failed = applicationPackage(runtime)
     if (failed) {
-      this.resources.quarantine(failed)
+      this.resources.quarantine(failed, runtime)
     }
     return true
   }

@@ -13,20 +13,22 @@ const source = await createDataSource().initialize()
 const platform = new PlatformService(source)
 let userId: string | undefined
 let runtime: ApplicationChatService | undefined
-const wait = async (check: () => boolean) => {
+async function waitForFinish(events: ChatServerEvent[]) {
   const end = Date.now() + 8000
-  while (!check()) {
+  for (;;) {
+    const terminal = events.find((event) => event.type === 'run.finished' || event.type === 'error')
+    if (terminal?.type === 'run.finished') {
+      return terminal
+    }
+    if (terminal?.type === 'error') {
+      assert.fail(`Message command rejected before completion: ${terminal.code}`)
+    }
     if (Date.now() > end) {
-      throw new Error('Missing message integration event')
+      assert.fail(`Missing run.finished. Received: ${events.map((event) => event.type).join(', ')}`)
     }
     await new Promise((r) => setTimeout(r, 3))
   }
 }
-const finished = (events: ChatServerEvent[]) =>
-  events.find((e) => e.type === 'run.finished') as Extract<
-    ChatServerEvent,
-    { type: 'run.finished' }
-  >
 try {
   const login = await platform.identity.register(
     {
@@ -117,8 +119,7 @@ try {
     text: '保存后失败',
     localDate: '2026-10-07',
   })
-  await wait(() => !!finished(events))
-  const failure = finished(events)
+  const failure = await waitForFinish(events)
   assert.equal(failure.status, 'failed')
   assert.equal(failure.snapshot.task?.status, 'paused')
   assert.equal(writes, 1)
@@ -132,8 +133,7 @@ try {
     text: '再次问好',
     localDate: '2026-10-07',
   })
-  await wait(() => !!finished(events))
-  let final = finished(events)
+  let final = await waitForFinish(events)
   assert.equal(
     final.status,
     'completed',
@@ -152,8 +152,8 @@ try {
     text: '第三轮',
     localDate: '2026-10-07',
   })
-  await wait(() => !!finished(events))
-  final = finished(events)
+  final = await waitForFinish(events)
+  assert.equal(final.status, 'completed')
   assert.equal(final.snapshot.messages.length, 6)
   const originalRevision = final.snapshot.conversationRevision
   events.length = 0
@@ -166,8 +166,7 @@ try {
     localDate: '2026-10-07',
   }
   await c.receive(resend)
-  await wait(() => !!finished(events))
-  const branch = finished(events)
+  const branch = await waitForFinish(events)
   assert.equal(
     branch.status,
     'completed',
@@ -262,8 +261,7 @@ try {
     text: '删除后问答',
     localDate: '2026-10-07',
   })
-  await wait(() => !!finished(originalEvents))
-  assert.equal(finished(originalEvents).status, 'completed')
+  assert.equal((await waitForFinish(originalEvents)).status, 'completed')
   assert.equal(writes, 1)
   oc.close()
   // A stale paused-state reader cannot retire a task that another worker has already claimed.

@@ -12,6 +12,7 @@ export interface ResourceStorage {
   readonly origin?: string
   /** Allocate once and persist the returned key; remote storage names are independently random. */
   path?(id: string): string
+  temporaryReadUrl?(id: string): Promise<string>
   write(id: string, bytes: Buffer, file?: ResourceFileMetadata): Promise<void>
   read(id: string): Promise<Buffer>
   remove(id: string): Promise<void>
@@ -44,6 +45,7 @@ export class ResourceStorageRegistry {
   constructor(
     readonly activeId: string,
     entries: readonly { id: string, storage: ResourceStorage }[],
+    readonly privateId?: string,
   ) {
     for (const entry of entries) {
       if (
@@ -55,6 +57,9 @@ export class ResourceStorageRegistry {
       this.backends.set(entry.id, entry.storage)
     }
     this.get(activeId)
+    if (privateId) {
+      this.get(privateId)
+    }
   }
 
   get(id: string) {

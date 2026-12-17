@@ -25,6 +25,7 @@ import { registerQuotaSocket } from '../src/billing/socket.js'
 import { getConfig } from '../src/config.js'
 import { createDataSource } from '../src/db/data-source.js'
 import { initializeDatabase } from '../src/db/initialize.js'
+import { BillingUsageEntity } from '../src/db/records/billing-entities.js'
 import { databaseSchemas } from '../src/db/schema/index.js'
 import { IdentityService } from '../src/identity/service.js'
 import { PaymentRefundService } from '../src/payments/refunds.js'
@@ -363,6 +364,33 @@ try {
     'review',
   )
 
+  // Simulate a late heartbeat and settlement between the scan and the account lock.
+  const raceUser = await user()
+  await grant(raceUser, '100')
+  const renewed = begin(raceUser)
+  const settled = begin(raceUser)
+  await billing.begin(renewed)
+  await billing.begin(settled)
+  const usage = source.getRepository(BillingUsageEntity)
+  await usage.update({ user_id: raceUser }, { updated_at: () => 'DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 11 MINUTE)' })
+  const find = usage.find
+  usage.find = async (options) => {
+    const scanned = await find.call(usage, options)
+    assert.equal(scanned.filter((row) => row.user_id === raceUser).length, 2)
+    usage.find = find
+    await billing.heartbeat(raceUser, renewed.id)
+    await billing.settle(raceUser, settled.id, { images: 1 })
+    return scanned
+  }
+  try {
+    await billing.recover()
+  } finally {
+    usage.find = find
+  }
+  assert.equal((await usage.findOneByOrFail({ id: renewed.id })).status, 'reserved')
+  assert.equal((await usage.findOneByOrFail({ id: settled.id })).status, 'settled')
+  await billing.failed(raceUser, renewed.id)
+
   // Order snapshots and signed/verified fulfillment are idempotent, edits do not change rights.
   const productDraft = {
     code: 'fixture',
@@ -542,6 +570,27 @@ try {
     const change = once(socket, 'message')
     await grant(owner, '1')
     assert.equal(JSON.parse(String((await change)[0])).type, 'quota.changed')
+    const blocked = new Promise<{ type: string, code: string }>((resolve, reject) => {
+      let timeout: ReturnType<typeof setTimeout>
+      const listener = (raw: unknown) => {
+        const event = JSON.parse(String(raw))
+        if (event.type !== 'quota.blocked') {
+          return
+        }
+        clearTimeout(timeout)
+        socket.off('message', listener)
+        resolve(event)
+      }
+      timeout = setTimeout(() => {
+        socket.off('message', listener)
+        reject(new Error('quota blocked event timed out'))
+      }, 5000)
+      socket.on('message', listener)
+    })
+    await assert.rejects(billing.begin(begin(owner, { kind: 'conversation', budget: { inputTokens: 100_000_000, outputTokens: 100_000_000 } })))
+    const quotaEvent = await blocked
+    assert.equal(quotaEvent.type, 'quota.blocked')
+    assert.ok(['QUOTA_INSUFFICIENT', 'QUOTA_TASK_LIMIT'].includes(quotaEvent.code))
     const closed = once(socket, 'close')
     socket.close()
     await closed

@@ -12,6 +12,7 @@ import { ConfigurationService } from '../src/admin/service.js'
 import { AdminStore } from '../src/admin/store.js'
 import { modelRequest } from '../src/agent/model-retry.js'
 import { createApp } from '../src/app.js'
+import { meteredApplicationText } from '../src/applications/metered-text.js'
 import { ProviderConcurrency } from '../src/billing/concurrency.js'
 import { BillingPricingService } from '../src/billing/pricing.js'
 import { QuotaCatalog } from '../src/billing/quota/catalog.js'
@@ -392,6 +393,18 @@ try {
   const actor = await platform.identity.authenticate(login.token)
   await enableTestTariff(billing)
   await billing.setMode(actor.user.id, 'record_only', randomUUID(), 'fixture')
+  const applicationOperation = randomUUID()
+  const applicationTextInput = { instructions: 'Return a short result.', supportsVision: true, content: [{ type: 'input_image' as const, detail: 'auto' as const, image_url: 'data:image/png;base64,' + png.toString('base64') }] }
+  assert.equal(await meteredApplicationText({ configuration: service, billing, concurrency: limits[0]! }, { userId: actor.user.id, appId: 'ledger', operationId: applicationOperation }, applicationTextInput, new AbortController().signal, 4096), '2')
+  assert.equal(chatBodies.at(-1)?.model, 'fixture-b', 'image recognition must route to a vision-capable model')
+  const [applicationUsage] = await source.query('SELECT status,agent_id,input_tokens,output_tokens FROM billing_usage WHERE id=?', [applicationOperation])
+  assert.equal(applicationUsage.status, 'settled')
+  assert.equal(applicationUsage.agent_id, 'ledger')
+  assert.equal(Number(applicationUsage.input_tokens), 12)
+  const requestsBeforeReplay = requested.length
+  await assert.rejects(meteredApplicationText({ configuration: service, billing, concurrency: limits[0]! }, { userId: actor.user.id, appId: 'ledger', operationId: applicationOperation }, applicationTextInput, new AbortController().signal, 4096))
+  assert.equal(requested.length, requestsBeforeReplay, 'duplicate billing operation must not reach the remote provider')
+
   const taskId = randomUUID()
   const assistantId = randomUUID()
   const conversationId = randomUUID()

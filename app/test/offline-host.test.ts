@@ -39,6 +39,26 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
       }
       return new Response(JSON.stringify({ error: { code: 'AUTH_REQUIRED', message: '登录失效' } }), { status: 401 })
     } })
+    const { settingsFor } = await server.ssrLoadModule('/src/core/settings/registry.ts')
+    const settings = () => settingsFor([{ appId: 'notes', key: 'notes', order: 1 }])
+    const batch = { registrationId: 'group', entries: [{ id: 'edit', title: '编辑' }] }
+    const original = appCatalog.entries
+    for (const change of ['revoke', 'uninstall']) {
+      const owner = createHostTransport({ appId: 'notes', expected: { releaseId: 'notes-1', generation: 1, subject } })
+      try {
+        await owner.call('settings.register', batch)
+        await assert.rejects(owner.call('settings.register', batch), { code: 'INVALID_ARGUMENTS' })
+        assert.equal(settings().length, 1)
+        appCatalog.entries = change === 'uninstall' ? [] : [{ ...original[0], installation: { ...original[0].installation, grants: [] } }]
+        appCatalog.revision++
+        assert.equal(settings().length, 0, change)
+        await assert.rejects(owner.call('settings.register', batch))
+      } finally {
+        owner.close()
+        appCatalog.entries = original
+        appCatalog.revision++
+      }
+    }
     const transport = createHostTransport({ appId: 'notes', expected: { releaseId: 'notes-1', generation: 1, subject } })
     try {
       assert.equal((await transport.call('runtime.context', {})).access, 'local')
@@ -65,8 +85,11 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
       stopEvents()
       await assert.rejects(request('/calendar/events'), { status: 401 })
       assert.ok(identity.token, 'A feature-specific 401 must preserve a valid session')
+      await transport.call('settings.register', batch)
+      assert.equal(settings().length, 1)
       sessionValid = false
       await restoreSession()
+      assert.equal(settings().length, 0)
       assert.equal(identity.user, null, '401 revokes the locally restored shell account')
       assert.equal(restoreLocalIdentity(), false, 'revoked snapshots cannot silently restore the account')
       await assert.rejects(transport.call('storage.get', { key: 'history' }))
@@ -83,12 +106,44 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
     try {
       assert.equal(identity.user, null)
       assert.equal((await guest.call('runtime.context', {})).access, 'local')
+      const changes: string[] = []
+      guest.listen((event: { name: string, data: { id: string } }) => {
+        if (event.name === 'runtime.system') {
+          changes.push(event.data.id)
+        }
+      })
+      const observe = (id: string, enabled = true) => guest.call('system.observe', { id, enabled })
+      assert.equal((await observe('first')).network, 'offline')
+      await observe('second')
+      await observe('first', false)
+      const language = async (value: string) => {
+        Object.defineProperty(navigator, 'language', { configurable: true, value })
+        window.dispatchEvent(new dom.window.Event('languagechange'))
+        await Promise.resolve()
+      }
+      await language('fr-FR')
+      await language('fr-FR')
+      assert.deepEqual(changes, ['second'])
+      await observe('second', false)
+      await language('de-DE')
+      assert.deepEqual(changes, ['second'])
+      await observe('third')
       await guest.call('storage.set', { key: 'history', value: ['guest calculation'] })
       assert.deepEqual(await guest.call('storage.get', { key: 'history' }), ['guest calculation'])
       assert.equal((await guest.call('auth.session', {})).status, 'signed_out')
       await assert.rejects(guest.call('api.invoke', { method: 'create' }), { code: 'AUTH_REQUIRED' })
+      await guest.call('settings.register', batch)
+      assert.equal(settings().length, 1)
+      appCatalog.entries = []
+      appCatalog.revision++
+      assert.equal(settings().length, 0)
+      appCatalog.entries = localEntries()
+      appCatalog.revision++
+      await assert.rejects(guest.call('settings.register', batch), { code: 'APP_RUNTIME_EXPIRED' })
       assert.equal(requests, beforeGuest, 'a fresh guest utility needs neither auth nor backend context')
       setSession({ token: 'second-session', user: { id: 'bob', username: 'bob', nickname: 'Bob', createdAt: '2026-01-01' } })
+      await language('it-IT')
+      assert.deepEqual(changes, ['second'], 'a retired guest cannot observe the next session')
       appCatalog.entries = localEntries('bob')
       const signed = createHostTransport({ appId: 'notes', expected: localBaselineLaunch('notes', 'web', 'bob').descriptor })
       try {

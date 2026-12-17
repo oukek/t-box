@@ -24,6 +24,68 @@ async function fresh() {
   return { ...config, mysql: { ...config.mysql, database: name }, redis: undefined }
 }
 try {
+  const sync = await fresh()
+  const legacy = await createDataSource(sync.mysql).initialize()
+  try {
+    const original = '2026-12-13.application-sync-documents'
+    const upgrade = '2026-12-13.application-sync-binary-keys-and-usage'
+    const before = databaseSchemas.map((schema) => ({
+      ...schema,
+      extensions: schema.extensions?.filter((extension) => extension.id !== upgrade),
+    }))
+    // An extension from another module may be pending ahead of the failing
+    // check. MySQL cannot roll its CREATE TABLE back after the fact.
+    const probe = {
+      id: 'test.pending-before-invalid-extension',
+      tables: ['CREATE TABLE extension_safety_probe (id int PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'],
+    }
+    const withProbe = (...probes: typeof probe[]) => databaseSchemas.map((schema, i) => i === 0
+      ? { ...schema, extensions: [...probes, ...(schema.extensions ?? [])] }
+      : schema)
+    const withPending = withProbe(probe)
+    async function assertUnmodified() {
+      assert.deepEqual(await legacy.query('SHOW TABLES LIKE \'extension_safety_probe\''), [])
+      assert.deepEqual(await legacy.query('SELECT id FROM schema_extensions WHERE id=?', [probe.id]), [])
+    }
+    await initializeDatabase(legacy, before)
+    await assert.rejects(initializeDatabase(legacy, withProbe(probe, probe)), /数据库扩展编号重复/)
+    await assertUnmodified()
+    const [receipt] = await legacy.query('SELECT fingerprint FROM schema_extensions WHERE id=?', [original])
+    assert.equal(receipt.fingerprint, 'e62663216569e71d02380765a0dca58f6588b6f0eb27d84719e6681f7d60960d')
+    const user = randomUUID()
+    const content = JSON.stringify({ id: 'A', text: '保留草稿 📝' })
+    const insert = (id: string, document: string | null, revision: number) => legacy.query(
+      'INSERT INTO application_sync_documents VALUES (?,?,?,?,?,?,?,?,?)',
+      [user, 'calculator', 'local', 'entries', id, revision, document, 'op-' + revision, '0'.repeat(64)],
+    )
+    await insert('A', content, 1)
+    await insert('a', null, 2)
+    // Character limits in the original version do not enforce byte limits.
+    await insert('测'.repeat(50), null, 3)
+    await assert.rejects(initializeDatabase(legacy, withPending, { checkOnly: true }), /无法安全转换/)
+    await assert.rejects(initializeDatabase(legacy, withPending), /无法安全转换/)
+    await assertUnmodified()
+    await legacy.query('DELETE FROM application_sync_documents WHERE revision=3')
+    await initializeDatabase(legacy, databaseSchemas, { checkOnly: true })
+    assert.equal((await legacy.query('SHOW TABLES LIKE \'application_sync_usage\'')).length, 0)
+    // Simulate a crash after the implicit DDL commit but before the receipt.
+    const change = databaseSchemas.flatMap((schema) => schema.extensions ?? []).find((extension) => extension.id === upgrade)?.alterations?.[0]
+    assert.ok(change)
+    await legacy.query(change.sql)
+    assert.equal((await initializeDatabase(legacy, databaseSchemas)).upgraded, 1)
+    assert.equal((await initializeDatabase(legacy, databaseSchemas)).upgraded, 0)
+    const records = await legacy.query('SELECT record_id,document FROM application_sync_documents ORDER BY revision')
+    assert.deepEqual(records, [{ record_id: Buffer.from('A'), document: content }, { record_id: Buffer.from('a'), document: null }])
+    assert.deepEqual(await legacy.query('SELECT records,payload_bytes FROM application_sync_usage'), [
+      { records: 2, payload_bytes: String(Buffer.byteLength(content)) },
+    ])
+    await legacy.query('UPDATE schema_extensions SET fingerprint=REPEAT(\'0\',64) WHERE id=?', [original])
+    await assert.rejects(initializeDatabase(legacy, withPending), /2026-12-13.application-sync-documents/)
+    await assertUnmodified()
+  } finally {
+    await legacy.destroy()
+  }
+
   const old = await fresh()
   const source = await createDataSource(old.mysql).initialize()
   const userId = randomUUID()

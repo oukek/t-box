@@ -3,6 +3,9 @@ import type { LedgerAttachmentInput } from './attachments.js'
 export type BillType = 'income' | 'expense'
 export type CategoryId = string
 export interface BillCategory {
+  groupId?: string
+  groupLabel?: string
+  groupSortOrder?: number
   id: CategoryId
   label: string
   type: BillType
@@ -14,6 +17,7 @@ export interface BillCategory {
   pinned?: boolean
 }
 export interface CategoryInput {
+  groupId?: string
   label: string
   type: BillType
   icon?: string

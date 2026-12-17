@@ -6,13 +6,26 @@
   "exports": {
     ".": "./src/index.ts",
     "./base.css": "./src/base.css",
-    "./scroll": "./src/sheetScroll.ts",
+    "./dialog": "./src/dialog/index.ts",
+    "./scroll": "./src/dialog/native/sheetScroll.ts",
+    "./dialogRequests": "./src/dialog/runtime/dialogRequests.ts",
+    "./Modal.vue": "./src/dialog/components/Modal.vue",
+    "./BottomSheet.vue": "./src/dialog/components/BottomSheet.vue",
+    "./SidePanel.vue": "./src/dialog/components/SidePanel.vue",
+    "./DialogHost.vue": "./src/dialog/components/DialogHost.vue",
+    "./DialogRequestView.vue": "./src/dialog/components/DialogRequestView.vue",
+    "./dialogCancel": "./src/dialog/native/dialogCancel.ts",
+    "./dialogFocus": "./src/dialog/native/dialogFocus.ts",
+    "./dialogScope": "./src/dialog/native/dialogScope.ts",
+    "./sheetScroll": "./src/dialog/native/sheetScroll.ts",
+    "./useDialog": "./src/dialog/native/useDialog.ts",
     "./*": "./src/*.ts",
     "./*.vue": "./src/*.vue",
     "./*.css": "./src/*.css"
   },
   "dependencies": {
     "@t-box/dayjs": "workspace:*",
+    "@t-box/errors": "workspace:*",
     "vue": "^3.5.29"
   }
 }

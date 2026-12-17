@@ -1,18 +1,35 @@
 <script setup lang="ts">
 import type { AccountBindingPreview, AccountChoice, PhoneBindingResult } from '@t-box/shared'
-import { bindWechat, identity, request, switchAccount } from '@t-box/app-shell-sdk'
+import { appleLoginAvailable, bindApple, bindWechat, identity, request, switchAccount } from '@t-box/app-shell-sdk'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import AccountChoices from '@t-box/ui-kit/AccountChoices.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const binding = ref<AccountBindingPreview | null>(null)
 const accounts = ref<AccountChoice>()
 const switchOpen = ref(false)
 const selectedUserId = ref('')
-const links = ref<{ phone: string | null, wechat: boolean, smsEnabled: boolean, review?: boolean, bindingVersion: string }>()
-const manage = ref<'phone' | 'wechat' | null>(null)
-const removing = ref<'phone' | 'wechat' | null>(null)
+const names = { phone: '手机号', wechat: '微信', apple: 'Apple 账号' } as const
+type Method = keyof typeof names
+function methodInText(kind: Method) {
+  return kind === 'apple' ? ' Apple 账号' : names[kind]
+}
+const appleEnabled = ref(false)
+const wechatEnabled = ref(false)
+const links = ref<{ phone: string | null, wechat: boolean, apple?: boolean, smsEnabled: boolean, review?: boolean, bindingVersion: string }>()
+const manage = ref<Method | null>(null)
+const removing = ref<Method | null>(null)
+const methods = computed(() => [
+  { kind: 'phone', icon: 'lock', enabled: links.value?.smsEnabled, hint: '验证后可用手机号登录' },
+  { kind: 'wechat', icon: 'chat', enabled: wechatEnabled.value, hint: '绑定微信，继续使用当前账号的数据' },
+  { kind: 'apple', icon: 'user', enabled: appleEnabled.value, hint: '授权后可通过 Apple 登录当前账号' },
+] as const)
+const current = computed(() => methods.value.find((m) => m.kind === manage.value))
+const hasAlternative = computed(() => methods.value.some((m) => m.kind !== manage.value && m.enabled && links.value?.[m.kind]))
+const bindingMethod = ref<'phone' | 'apple'>('phone')
+let pendingApple: AbortController | undefined
+let generation = 0
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -23,15 +40,58 @@ const remaining = ref(0)
 let timer: ReturnType<typeof setInterval> | undefined
 async function load() {
   error.value = ''
+  const epoch = ++generation
   try {
-    accounts.value = (await request<{ data: AccountChoice }>('/auth/accounts')).data
-    selectedUserId.value = accounts.value.selectedUserId
-    links.value = (await request<{ data: NonNullable<typeof links.value> }>('/auth/phone/status')).data
+    const [choices, status, apple, wechat] = await Promise.all([
+      request<{ data: AccountChoice }>('/auth/accounts'),
+      request<{ data: NonNullable<typeof links.value> }>('/auth/phone/status'),
+      appleLoginAvailable(),
+      request<{ data: { enabled: boolean } }>('/auth/wechat/configuration').then((r) => r.data.enabled).catch(() => false),
+    ])
+    if (epoch !== generation) {
+      return
+    }
+    accounts.value = choices.data
+    selectedUserId.value = choices.data.selectedUserId
+    links.value = status.data
+    appleEnabled.value = apple
+    wechatEnabled.value = wechat
   } catch (cause) {
+    if (epoch !== generation) {
+      return
+    }
     error.value = cause instanceof Error ? cause.message : '登录方式读取失败'
   }
 }
+async function connectApple() {
+  if (busy.value || !appleEnabled.value) {
+    return
+  }
+  const controller = new AbortController()
+  pendingApple = controller
+  busy.value = true
+  error.value = ''
+  try {
+    const preview = await bindApple(controller.signal)
+    if (preview && !controller.signal.aborted) {
+      bindingMethod.value = 'apple'
+      binding.value = preview
+      manage.value = null
+      open.value = true
+    }
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      error.value = cause instanceof Error ? cause.message : 'Apple 授权失败，请重试'
+    }
+  } finally {
+    if (pendingApple === controller) {
+      pendingApple = undefined
+      busy.value = false
+    }
+  }
+}
 function start() {
+  bindingMethod.value = 'phone'
   manage.value = null
   binding.value = null
   phone.value = ''
@@ -44,7 +104,16 @@ watch(phone, () => {
   challenge.value = ''
   code.value = ''
 })
-watch(() => identity.user, () => {
+watch(() => identity.user?.id, () => {
+  generation++
+  pendingApple?.abort()
+  manage.value = removing.value = null
+  binding.value = null
+  accounts.value = links.value = undefined
+  open.value = switchOpen.value = false
+  error.value = phone.value = code.value = challenge.value = ''
+  remaining.value = 0
+  clearInterval(timer)
   if (identity.user) {
     void load()
   }
@@ -94,7 +163,7 @@ async function confirmBinding() {
   busy.value = true
   error.value = ''
   try {
-    await request('/auth/phone/bind/confirm', { method: 'POST', body: JSON.stringify({ ticket: binding.value.ticket }) })
+    await request(bindingMethod.value === 'apple' ? '/auth/apple/bind/confirm' : '/auth/phone/bind/confirm', { method: 'POST', body: JSON.stringify({ ticket: binding.value.ticket }) })
     open.value = false
     binding.value = null
     await load()
@@ -124,6 +193,7 @@ async function connectWechat() {
   error.value = ''
   try {
     await bindWechat()
+    await load()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '微信绑定失败'
   } finally {
@@ -148,30 +218,27 @@ async function unbind() {
   }
 }
 onMounted(load)
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  generation++
+  pendingApple?.abort()
+  clearInterval(timer)
+})
 </script>
 
 <template>
   <div>
-    <button
-      v-if="links?.smsEnabled || links?.phone"
-      class="profile-action"
-      :disabled="busy || !links || links.review"
-      @click="error = ''; manage = 'phone'"
-    ><span class="profile-action-icon"><AppIcon name="lock" :size="19" /></span><span>手机号<small>{{ (links?.phone ? `${links.phone}${links.review ? ' · 后台维护' : ' · 可更换或解绑'}` : '') || (links?.smsEnabled ? '未绑定 · 验证后可用手机号登录' : '暂未开放') }}</small></span><AppIcon
-      v-if="links && !links.phone && links.smsEnabled"
-      name="right"
-      :size="17"
-    /></button>
-    <button
-      class="profile-action"
-      :disabled="busy || !links || links.review"
-      @click="error = ''; manage = 'wechat'"
-    ><span class="profile-action-icon"><AppIcon name="chat" :size="19" /></span><span>微信<small>{{ links?.review ? '审核账号 · 登录方式由后台维护' : links?.wechat ? '已绑定 · 可更换或解绑' : '绑定微信，继续使用当前账号的数据' }}</small></span><AppIcon
-      v-if="links && !links.wechat"
-      name="right"
-      :size="17"
-    /></button>
+    <template v-for="method in methods" :key="method.kind">
+      <button
+        v-if="links && (method.enabled || links[method.kind])"
+        class="profile-action"
+        :disabled="busy || links.review"
+        @click="error = ''; manage = method.kind"
+      >
+        <span class="profile-action-icon"><AppIcon :name="method.icon" :size="19" /></span>
+        <span>{{ names[method.kind] }}<small>{{ links.review ? '审核账号 · 登录方式由后台维护' : links[method.kind] ? (method.kind === 'phone' ? links.phone : '已绑定') : method.hint }}</small></span>
+        <AppIcon name="right" :size="17" />
+      </button>
+    </template>
     <button
       v-if="accounts && accounts.accounts.length > 1"
       class="profile-action"
@@ -188,14 +255,22 @@ onUnmounted(() => clearInterval(timer))
   </div>
   <Modal
     :open="!!manage"
-    :title="manage === 'phone' ? '手机号' : '微信'"
+    :title="manage ? names[manage] : '登录方式'"
     :busy="busy"
     @close="manage = null"
   >
-    <p class="muted">{{ manage === 'phone' ? (links?.phone || '尚未绑定手机号') : (links?.wechat ? '已绑定微信' : '尚未绑定微信') }}</p>
-    <p class="muted">至少保留一种登录方式。更换或解绑只影响当前账号，其他账号及业务数据保持不变。</p>
-    <p v-if="manage === 'phone' && !links?.smsEnabled" class="muted">短信服务暂未开放，暂时无法绑定或更换手机号。</p>
-    <p v-if="(manage === 'phone' && links?.phone && !links.wechat) || (manage === 'wechat' && links?.wechat && !links.phone)" class="muted">请先绑定{{ manage === 'phone' ? '微信' : '手机号' }}，再解绑当前登录方式。</p>
+    <template v-if="manage && links">
+      <p class="muted">{{ links[manage] ? (manage === 'phone' ? links.phone : '已绑定' + methodInText(manage)) : '尚未绑定' + methodInText(manage) }}</p>
+      <p v-if="!current?.enabled" class="muted">该登录方式暂不可用，无法绑定或更换。</p>
+      <p v-if="links[manage] && !hasAlternative" class="muted">至少保留一种可用的登录方式，请先绑定其他登录方式。</p>
+      <p v-else class="muted">更换或解绑只影响当前账号，其他账号及业务数据保持不变。</p>
+      <p v-if="manage === 'apple' && links.apple" class="muted">更换后，其他设备会退出当前方舟账号。</p>
+      <p
+        v-if="error"
+        class="form-error"
+        role="alert"
+      >{{ error }}</p>
+    </template>
     <template #footer>
       <button
         class="button button-secondary"
@@ -203,25 +278,26 @@ onUnmounted(() => clearInterval(timer))
         @click="manage = null"
       >关闭</button>
       <button
-        v-if="manage === 'phone' ? links?.phone : links?.wechat"
+        v-if="manage && links?.[manage]"
         class="button button-danger"
-        :disabled="busy || (manage === 'phone' ? !links?.wechat : !links?.phone)"
-        @click="removing = manage; manage = null"
-      >解绑{{ manage === 'phone' ? '手机号' : '微信' }}</button>
+        :disabled="busy || !hasAlternative"
+        @click="error = ''; removing = manage; manage = null"
+      >解绑{{ methodInText(manage) }}</button>
       <button
+        v-if="manage"
         class="button button-primary"
-        :disabled="busy || (manage === 'phone' && !links?.smsEnabled)"
-        @click="manage === 'phone' ? start() : connectWechat()"
-      >{{ (manage === 'phone' ? links?.phone : links?.wechat) ? '更换' : '绑定' }}{{ manage === 'phone' ? '手机号' : '微信' }}</button>
+        :disabled="busy || !current?.enabled"
+        @click="manage === 'phone' ? start() : manage === 'apple' ? connectApple() : connectWechat()"
+      >{{ links?.[manage] ? '更换' : '绑定' }}{{ methodInText(manage) }}</button>
     </template>
   </Modal>
   <Modal
     :open="!!removing"
-    :title="removing === 'phone' ? '解绑手机号？' : '解绑微信？'"
+    :title="removing ? '解绑' + methodInText(removing) + '？' : '解绑登录方式'"
     :busy="busy"
     @close="removing = null"
   >
-    <p class="muted">解绑后，该{{ removing === 'phone' ? '手机号' : '微信' }}不能再登录当前账号。请确认你可以使用保留的{{ removing === 'phone' ? '微信' : '手机号' }}登录。</p>
+    <p v-if="removing" class="muted">解绑后，你将无法使用这种方式登录当前账号。请确认其他登录方式可用。</p>
     <p class="muted">当前设备保持登录，其他设备将退出。账号昵称、头像及应用数据保留；其他独立账号的绑定不变。</p>
     <p
       v-if="error"
@@ -243,7 +319,7 @@ onUnmounted(() => clearInterval(timer))
   </Modal>
   <Modal
     :open="open"
-    :title="links?.phone ? '更换手机号' : '绑定手机号'"
+    :title="(links?.[bindingMethod] ? '更换' : '绑定') + methodInText(bindingMethod)"
     :busy="busy"
     @close="open = false"
   >
@@ -262,7 +338,7 @@ onUnmounted(() => clearInterval(timer))
       >{{ error }}</p>
     </div>
     <form
-      v-else
+      v-else-if="bindingMethod === 'phone'"
       id="bind-phone-form"
       class="phone-binding-fields"
       @submit.prevent="bindPhone"

@@ -9,7 +9,7 @@ interface Draft {
   attempt?: { item: Item, key: string }
 }
 
-export function notebook(client: AppClient, subject: string) {
+export function notebook(client: AppClient, subject: string, documentWindow = false) {
   const records = reactive(new Map<string, Saved>())
   const errors = reactive(new Map<string, string>())
   const drafts = new Map<string, Draft>()
@@ -18,7 +18,8 @@ export function notebook(client: AppClient, subject: string) {
   const loading = ref(false)
   const loadError = ref('')
   const dirty = reactive(new Set<string>())
-  let restored = false
+  // The library restores pending drafts. Additional windows manage only drafts they create.
+  let restored = documentWindow
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const storageKey = 'notes.unsent.' + subject
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value))

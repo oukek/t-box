@@ -1,11 +1,12 @@
-import type { Bill, BillCategory, BillInput, BillSummary, CategoryId } from '@t-box/ledger-contracts'
+import type { Bill, BillCategory, BillSummary, CategoryId, RecognizedBillDraft } from '@t-box/ledger-contracts'
 import { useDialog } from '@t-box/ui-kit/useDialog'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { bookState } from '../books/bookStore'
 import { featureApi } from '../features/api'
 import { createRequestId } from '../runtime'
 
-import { formatDate, formatMoney, localDate, normalizeAmount } from './format'
+import { manualDraft, prepareBills, recognizedDrafts, summarizeDrafts } from './billDrafts'
+import { formatDate, formatMoney, localDate } from './format'
 import { createLedgerApi } from './ledgerApi'
 
 export function useLedger(props: {
@@ -57,21 +58,30 @@ export function useLedger(props: {
   const toast = ref('')
   const editorOpen = ref(false)
   const confirmationOpen = ref(false)
-  const { dialog: confirmation, closed: confirmationClosed } = useDialog(() => confirmationOpen.value)
-  const amountInput = ref<HTMLInputElement>()
+  const { dialog: confirmation, closed: confirmationClosed, target: confirmationTarget } = useDialog(() => confirmationOpen.value)
+  const amountInput = ref<{ focus: () => void }>()
   const editingId = ref<string | null>(null)
   const deletingBill = ref<Bill | null>(null)
   const saving = ref(false)
   const deleting = ref(false)
   const formError = ref('')
   const deleteError = ref('')
-  const draft = reactive<BillInput>({
-    type: 'expense',
-    amount: '',
-    category: '',
-    date: localDate(),
-    note: '',
-  })
+  const drafts = ref([manualDraft()])
+  const activeIndex = ref(0)
+  const draft = computed(() => drafts.value[activeIndex.value]!)
+  const selection = computed(() => summarizeDrafts(drafts.value))
+  function selectDraft(index: number) {
+    activeIndex.value = index
+    formError.value = ''
+  }
+  function applyRecognition(results: RecognizedBillDraft[], resourceId?: string) {
+    if (!results.length || editingId.value || !editorOpen.value) {
+      return
+    }
+    const entries = recognizedDrafts(results, draft.value, resourceId)
+    selectDraft(0)
+    drafts.value = entries
+  }
   let controller: AbortController | undefined
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -96,8 +106,8 @@ export function useLedger(props: {
     categoryList.value
       .filter(
         (item) =>
-          item.type === draft.type &&
-          (item.active !== false || item.id === draft.category),
+          item.type === draft.value.type &&
+          (item.active !== false || item.id === draft.value.category),
       )
       .sort(
         (a, b) =>
@@ -125,8 +135,8 @@ export function useLedger(props: {
     } else {
       categoryList.value[index] = category
     }
-    if (draft.type === category.type) {
-      draft.category = category.id
+    if (draft.value.type === category.type) {
+      draft.value.category = category.id
     }
     categoryFormVisible.value = false
   }
@@ -245,14 +255,12 @@ export function useLedger(props: {
       query.value = value.trim()
     }, 250)
   })
-  watch(
-    () => draft.type,
-    () => {
-      if (!categories.value.some((item) => item.id === draft.category)) {
-        draft.category = categories.value[0]?.id ?? ''
-      }
-    },
-  )
+  function setBillType(type: 'income' | 'expense') {
+    if (draft.value.type !== type) {
+      draft.value.type = type
+      draft.value.category = categories.value[0]?.id ?? ''
+    }
+  }
 
   function moveMonth(offset: number) {
     const [year, currentMonth] = month.value.split('-').map(Number)
@@ -301,29 +309,10 @@ export function useLedger(props: {
     operationKey = createRequestId()
     formError.value = ''
     categoryFormVisible.value = false
-    draft.attachmentResourceIds = []
-    Object.assign(
-      draft,
-      bill
-        ? {
-            type: bill.type,
-            amount: bill.amount,
-            category: bill.category,
-            date: bill.date,
-            note: bill.note,
-            accountId: bill.accountId ?? null,
-          }
-        : {
-            type: 'expense',
-            amount: '',
-            category: '',
-            date: localDate(),
-            note: '',
-            accountId: null,
-          },
-    )
-    if (!categories.value.some((category) => category.id === draft.category)) {
-      draft.category = categories.value[0]?.id ?? ''
+    selectDraft(0)
+    drafts.value = [manualDraft(bill)]
+    if (!categories.value.some((category) => category.id === draft.value.category)) {
+      draft.value.category = categories.value[0]?.id ?? ''
     }
     editorOpen.value = true
   }
@@ -331,7 +320,7 @@ export function useLedger(props: {
   async function openCopy(bill: Bill) {
     await openEditor(bill)
     editingId.value = null
-    draft.date = localDate()
+    draft.value.date = localDate()
   }
 
   function closeEditor() {
@@ -344,41 +333,31 @@ export function useLedger(props: {
     if (saving.value || categorySaving.value) {
       return
     }
-    if (!categories.value.some((category) => category.id === draft.category)) {
-      formError.value = '请选择有效分类或先添加分类'
+    const prepared = prepareBills(drafts.value, categoryList.value, !!editingId.value)
+    if (!prepared.inputs) {
+      selectDraft(prepared.index)
+      formError.value = (drafts.value.length > 1 ? `第 ${prepared.index + 1} 笔：` : '') + prepared.error
+      await nextTick()
+      if (prepared.focusAmount) {
+        amountInput.value?.focus()
+      }
       return
     }
-    const amount = normalizeAmount(draft.amount.trim())
-    if (!amount) {
-      formError.value =
-        '请输入大于 0 的金额，最多两位小数，上限为 999,999,999.99。'
-      amountInput.value?.focus()
-      return
-    }
-    if (!draft.date || draft.date < '1900-01-01' || draft.date > '9999-12-31') {
-      formError.value = '请选择有效的记账日期。'
-      return
-    }
+    const { inputs } = prepared
+    const input = inputs[0]!
     saving.value = true
     formError.value = ''
     const wasEditing = Boolean(editingId.value)
     try {
-      const input: BillInput = {
-        type: draft.type,
-        category: draft.category,
-        amount,
-        date: draft.date,
-        note: draft.note.trim(),
-        attachmentResourceIds: draft.attachmentResourceIds ?? [],
-        accountId: draft.accountId || null,
-      }
-      const payload = JSON.stringify({ id: editingId.value, input })
+      const payload = JSON.stringify({ id: editingId.value, inputs })
       if (payload !== operationBody) {
         operationBody = payload
         operationKey = createRequestId()
       }
       if (editingId.value) {
         await api.update(editingId.value, input, operationKey)
+      } else if (inputs.length > 1) {
+        await api.createBatch(inputs, operationKey)
       } else {
         await api.create(input, operationKey)
       }
@@ -388,7 +367,7 @@ export function useLedger(props: {
       revision.value++
       saving.value = false
       editorOpen.value = false
-      announce(wasEditing ? '账单已更新' : '已记下一笔账单')
+      announce(wasEditing ? '账单已更新' : inputs.length > 1 ? `已记下 ${inputs.length} 笔账单` : '已记下一笔账单')
     } catch (cause) {
       formError.value =
         cause instanceof Error ? cause.message : '保存失败，请重试。'
@@ -452,7 +431,14 @@ export function useLedger(props: {
     editorOpen,
     confirmation,
     amountInput,
+    drafts,
+    activeIndex,
+    selection,
+    selectDraft,
+    applyRecognition,
+    setBillType,
     confirmationClosed,
+    confirmationTarget,
     editingId,
     deletingBill,
     saving,

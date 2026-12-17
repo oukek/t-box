@@ -1,0 +1,217 @@
+import './App.vue'
+import { ref } from 'vue'
+import { connectRuntime } from './core/app-runtime/bridge'
+import { iframeContainer } from './core/app-runtime/containers/iframe'
+import { nativeContainers } from './core/app-runtime/containers/native'
+import { appCatalog } from './core/app-runtime/catalog'
+import { setSession } from './core/session'
+import { resolveLocalLaunch } from './core/app-runtime/localLaunch'
+import { isolatedDocument, mountIsolatedFrame } from './core/app-runtime/isolatedFrame'
+import bootstrap from './core/app-runtime/isolated-bootstrap.js?raw'
+import { APPLICATION_FRAME_SANDBOX } from './core/app-runtime/sandbox'
+import { localApplications } from './core/app-runtime/localApplications'
+const catalog = QA_CATALOG,
+  packages = QA_PACKAGES
+localApplications.releases = catalog
+const results = (window.results = { log: [], error: '', done: false })
+const handler = window.webkit?.messageHandlers?.testHost
+function save() {
+  handler?.postMessage({ results: JSON.stringify(results) })
+}
+const native = nativeContainers({
+  post(command) {
+    handler.postMessage(JSON.parse(JSON.stringify(command)))
+  },
+})
+window.deliver = native.receive
+function check(pass, name) {
+  if (!pass) throw Error(name)
+  results.log.push(name)
+  save()
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms))
+async function until(test, label) {
+  for (let n = 0; n < 250 && !test(); ++n) await pause(40)
+  check(test(), label)
+}
+const calc = 'calculator',
+  unit = 'converter'
+const entries = catalog.map((release) => ({
+  release,
+  installedRelease: release,
+  installation: { appId: release.appId, releaseId: release.releaseId, status: 'active', generation: 1, grants: ['storage'] },
+  localBinding: { storage: true },
+}))
+async function login(id) {
+  for (const row of entries)
+    row.localBinding.subject = Array.from(
+      new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.release.appId + ':' + id))),
+      (n) => n.toString(16).padStart(2, '0'),
+    ).join('')
+  setSession({ token: id, user: { id, name: id } })
+  appCatalog.verifiedAccount = id
+  appCatalog.entries = entries
+  appCatalog.stale = false
+  appCatalog.revision++
+}
+function grant(allowed) {
+  const row = appCatalog.entries.find((e) => e.release.appId === calc)
+  row.installation.grants = allowed ? ['storage'] : []
+  row.localBinding.storage = allowed
+  appCatalog.revision++
+}
+async function web(runtime) {
+  const frame = document.createElement('iframe')
+  const doc = isolatedDocument(bootstrap, location.origin, false)
+  frame.setAttribute('sandbox', APPLICATION_FRAME_SANDBOX)
+  const loaded = new Promise((r) => (frame.onload = r))
+  frame.srcdoc = doc.html
+  document.body.append(frame)
+  await loaded
+  const bundle = new Map(
+    Object.entries(packages[runtime.appId]).map(([path, s]) => [
+      path,
+      new Blob([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))]),
+    ]),
+  )
+  const port = await mountIsolatedFrame(frame, doc.proof, runtime.entryUrl, bundle, AbortSignal.timeout(9000))
+  return iframeContainer(frame, runtime.origin, port)
+}
+async function open(id, key = id, initialize) {
+  results.stage = 'opening ' + key
+  save()
+  const descriptor = resolveLocalLaunch(appCatalog.entries, id, 'web').descriptor
+  const container = handler ? native.create(true) : await web(descriptor)
+  const seen = []
+  let writing = false
+  let receiveOld, reason
+  const start = container.transport.start
+  container.transport.start = (h, receive, lost) => {
+    receiveOld = receive
+    start(
+      h,
+      (data) => {
+        if (data.type === 'request' && data.method === 'storage.get' && data.args.key.startsWith('lab.'))
+          seen.push(data.args.key.slice(4))
+        if (data.method === 'storage.set' && data.args?.value === '555') writing = true
+        return receive(data)
+      },
+      lost,
+    )
+  }
+  const visible = ref(true)
+  const runtime = connectRuntime(container, descriptor, {}, key, {
+    initializeStorage: initialize,
+    onInvalidated: (e) => {
+      reason = e.code
+    },
+    observer: {
+      visible: () => visible.value,
+      stalled(v) {
+        if (v) results.stall = key
+      },
+      discarded() {
+        runtime.close()
+      },
+    },
+  })
+  const client = await runtime.promise
+  if (document.hidden) {
+    check(runtime.phase === 'sleeping', 'background ready ' + key)
+    await until(() => !document.hidden, 'foreground ' + key)
+  }
+  check(runtime.phase === 'running', 'ready ' + key)
+  async function call(value, expected) {
+    const n = seen.length
+    client.navigate({ value })
+    await until(() => seen.length > n, 'reply ' + key)
+    check(seen[n] === expected, key + ' got ' + seen[n] + ' expected ' + expected)
+  }
+  return {
+    runtime,
+    client,
+    call,
+    visible,
+    writing: () => writing,
+    reason: () => reason,
+    late: () => receiveOld({ type: 'request', id: 'old', method: 'storage.set', args: { key: 'isolation', value: '999' } }),
+  }
+}
+async function run() {
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+  const user = crypto.randomUUID()
+  await login(user)
+  const a = await open(calc),
+    b = await open(unit)
+  const idle = await open(unit, 'idle')
+  idle.visible.value = false
+  window.dispatchEvent(new Event('ark-memory-pressure'))
+  await until(() => idle.runtime.phase === 'closed', 'evict clean hidden window')
+  await a.call('801', 'isolated')
+  await b.call('801', 'isolated')
+  await a.call('101', '101')
+  await b.call('202', '202')
+  await a.call('0', '101')
+  const other = await open(calc, 'second')
+  await other.call('0', '101')
+  other.runtime.close()
+  check(other.runtime.phase === 'closed', 'close sibling')
+  b.visible.value = false
+  window.dispatchEvent(new Event('ark-memory-pressure'))
+  await until(() => b.runtime.phase === 'sleeping', 'sleep')
+  b.visible.value = true
+  check(b.runtime.phase === 'running', 'resume')
+  await b.call('0', '202')
+  let unblock,
+    started = false
+  const pending = await open(
+    calc,
+    'pending',
+    () =>
+      new Promise((r) => {
+        started = true
+        unblock = r
+      }),
+  )
+  pending.client.navigate({ value: '555' })
+  await until(() => started && pending.writing(), 'pending storage write')
+  grant(false)
+  check(
+    [a, pending].every((c) => c.runtime.phase === 'closed' && c.reason() === 'APP_RUNTIME_EXPIRED'),
+    'revoke',
+  )
+  unblock()
+  await b.call('0', '202')
+  const denied = await open(calc)
+  await denied.call('777', 'CAPABILITY_UNAVAILABLE')
+  grant(true)
+  const fresh = await open(calc)
+  await a.late()
+  await fresh.call('0', '101')
+  const replacement = await open(calc)
+  check(fresh.runtime.phase === 'closed', 'same window replace')
+  await fresh.late()
+  await replacement.call('0', '101')
+  await login(user + 'B')
+  check(
+    [b, replacement].every((c) => c.runtime.phase === 'closed' && c.reason() === 'SESSION_CHANGED'),
+    'account close',
+  )
+  const next = await open(calc),
+    peer = await open(unit)
+  await replacement.late()
+  await next.call('0', 'null')
+  await peer.call('0', 'null')
+  await next.call('303', '303')
+  await login(user)
+  const restored = await open(calc)
+  await restored.call('0', '101')
+  restored.runtime.close()
+  check(restored.runtime.phase === 'closed' && !results.stall, 'clean')
+  results.done = true
+  save()
+}
+run().catch((e) => {
+  results.error = String(e) + ' ' + e.stack
+  save()
+})

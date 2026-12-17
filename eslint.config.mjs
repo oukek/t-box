@@ -25,6 +25,12 @@ export default antfu(
     },
   },
   {
+    // These generated outputs must match scripts/legal-pages.mjs byte-for-byte.
+    // pnpm lint checks the generator before ESLint. Prettier would invalidate its output.
+    files: ['app/public/privacy.html', 'app/public/terms.html'],
+    rules: { 'format/prettier': 'off' },
+  },
+  {
     files: ['**/src/**/*.{ts,vue}'],
     rules: { 'ts/no-explicit-any': 'error' },
   },
@@ -49,11 +55,11 @@ export default antfu(
     },
   },
   {
-    files: ['apps/{todo,shop-tools}/web/src/**/*.vue'],
+    files: ['app/src/**/*.vue', 'apps/*/web/src/**/*.vue'],
     rules: {
       'vue/no-restricted-html-elements': [
         'error',
-        { element: ['input', 'textarea', 'select'], message: '使用 @t-box/ui-kit 的共享表单控件。' },
+        { element: ['input', 'textarea', 'select', 'dialog', 'details', 'summary', 'progress'], message: '使用 @t-box/ui-kit 的共享组件。' },
       ],
     },
   },

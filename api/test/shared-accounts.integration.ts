@@ -9,6 +9,7 @@ import { createDataSource } from '../src/db/data-source.js'
 import { initializeDatabase } from '../src/db/initialize.js'
 import { databaseSchemas } from '../src/db/schema/index.js'
 import { accountExtension, AccountTicket, CredentialAccount } from '../src/identity/account-entities.js'
+import { appleAccountsExtension } from '../src/identity/apple-schema.js'
 import { PhoneIdentity, PhoneRate } from '../src/identity/phone-entities.js'
 import { PhoneLoginService } from '../src/identity/phone.js'
 import { UserProfileEntity } from '../src/identity/profile-entity.js'
@@ -27,7 +28,7 @@ await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE
 const source = await createDataSource({ ...config, database }).initialize()
 try {
   // Install the previous schema, insert actual legacy users and business data, then run the real migration.
-  await initializeDatabase(source, databaseSchemas.map((s) => ({ ...s, extensions: s.extensions?.filter((e) => e.id !== accountExtension.id) })))
+  await initializeDatabase(source, databaseSchemas.map((s) => ({ ...s, extensions: s.extensions?.filter((e) => e.id !== accountExtension.id && e.id !== appleAccountsExtension.id) })))
   const identity = new IdentityService(source, (db, userId) => createLedgerRows(db, userId, { name: '原有账本', template: 'daily' }))
   const key = randomBytes(32)
   const vault = createVault(key)
@@ -49,12 +50,20 @@ try {
     }
     return data
   }
+  const appleUser = await source.transaction((db) => identity.createExternal(db, 'Apple 原账号', 'apple'))
+  const subject = digest('team:legacy')
+  await source.createQueryBuilder().insert().into('apple_identities').values({ subject_hash: subject, user_id: appleUser.id }).execute()
+  await source.createQueryBuilder().insert().into('apple_grants').values({ user_id: appleUser.id, client_id: 'web', token_cipher: 'original-cipher' }).execute()
   const before = await snapshot()
   const upgraded = await initializeDatabase(source, databaseSchemas)
-  assert.equal(upgraded.upgraded, 1)
+  assert.equal(upgraded.upgraded, 2)
   assert.deepEqual(await snapshot(), before, 'real migration must not change existing user, profile, ledger, category or legacy binding rows')
   assert.equal((await initializeDatabase(source, databaseSchemas)).upgraded, 0, 'migration is restart-safe')
-  assert.equal(await source.getRepository(CredentialAccount).count(), 2)
+  assert.equal(await source.getRepository(CredentialAccount).count(), 3)
+  const appleId = digest('apple::' + subject)
+  assert.deepEqual((await identity.accounts.choice(source.manager, appleId)).accounts.map((user) => user.id), [appleUser.id])
+  const migrated = await source.createQueryBuilder().select('g.token_cipher', 'cipher').from('apple_credential_grants', 'g').where({ credential_id: appleId }).getRawOne()
+  assert.equal(migrated.cipher, 'original-cipher')
   const sms = { accessKeyId: 'test', accessKeySecret: 'test', signName: 'test', templateCode: 'SMS_123', codeParameter: 'code', dailyLimit: 1000 }
   const codes = new Map<string, string>()
   const phone = new PhoneLoginService(identity, key, () => sms, async (_config, number, code) => {
@@ -194,6 +203,21 @@ try {
   const lastKind = bAfter.phone ? 'phone' : 'wechat'
   await assert.rejects(identity.accounts.unbind({ kind: lastKind, version: bAfter.bindingVersion }, remainingActor), { code: 'ACCOUNT_LOGIN_REQUIRED' })
   assert.deepEqual(await snapshot(), before, 'binding, switching and unlinking preserve every original business/profile/legacy row')
+  const signed = await source.transaction((db) => identity.accounts.login(db, appleId, 'test'))
+  assert.ok('token' in signed)
+  const appleActor = await identity.authenticate(signed.token)
+  const appleWechat = await begin('login', appleActor)
+  await exchange(appleWechat, 'apple-wechat')
+  await wx.confirm({ id: appleWechat.id, secret: appleWechat.secret, approve: true })
+  assert.equal((await exchange(await begin('login'), 'apple-wechat')).session?.user.id, appleUser.id)
+  const added = await phoneProof('13900002007', appleActor)
+  assert.ok('binding' in added)
+  await identity.accounts.redeem({ ticket: added.binding.ticket }, appleActor)
+  const signedPhone = await phoneProof('13900002007')
+  assert.ok('token' in signedPhone)
+  assert.equal(signedPhone.user.id, appleUser.id)
+  assert.equal((await phone.status(appleActor)).apple, true)
+  assert.deepEqual(await snapshot(), before)
   console.info('Shared-account migration, legacy logins, explicit selections, QR selection, preference, isolation, replay/expiry and rebind splitting passed')
 } finally {
   await source.destroy()

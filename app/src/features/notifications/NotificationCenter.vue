@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import type { NotificationAction, SystemNotification } from '@t-box/app-contracts'
+import { changeAlerts } from '@t-box/device-reminders/deviceReminders'
+import { alertsEnabled } from '@t-box/device-reminders/preferences'
 import { AppIcon, Modal, SidePanel } from '@t-box/ui-kit'
 import { computed, ref, watch } from 'vue'
 import { getApplication } from '../../core/applications'
 import { macNotificationPermission } from '../../core/native-runtime/notifications'
 import { identity } from '../../core/session'
+import { notificationGroups } from './groups'
 import { openNotificationTarget } from './navigation'
 import NotificationImage from './NotificationImage.vue'
+import { push, togglePush } from './push'
 import { loadNotifications, markNotification, notifications } from './store'
 
+const groups = computed(() => notificationGroups(notifications.items))
 const selected = ref<SystemNotification | null>(null)
 const busy = ref(false)
 const error = ref('')
@@ -41,6 +46,22 @@ async function enableSystemNotifications() {
     error.value = '无法开启系统通知，请检查系统设置'
   } finally {
     busy.value = false
+  }
+}
+async function toggleAlerts(id: string) {
+  const user = identity.user?.id
+  busy.value = true
+  error.value = ''
+  try {
+    await changeAlerts(id, !alertsEnabled(id))
+  } catch {
+    if (identity.user?.id === user) {
+      error.value = '提醒偏好未能完全生效，请检查设备通知设置并重试'
+    }
+  } finally {
+    if (identity.user?.id === user) {
+      busy.value = false
+    }
   }
 }
 function filter(value: 'all' | 'unread') {
@@ -89,7 +110,7 @@ async function act(action: NotificationAction) {
   const item = selected.value
   selected.value = null
   try {
-    if (await openNotificationTarget(action.target)) {
+    if (await openNotificationTarget(action.target, item?.kind === 'reminder' ? item.id : undefined)) {
       notifications.open = false
     } else if (identity.user?.id === user) {
       selected.value = item
@@ -130,6 +151,17 @@ async function act(action: NotificationAction) {
       >全部已读</button>
     </div>
     <button
+      v-if="push.available || push.enabled"
+      class="notification-text-button"
+      :disabled="push.busy"
+      @click="togglePush"
+    >{{ push.busy ? '正在更新…' : push.enabled ? '关闭本机远程推送' : '开启本机远程推送' }}</button>
+    <p
+      v-if="push.message"
+      class="muted"
+      role="status"
+    >{{ push.message }}</p>
+    <button
       v-if="macPermission === 'prompt'"
       class="notification-text-button"
       :disabled="busy"
@@ -150,39 +182,59 @@ async function act(action: NotificationAction) {
       <strong>{{ notifications.loading ? '正在读取通知…' : empty }}</strong>
       <p v-if="!notifications.loading">任务进展、应用消息与日程提醒会显示在这里。</p>
     </div>
-    <ol
-      v-else
-      class="notification-list"
-      aria-label="通知列表"
+    <section
+      v-for="group in groups"
+      :key="group.id"
+      class="notification-group"
+      :aria-label="source(group.rows[0]!)"
     >
-      <li
-        v-for="item in notifications.items"
-        :key="item.id"
-        class="notification-item"
-        :class="[`notification-item--${item.style}`, { 'notification-item--unread': !item.read }]"
-      >
-        <button class="notification-summary" @click="detail(item)">
-          <span class="notification-kind"><AppIcon :name="icons[item.style]" :size="18" /></span>
-          <span class="notification-copy">
-            <span class="notification-meta"><span>{{ source(item) }} · {{ labels[item.style] }}</span><time :datetime="item.createdAt">{{ time(item.createdAt) }}</time></span>
-            <strong>{{ item.title }}<i
-              v-if="!item.read"
-              class="notification-dot"
-              aria-label="未读"
-            /></strong>
-            <span v-if="item.body" class="notification-body">{{ item.body }}</span>
-            <span v-if="item.actions.length" class="notification-link">{{ item.actions[0].label }}<AppIcon name="right" :size="12" /></span>
-          </span>
-        </button>
+      <header class="notification-group-header">
+        <h3>{{ source(group.rows[0]!) }} <span v-if="group.unread">{{ group.unread }} 未读</span></h3>
         <button
-          class="notification-read"
-          :aria-label="item.read ? '标为未读' : '标为已读'"
-          :title="item.read ? '标为未读' : '标为已读'"
+          class="notification-text-button"
+          :aria-pressed="alertsEnabled(group.id)"
+          :aria-label="source(group.rows[0]!) + '的设备提醒'"
           :disabled="busy"
-          @click="read(item.id, !item.read)"
-        ><AppIcon :name="item.read ? 'history' : 'check'" :size="15" /></button>
-      </li>
-    </ol>
+          @click="toggleAlerts(group.id)"
+        >
+          <AppIcon name="bell" :size="14" />
+          {{ alertsEnabled(group.id) ? '允许提醒' : '仅站内' }}
+        </button>
+      </header>
+      <ol class="notification-list">
+        <li
+          v-for="item in group.rows"
+          :key="item.id"
+          class="notification-item"
+          :class="[`notification-item--${item.style}`, { 'notification-item--unread': !item.read }]"
+        >
+          <button
+            class="notification-summary"
+            :disabled="busy"
+            @click="detail(item)"
+          >
+            <span class="notification-kind"><AppIcon :name="icons[item.style]" :size="18" /></span>
+            <span class="notification-copy">
+              <span class="notification-meta"><span>{{ labels[item.style] }}</span><time :datetime="item.createdAt">{{ time(item.createdAt) }}</time></span>
+              <strong>{{ item.title }}<i
+                v-if="!item.read"
+                class="notification-dot"
+                aria-label="未读"
+              /></strong>
+              <span v-if="item.body" class="notification-body">{{ item.body }}</span>
+              <span v-if="item.actions.length" class="notification-link">{{ item.actions[0].label }}<AppIcon name="right" :size="12" /></span>
+            </span>
+          </button>
+          <button
+            class="notification-read"
+            :aria-label="item.read ? '标为未读' : '标为已读'"
+            :title="item.read ? '标为未读' : '标为已读'"
+            :disabled="busy"
+            @click="read(item.id, !item.read)"
+          ><AppIcon :name="item.read ? 'history' : 'check'" :size="15" /></button>
+        </li>
+      </ol>
+    </section>
     <button
       v-if="notifications.nextCursor"
       class="notification-load"
@@ -223,11 +275,26 @@ async function act(action: NotificationAction) {
   </Modal>
 </template>
 
-<style scoped>
-.notification-panel.side-panel {
+<style>
+/* SidePanel teleports the dialog to the host's top layer. */
+dialog.notification-panel.side-panel {
+  --panel-top: max(var(--tbox-topbar-bottom), var(--dialog-top, 0px));
+  inset-block-start: var(--panel-top);
+  height: calc(100dvh - var(--panel-top));
+  max-height: calc(var(--dialog-height, 100dvh) - max(0px, var(--panel-top) - var(--dialog-top, 0px)));
+  padding-block-start: 0;
   width: 420px;
   max-width: calc(100vw - 32px);
 }
+@media (max-width: 700px) {
+  dialog.notification-panel.side-panel {
+    width: 100vw;
+    max-width: 100vw;
+  }
+}
+</style>
+
+<style scoped>
 .notification-toolbar {
   display: flex;
   align-items: center;
@@ -264,6 +331,31 @@ async function act(action: NotificationAction) {
   color: #3c7468;
   padding: 6px 2px;
   font-size: 12px;
+}
+.notification-group + .notification-group {
+  margin-top: 16px;
+}
+.notification-group-header,
+.notification-group-header button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.notification-group-header {
+  justify-content: space-between;
+  padding: 4px 6px;
+}
+.notification-group-header h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.notification-group-header span,
+.notification-group-header button[aria-pressed='false'] {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 .notification-list {
   list-style: none;
@@ -425,10 +517,6 @@ async function act(action: NotificationAction) {
   outline-offset: -2px;
 }
 @media (max-width: 700px) {
-  .notification-panel.side-panel {
-    width: 100vw;
-    max-width: 100vw;
-  }
   .notification-read {
     width: 44px;
     height: 44px;

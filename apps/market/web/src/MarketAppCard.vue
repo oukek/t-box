@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MarketApp } from './presentation'
+import { appInfo } from '@t-box/app-shell-sdk'
 import { AppIcon } from '@t-box/ui-kit'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed } from 'vue'
@@ -53,7 +54,7 @@ const app = computed(() => displayApp(props.entry))
     <div class="market-card-meta">
       <span class="market-card-state" :class="{ 'has-update': hasUpdate(entry), 'has-error': entry.installation?.status === 'failed' }"><i aria-hidden="true" />{{ stateLabel(entry) }}</span>
       <span class="market-card-version">v{{ entry.release.manifest.version }}</span>
-      <span v-if="entry.release.manifest.skillIds.length" class="market-ai-tag"><AppIcon name="sparkle" :size="11" />支持 AI</span>
+      <span v-if="appInfo.canConfigureAssistant && entry.release.manifest.skillIds.length" class="market-ai-tag"><AppIcon name="sparkle" :size="11" />支持 AI</span>
     </div>
   </article>
 </template>

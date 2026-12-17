@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { systemApplicationManifests } from '@t-box/shared'
 import { manifestForRuntime } from '../src/core/app-runtime/runningManifest'
-import { refreshDesktopManifests } from '../src/features/applications/desktopPresentation'
+import { refreshDesktopManifests } from '../src/features/applications/launcher/desktopPresentation'
 
 const babyDiaryRelease: AppRelease = {
   appId: 'baby-diary',

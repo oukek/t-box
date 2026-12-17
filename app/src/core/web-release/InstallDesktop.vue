@@ -34,9 +34,10 @@ async function install() {
   <button
     v-if="!installed"
     class="desktop-action install-entry"
+    aria-label="安装方舟"
     @click="help = true"
   >
-    <AppIcon name="apps" :size="16" />安装方舟
+    <AppIcon name="apps" :size="16" /><span>安装方舟</span>
   </button>
   <BottomSheet
     compact
@@ -68,6 +69,11 @@ async function install() {
   border-radius: 20px;
   padding-inline: 11px;
   white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .install-entry span {
+    display: none;
+  }
 }
 .install-help h3 {
   font-size: 15px;

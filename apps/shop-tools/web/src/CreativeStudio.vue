@@ -2,15 +2,16 @@
 import type { AppClient } from '@t-box/app-sdk'
 import type { Creation, CreativeInput, CreativeRules, CreativeTemplate, ProjectSummary } from '@t-box/shop-tools-contracts'
 import { ShopError } from '@t-box/shop-tools-contracts'
-
 import { parseCreativeInput, parseTemplates } from '@t-box/shop-tools-core'
+
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
+import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FileTrigger from '@t-box/ui-kit/FileTrigger.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import EditDialog from './EditDialog.vue'
 
-const props = defineProps<{ client: AppClient, project?: ProjectSummary, temporary?: boolean, initial?: Partial<CreativeInput>, templates: CreativeTemplate[], visible: boolean }>()
+const props = defineProps<{ client: AppClient, taskId?: string, project?: ProjectSummary, temporary?: boolean, initial?: Partial<CreativeInput>, templates: CreativeTemplate[], visible: boolean }>()
 const emit = defineEmits<{ templates: [templates: CreativeTemplate[]], apply: [creation: Creation] }>()
 const fields = ['title', 'description', 'image'] as const
 const labels = { title: '标题', description: '描述', image: '图片' }
@@ -32,6 +33,47 @@ const result = ref<Creation | null>(null)
 const readOnly = computed(() => props.project?.role === 'viewer')
 const error = ref('')
 const busy = ref(false)
+const taskNotice = ref('')
+let live = true
+let failedUpload: { id: string, file: File } | undefined
+function applyUpload(file: File, id: string) {
+  imageId.value = id
+  replaceUrl(sourceUrl, URL.createObjectURL(file))
+  if (!selected.value.includes('image')) {
+    selected.value.push('image')
+  }
+}
+const stopTasks = props.client.tasks.onChange((rows) => {
+  const pendingUpload = failedUpload
+  if (!pendingUpload) {
+    return
+  }
+  const task = rows.find((item) => item.id === pendingUpload.id)
+  if (!task || task.status === 'cancelled') {
+    failedUpload = undefined
+  } else if (task.status === 'completed') {
+    void props.client.tasks.get<{ id: string }>(task.id).then((saved) => {
+      if (live && pendingUpload === failedUpload && saved.result) {
+        applyUpload(pendingUpload.file, saved.result.id)
+        error.value = ''
+        failedUpload = undefined
+      }
+    }).catch(() => {})
+  }
+})
+async function download(id: string, name: string) {
+  try {
+    if (await props.client.runtime.supports('tasks.download')) {
+      await props.client.tasks.download(id, name)
+      taskNotice.value = '已加入任务中心，下载完成后可预览或另存为。'
+    } else {
+      const { blob } = await props.client.files.read(id)
+      await props.client.files.save(new File([blob], name, { type: blob.type }))
+    }
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '下载失败'
+  }
+}
 const options = computed(() => [{ label: '自定义要求', value: '' }, ...props.templates.map((t) => ({ label: t.name, value: t.id }))])
 type Summary = Pick<Creation, 'id' | 'createdAt' | 'status' | 'errors'> & { title: string, language: string }
 const history = ref<Summary[]>([])
@@ -80,13 +122,12 @@ function replaceUrl(slot: typeof sourceUrl, value: string) {
   }
   slot.value = value
 }
-let live = true
 let timer: ReturnType<typeof setTimeout>
 let version = 0
-async function preview(id: string) {
+async function preview(id: string, taskId?: string) {
   const token = ++version
   try {
-    const rec = await call<Creation | null>('get', { id })
+    const rec = taskId ? await props.client.tasks.wait<Creation>(taskId) : await call<Creation | null>('get', { id })
     if (!live || token !== version || !rec) {
       return
     }
@@ -108,6 +149,11 @@ async function preview(id: string) {
     }
   }
 }
+watch(() => props.taskId, (id) => {
+  if (id) {
+    void preview('', id)
+  }
+}, { immediate: true })
 async function refresh() {
   clearTimeout(timer)
   try {
@@ -140,6 +186,7 @@ watch(() => props.visible, (visible) => {
 }, { immediate: true })
 onBeforeUnmount(() => {
   live = false
+  stopTasks()
   clearTimeout(timer)
   for (const slot of [sourceUrl, resultUrl, originalUrl]) {
     replaceUrl(slot, '')
@@ -149,6 +196,7 @@ function reuseOriginal() {
   if (!result.value || readOnly.value) {
     return
   }
+  failedUpload = undefined
   const input = result.value.input
   title.value = input.title
   description.value = input.description
@@ -162,6 +210,7 @@ function reuseOriginal() {
   result.value = null
 }
 function removeImage() {
+  failedUpload = undefined
   imageId.value = ''
   replaceUrl(sourceUrl, '')
   selected.value = selected.value.filter((field) => field !== 'image')
@@ -171,22 +220,25 @@ async function upload([file]: File[]) {
     return
   }
   busy.value = true
+  failedUpload = undefined
   error.value = ''
+  let taskId = ''
   try {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       throw ShopError.invalid('请选择 JPG、PNG 或 WebP 图片')
     }
-    const saved = await props.client.files.upload(file)
-    if (!live) {
-      return
+    if (await props.client.runtime.supports('tasks.upload')) {
+      taskId = await props.client.tasks.upload(file)
     }
-    imageId.value = saved.id
-    replaceUrl(sourceUrl, URL.createObjectURL(file))
-    if (!selected.value.includes('image')) {
-      selected.value.push('image')
+    const saved = taskId ? await props.client.tasks.wait<{ id: string }>(taskId) : await props.client.files.upload(file)
+    if (live) {
+      applyUpload(file, saved.id)
     }
-  } catch (e) {
-    error.value = String(e)
+  } catch (cause) {
+    if (taskId && live && (cause as { code?: string }).code === 'TASK_FAILED') {
+      failedUpload = { id: taskId, file }
+    }
+    error.value = cause instanceof Error ? cause.message : '上传失败'
   } finally {
     busy.value = false
   }
@@ -204,6 +256,14 @@ async function generate() {
     if (submission?.payload !== payload) {
       submission = { payload, key: crypto.randomUUID() }
     }
+    if (props.temporary && await props.client.runtime.supports('tasks.start')) {
+      const id = await props.client.tasks.start('optimize', input, { operationId: submission.key })
+      submission = undefined
+      taskNotice.value = '正在优化，可从任务中心查看进度和结果。'
+      await preview('', id)
+      taskNotice.value = ''
+      return
+    }
     const job = await props.client.api.invoke<{ id: string }>('creative', { projectId: props.project?.id, temporary: !!props.temporary, action: 'create', input }, { idempotencyKey: submission.key })
     submission = undefined
     await preview(job.id)
@@ -218,8 +278,9 @@ async function generate() {
 
 <template>
   <main class="shop-content creative-studio">
-    <p v-if="temporary" class="notice">临时创作，不保存到商品库或创作历史；关闭后不保留本次内容。</p>
+    <p v-if="temporary" class="notice">临时创作不保存到商品库或创作历史。任务由服务端处理，提交后 30 分钟内可在同一账号的任务中心查看结果。</p>
 
+    <p v-if="taskNotice" role="status">{{ taskNotice }}</p>
     <p
       v-if="error"
       role="alert"
@@ -258,6 +319,7 @@ async function generate() {
            >
             <span v-else class="image-mark"><AppIcon name="image" :size="22" /></span>
             <span><strong>{{ sourceUrl ? '更换商品原图' : '添加商品原图' }}</strong><small>JPG、PNG 或 WebP</small></span></FileTrigger>
+          <button v-if="sourceUrl" @click="download(imageId, '商品原图')">下载原图</button>
           <button v-if="sourceUrl" @click="removeImage">移除</button>
         </div>
       </section>
@@ -290,8 +352,8 @@ async function generate() {
             /><AppIcon :name="selected.includes(f) ? 'check' : 'plus'" :size="14" />{{ labels[f] }}
           </label>
         </fieldset>
-        <details class="custom-rules">
-          <summary>分项要求<span>{{ selected.filter(f => rules[f].trim()).length ? '已自定义' : '默认' }}<AppIcon name="down" :size="14" /></span></summary>
+        <Disclosure class="custom-rules">
+          <template #summary>分项要求<span>{{ selected.filter(f => rules[f].trim()).length ? '已自定义' : '默认' }}<AppIcon name="down" :size="14" /></span></template>
           <label
             v-for="f in selected"
             :key="f"
@@ -304,7 +366,7 @@ async function generate() {
             :placeholder="hints[f]"
           /></label>
           <p v-if="!selected.length">请先选择要优化的内容。</p>
-        </details>
+        </Disclosure>
         <footer class="studio-actions"><button class="quiet" @click="edit()"><AppIcon name="copy" :size="15" />存为模板</button>
           <button
             class="primary"
@@ -334,11 +396,11 @@ async function generate() {
           :key="msg"
           class="notice error"
         >{{ msg }}</p>
-        <details><summary>查看商品原稿</summary><strong>{{ result.input.title }}</strong><p>{{ result.input.description }}</p><img
+        <Disclosure><template #summary>查看商品原稿</template><strong>{{ result.input.title }}</strong><p>{{ result.input.description }}</p><img
           v-if="originalUrl"
           :src="originalUrl"
           alt="原图"
-        ></details>
+        ></Disclosure>
         <label v-if="result.output.title" class="field">优化后标题<FormControl
           multiline
           readonly
@@ -350,7 +412,7 @@ async function generate() {
           rows="8"
           :value="result.output.description"
         /></label>
-        <div v-if="resultUrl"><img :src="resultUrl" alt="优化后商品图"><a :href="resultUrl" download="商品优化图.png">下载图片</a></div>
+        <div v-if="resultUrl"><img :src="resultUrl" alt="优化后商品图"><button v-if="result.output.image" @click="download(result.output.image, '商品优化图.png')">下载图片</button></div>
       </div>
       <template #footer><button
         v-if="!temporary && result?.status === 'finished' && !result.errors.length"
@@ -444,7 +506,7 @@ async function generate() {
 .studio-actions,
 .studio-actions button,
 .quiet,
-.custom-rules summary span {
+.custom-rules :deep(summary) span {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -614,21 +676,21 @@ async function generate() {
   border-block: 1px solid var(--edge);
   padding: 12px 0;
 }
-.custom-rules summary {
+.custom-rules :deep(summary) {
   display: flex;
   justify-content: space-between;
   align-items: center;
   cursor: pointer;
   list-style: none;
 }
-.custom-rules summary::-webkit-details-marker {
+.custom-rules :deep(summary)::-webkit-details-marker {
   display: none;
 }
-.custom-rules summary span {
+.custom-rules :deep(summary) span {
   font-size: 12px;
   color: #68788a;
 }
-.custom-rules[open] summary svg {
+.custom-rules[open] :deep(summary) svg {
   transform: rotate(180deg);
 }
 .custom-rules .setting {

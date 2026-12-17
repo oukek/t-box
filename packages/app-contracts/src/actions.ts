@@ -8,11 +8,26 @@ export interface ApplicationActionDefinition {
   inputSchema: Record<string, object | string | number | boolean | null>
   effect: 'read' | 'write'
   background: boolean
+  /** Explicit opt-in for foreground calls from other installed applications. */
+  crossApplication?: boolean
 }
 export interface InstalledApplicationAction extends ApplicationActionDefinition {
   appId: string
   releaseId: string
   generation: number
+}
+export const CALL_APPLICATION_ACTIONS_PERMISSION = 'actions.call'
+export interface CrossApplicationAction extends Pick<ApplicationActionDefinition, 'id' | 'title' | 'description' | 'inputSchema' | 'version' | 'effect'> {
+  appId: string
+  appName: string
+}
+export interface ApplicationActionCall {
+  appId: string
+  actionId: string
+  version: number
+  arguments: Record<string, unknown>
+  /** Required for writes. Reuse only for retries of the same operation. */
+  idempotencyKey?: string
 }
 export interface ShortcutTemplateInput {
   title: string
