@@ -324,3 +324,20 @@
 .records-table tbody tr:hover .record-actions {
   background: #fcfdff;
 }
+
+.records-table .admin-button.user-log-link {
+  display: block;
+  min-height: 24px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: #3454c4;
+  font-size: 12px;
+  box-shadow: none;
+}
+.records-table .user-log-link:hover {
+  text-decoration: underline;
+}
+.records-panel .record-state small {
+  white-space: normal;
+}

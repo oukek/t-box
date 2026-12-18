@@ -83,10 +83,10 @@ async function refreshSystem() {
       :style="wallpaperStyle"
       aria-hidden="true"
     />
-    <ApplicationsPage v-show="onDesktop" :inert="hasActiveWindow || undefined">
+    <ApplicationsPage v-show="onDesktop" :inert="(!hasWindowBar && hasActiveWindow) || undefined">
       <template #controls>
         <FileTrigger
-          v-if="onDesktop && !hasActiveWindow && identity.user"
+          v-if="onDesktop && (hasWindowBar || !hasActiveWindow) && identity.user"
           class="desktop-control"
           :select="files.selectFiles"
           source="files"

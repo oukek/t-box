@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { OperationsModelCallDetail } from '@t-box/shared'
+import { computed } from 'vue'
 import {
   billingLabels,
   callLabels,
@@ -9,7 +10,15 @@ import {
   time,
 } from './operation-format'
 
-defineProps<{ call: OperationsModelCallDetail }>()
+const props = defineProps<{ call: OperationsModelCallDetail }>()
+function fields(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+const input = computed(() => fields(props.call.input))
+const output = computed(() => fields(props.call.output))
+const parameters = computed(() => Object.fromEntries(Object.entries(fields(input.value.providerRequest))
+  .filter(([key]) => !['messages', 'instructions', 'input', 'prompt', 'tools'].includes(key))))
+const analysis = computed(() => fields(output.value.analysis))
 </script>
 
 <template>
@@ -20,6 +29,10 @@ defineProps<{ call: OperationsModelCallDetail }>()
       }}</span><strong>{{ call.name }}</strong><span>{{ call.providerName }} · {{ call.remoteModel }}</span>
     </div>
     <dl class="record-meta">
+      <template v-if="input.agentId">
+        <dt>应用或助手 ID</dt>
+        <dd>{{ input.agentId }}</dd>
+      </template>
       <dt>调用 ID</dt>
       <dd class="mono">{{ call.callId }}</dd>
       <dt>任务 ID</dt>
@@ -100,13 +113,29 @@ defineProps<{ call: OperationsModelCallDetail }>()
       <summary>底层失败原因</summary>
       <pre>{{ pretty(call.diagnostics) }}</pre>
     </details>
-    <details open>
-      <summary>模型输入</summary>
-      <pre>{{ pretty(call.input) }}</pre>
+    <section v-if="analysis.status === 'failed'" class="record-error">
+      <h3>业务处理失败</h3>
+      <p>{{ analysis.reason }}</p>
+    </section>
+    <details v-if="output.analysis" open>
+      <summary>业务分析结果</summary>
+      <pre>{{ pretty(output.analysis) }}</pre>
+    </details>
+    <details v-if="Object.keys(parameters).length" open>
+      <summary>模型请求参数</summary>
+      <pre>{{ pretty(parameters) }}</pre>
     </details>
     <details open>
-      <summary>模型输出</summary>
-      <pre>{{ pretty(call.output) }}</pre>
+      <summary>{{ input.providerRequest ? '原始请求（已脱敏）' : '模型输入' }}</summary>
+      <pre>{{ pretty(input.providerRequest ?? call.input) }}</pre>
+    </details>
+    <details open>
+      <summary>{{ output.rawResponse ? '原始结果（已脱敏）' : '模型输出' }}</summary>
+      <pre>{{ pretty(output.rawResponse ?? call.output) }}</pre>
+    </details>
+    <details v-if="output.rawResponse && output.result">
+      <summary>处理后结果</summary>
+      <pre>{{ pretty(output.result) }}</pre>
     </details>
     <details>
       <summary>本次计费单价快照</summary>

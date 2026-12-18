@@ -41,11 +41,12 @@ export class AuditedChatProvider implements ChatProvider {
   private async execute<T>(
     method: string,
     input: Pick<ProviderInput, 'execution' | 'signal' | 'onUsage'>,
-    payload: unknown,
+    payload: object,
     invoke: (
       signal: AbortSignal,
       onUsage: ProviderInput['onUsage'],
       onDelta: ProviderInput['onDelta'],
+      capture: Pick<ProviderInput, 'auditRequest' | 'auditResponse'>,
     ) => Promise<T>,
   ) {
     const configuration = await this.configuration.snapshot()
@@ -75,6 +76,7 @@ export class AuditedChatProvider implements ChatProvider {
             })
         }, 25000)
       : undefined
+    let rawResponse: unknown
     let usage: ProviderUsage | undefined
     let text = ''
     let textTruncated = false
@@ -102,6 +104,14 @@ export class AuditedChatProvider implements ChatProvider {
               await input.onUsage?.(value)
             },
             delta,
+            id
+              ? {
+                  auditRequest: (body) => this.audit.request(id, body, this.model, limit).catch(() => console.warn('MODEL_REQUEST_WRITE_FAILED', id)),
+                  auditResponse: (body) => {
+                    rawResponse = body
+                  },
+                }
+              : {},
           )
         },
         {
@@ -112,7 +122,7 @@ export class AuditedChatProvider implements ChatProvider {
       )
       if (id) {
         await this.audit
-          .finish(id, this.model, { result, text, textTruncated }, limit, usage)
+          .finish(id, this.model, { rawResponse, result, text, textTruncated }, limit, usage)
           .catch(() => console.warn('MODEL_AUDIT_WRITE_FAILED', id))
       }
       await this.routing.success(this.model.billingModelId).catch(() => {})
@@ -123,7 +133,7 @@ export class AuditedChatProvider implements ChatProvider {
           .finish(
             id,
             this.model,
-            { partialText: text, textTruncated },
+            { rawResponse, partialText: text, textTruncated },
             limit,
             usage,
             error,
@@ -158,9 +168,10 @@ export class AuditedChatProvider implements ChatProvider {
         toolChoice: input.toolChoice,
         outputTokenBudget: input.outputTokenBudget,
       },
-      (signal, onUsage, onDelta) =>
+      (signal, onUsage, onDelta, capture) =>
         invoke({
           ...input,
+          ...capture,
           signal,
           onUsage,
           onDelta: (text, id) => {
@@ -209,9 +220,9 @@ export class AuditedChatProvider implements ChatProvider {
       'title',
       input,
       { text: input.text, instructions: input.instructions },
-      (signal, onUsage) =>
+      (signal, onUsage, _onDelta, capture) =>
         this.inner.title
-          ? this.inner.title({ ...input, signal, onUsage })
+          ? this.inner.title({ ...input, ...capture, signal, onUsage })
           : Promise.resolve(''),
     )
   }

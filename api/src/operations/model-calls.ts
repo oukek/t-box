@@ -50,6 +50,8 @@ type CallRow = Pick<
 > &
 ModelSnapshot &
 UserSnapshot & {
+  agent_id: string | null
+  analysis_status: string | null
   billing_status: string | null
   fee_micro: string | null
   quota_charged: string | null
@@ -120,6 +122,8 @@ function callView(row: CallRow): OperationsModelCall {
     ...model(row),
     user: user(row),
     callId: row.id,
+    agentId: row.agent_id,
+    analysisStatus: row.analysis_status,
     logicalId: row.logical_id,
     retryIndex: Number(row.retry_index),
     taskId: row.task_id,
@@ -149,6 +153,7 @@ function callView(row: CallRow): OperationsModelCall {
 const summaryColumns = `c.id,c.logical_id,c.retry_index,c.task_id,c.message_id,c.user_id,u.username,u.nickname,
   c.provider_id,c.provider_name,c.model_id,c.model_name,c.remote_model,c.invocation_mode,c.purpose,c.method,c.status,
   c.user_error,c.input_tokens,c.output_tokens,c.cached_tokens,c.reasoning_tokens,c.images,c.duration_ms,c.queue_ms,c.created_at,c.started_at,c.finished_at,
+  b.agent_id,JSON_UNQUOTE(JSON_EXTRACT(c.output_json,'$.analysis.status')) AS analysis_status,
   b.status AS billing_status,b.fee_micro,b.quota_charged,b.cache_write_tokens`
 /** Immutable model/provider snapshots survive configuration edits and removal. Large payloads are detail-only. */
 export class ModelOperations {

@@ -9,6 +9,7 @@ export function auditPayload(
   value: unknown,
   secrets: string[] = [],
   limit = 262144,
+  preserveJsonStrings = false,
 ): string {
   let remaining = limit
   const text = (value: string) => {
@@ -43,7 +44,9 @@ export function auditPayload(
     if (typeof value === 'string') {
       if (value.length < 1048576 && /^[[{]/.test(value.trim())) {
         try {
-          return clean(JSON.parse(value), depth + 1)
+          // Keep the provider protocol's string fields as strings after redaction.
+          const sanitized = clean(JSON.parse(value), depth + 1)
+          return preserveJsonStrings ? JSON.stringify(sanitized) : sanitized
         } catch {
           /* Ordinary text. */
         }
@@ -98,7 +101,7 @@ export class ModelCallAudit {
     execution: ModelAuditExecution,
     model: ModelAuditMetadata,
     method: string,
-    payload: unknown,
+    payload: object,
     limit: number,
   ) {
     await this.source.getRepository(AiModelCallEntity).insert({
@@ -117,10 +120,20 @@ export class ModelCallAudit {
       purpose: execution.purpose || 'response',
       method,
       status: 'queued',
-      input_json: auditPayload(payload, [model.apiKey || ''], limit),
+      input_json: auditPayload({ agentId: execution.agentId, ...payload }, [model.apiKey || ''], limit),
       created_at: () => 'UTC_TIMESTAMP(3)',
       lease_until: () => 'DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 90 SECOND)',
     })
+  }
+
+  // Keep the normalized input and the provider-specific body independently
+  // bounded. Never persist HTTP headers, credentials, or image bytes.
+  async request(id: string, body: unknown, model: ModelAuditMetadata, limit: number) {
+    await this.source.getRepository(AiModelCallEntity).createQueryBuilder().update().set({ input_json: () => 'JSON_SET(input_json, \'$.providerRequest\', CAST(:body AS JSON))' }).where({ id, status: 'running' }).setParameter('body', auditPayload(body, [model.apiKey || ''], limit, true)).execute()
+  }
+
+  async analysis(id: string, userId: string, analysis: unknown) {
+    await this.source.getRepository(AiModelCallEntity).createQueryBuilder().update().set({ output_json: () => 'JSON_SET(output_json, \'$.analysis\', CAST(:analysis AS JSON))' }).where({ id, user_id: userId }).andWhere('JSON_TYPE(output_json) = \'OBJECT\'').setParameter('analysis', auditPayload(analysis)).execute()
   }
 
   async running(id: string) {
@@ -166,7 +179,7 @@ export class ModelCallAudit {
       { id },
       {
         status: error ? (aborted ? 'cancelled' : 'failed') : 'succeeded',
-        output_json: auditPayload(result, [model.apiKey || ''], limit),
+        output_json: auditPayload(result, [model.apiKey || ''], limit, true),
         user_error: error
           ? String(
               JSON.parse(

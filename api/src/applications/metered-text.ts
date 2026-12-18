@@ -18,7 +18,7 @@ export async function meteredApplicationText(
   }
   const model = await new DatabaseChatProvider(services.configuration, services.billing, services.concurrency).forRun({ supportsVision: input.supportsVision })
   let output = ''
-  await model.next({
+  const turn = await model.next({
     history: [{ role: 'user', content: input.content }],
     instructions: input.instructions,
     confidentialInstructions: [input.instructions],
@@ -31,5 +31,13 @@ export async function meteredApplicationText(
     ...(outputTokenBudget ? { outputTokenBudget } : {}),
     execution: { operationId: identity.operationId, userId: identity.userId, agentId: identity.appId, purpose: 'response' },
   })
-  return output
+  // Some Responses-compatible gateways return only the final assistant message.
+  // Both channels have already passed the same disclosure filter.
+  const completed = turn.output.flatMap((item) => {
+    if (!('role' in item) || item.role !== 'assistant') {
+      return []
+    }
+    return typeof item.content === 'string' ? [item.content] : item.content.flatMap((part) => part.type === 'output_text' ? [part.text] : [])
+  }).join('\n')
+  return completed.trim() ? completed : output
 }

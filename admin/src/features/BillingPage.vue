@@ -8,6 +8,9 @@ import AdminInput from '../components/AdminInput.vue'
 import AdminSelect from '../components/AdminSelect.vue'
 import { errorMessage, request, save } from '../core/api'
 
+function showAiLogs(id: string) {
+  location.hash = '/ai-logs?userId=' + encodeURIComponent(id)
+}
 const users = ref<BillingUser[]>([])
 const query = ref('')
 const loading = ref(true)
@@ -208,7 +211,7 @@ function startReview(record: UsageRecord, action: 'release' | 'settle') {
             <td class="mono">{{ u.promotion?.registrations ?? 0 }}<span class="cell-secondary">{{ u.promotion?.payingUsers ?? 0 }} 人付费</span></td>
             <td class="mono">¥{{ u.promotion?.paidAmount ?? '0.00' }}<span class="cell-secondary">退款 ¥{{ u.promotion?.refundedAmount ?? '0.00' }}</span><span class="cell-secondary">净支付 ¥{{ u.promotion?.netAmount ?? '0.00' }}</span></td>
             <td class="actions">
-              <AdminButton @click="edit(u, 'usage')">使用记录</AdminButton><AdminButton @click="edit(u, 'mode')">扣费设置</AdminButton><AdminButton @click="edit(u, 'grant')">赠送额度</AdminButton>
+              <AdminButton @click="edit(u, 'usage')">使用记录</AdminButton><AdminButton @click="showAiLogs(u.id)">AI 任务日志</AdminButton><AdminButton @click="edit(u, 'mode')">扣费设置</AdminButton><AdminButton @click="edit(u, 'grant')">赠送额度</AdminButton>
             </td>
           </tr>
         </tbody>

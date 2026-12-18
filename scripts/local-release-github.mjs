@@ -2,6 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { promisify } from 'node:util'
+import { missingRun, workflowDispatch } from './local-release-dispatch.mjs'
 import { createJobReader, denied, readRetryDelays, retryRead } from './local-release-github-read.mjs'
 
 const execute = promisify(execFile)
@@ -37,59 +38,37 @@ export async function waitForWorkflow({ step, record, sha, repo, branch, save, r
   const hydrateJobs = createJobReader(gh)
   const call = (args) => gh([...args, '--repo', repo])
   const json = async (args) => JSON.parse(await call(args))
-  async function dispatch() {
-    // Save the correlation key before sending. A lost HTTP response can still mean a successful dispatch.
-    const remote = await gh(['api', 'repos/' + repo + '/commits/' + encodeURIComponent(branch), '--jq', '.sha'])
-    if (remote !== sha) {
-      throw new Error('远端分支已变化，请检查本次提交')
-    }
-    record.dispatched = true
-    save()
-    const fields = { ...step.inputs, release_key: record.key }
-    await call(['workflow', 'run', step.workflow, '--ref', branch, ...Object.entries(fields).flatMap(([k, v]) => ['-f', k + '=' + v])])
-  }
-  const fresh = !record.dispatched
-  if (fresh) {
+  const { dispatch, recover } = workflowDispatch({ step, record, sha, repo, branch, save, confirm, gh })
+  let canRetry = retry && !!record.dispatched
+  if (!record.dispatched) {
     await dispatch()
+  } else if (!record.id) {
+    await recover(canRetry)
+    canRetry = false
   }
-  async function findRun() {
-    for (let i = 0; !record.id && i < 24; i++) {
-      const runs = await json(['run', 'list', '--workflow', step.workflow, '--branch', branch, '--event', 'workflow_dispatch', '--limit', '100', '--json', 'databaseId,displayTitle,headSha'])
-      const found = runs.filter((r) => r.displayTitle === record.key)
-      if (found.length > 1 || (found.length && found[0].headSha !== sha)) {
-        throw new Error('运行编号不唯一或分支提交已变化，请核对 GitHub 运行记录')
-      }
-      if (found.length) {
-        record.id = found[0].databaseId
-        save()
-      } else {
-        await sleep(5000)
-      }
-    }
-  }
-  await findRun()
-  if (!record.id && retry && !fresh) {
-    await confirm('GitHub 未列出跟踪编号 ' + record.key + '，请核实未启动后确认重新派发。')
-    await dispatch()
-    await findRun()
-  }
-  if (!record.id) {
-    throw new Error('尚未找到对应运行，请核对 Actions 后用 --resume 继续；确认未派发可用 --resume --retry。跟踪编号 ' + record.key)
-  }
-  const url = 'https://github.com/' + repo + '/actions/runs/' + record.id
-  console.info(step.label, url)
   let lastStatus
   let misses = 0
-  let retriedAttempt
+  let consecutiveMissing = 0
+  let stalePolls = 0
   for (;;) {
     let run
     try {
-      run = await json(['run', 'view', String(record.id), '--json', 'headSha,displayTitle,status,conclusion,attempt,jobs'])
+      run = await json(['run', 'view', String(record.id), '--json', 'databaseId,headSha,headBranch,event,displayTitle,status,conclusion,attempt,jobs'])
       misses = 0
+      consecutiveMissing = 0
       delete record.syncError
+      delete record.missing
     } catch (error) {
       if (denied(error)) {
         throw new Error('无权读取 GitHub 运行，请检查 gh 登录与 Actions 读取权限')
+      }
+      consecutiveMissing = missingRun(error, record.id) ? consecutiveMissing + 1 : 0
+      if (consecutiveMissing >= 2) {
+        consecutiveMissing = 0
+        await recover(canRetry)
+        canRetry = false
+        misses = 0
+        continue
       }
       record.syncError = '暂时无法同步 GitHub，保留上次进度'
       save()
@@ -99,8 +78,23 @@ export async function waitForWorkflow({ step, record, sha, repo, branch, save, r
       await sleep(readRetryDelays[misses - 1])
       continue
     }
-    if (run.headSha !== sha || run.displayTitle !== record.key) {
+    if (run.headSha !== sha || (run.databaseId != null && run.databaseId !== record.id) ||
+      (run.headBranch && run.headBranch !== branch) || (run.event && run.event !== 'workflow_dispatch') ||
+      (record.key && run.displayTitle !== record.key)) {
       throw new Error('运行与本次提交不匹配')
+    }
+    if (record.retriedAttempt != null && run.attempt === record.retriedAttempt && run.status === 'completed') {
+      if (++stalePolls >= 12) {
+        throw new Error('GitHub 尚未更新重跑状态，请用「继续本次发布」同步原运行，无需重复派发')
+      }
+      await sleep(5000)
+      continue
+    }
+    if (record.retriedAttempt != null) {
+      canRetry = false
+      if (run.attempt !== record.retriedAttempt) {
+        delete record.retriedAttempt
+      }
     }
     record.jobs = jobDetails(run)
     try {
@@ -125,15 +119,17 @@ export async function waitForWorkflow({ step, record, sha, repo, branch, save, r
       if (run.conclusion === 'success') {
         return
       }
-      if (step.kind === 'ios') {
+      if (step.kind === 'ios' && step.upload) {
         throw new Error(`${step.label} · ${run.conclusion}。为避免重复上传，不自动重跑 iOS；核对 App Store Connect 后递增 ios.buildNumber，使用修订计划重新打包。`)
       }
-      if (retry && retriedAttempt === undefined && ['failure', 'cancelled', 'timed_out'].includes(run.conclusion)) {
-        record.status = 'queued'
-        save()
+      if (canRetry && ['failure', 'cancelled', 'timed_out'].includes(run.conclusion)) {
         await call(['run', 'rerun', String(record.id), ...(run.conclusion === 'failure' ? ['--failed'] : [])])
-        retriedAttempt = run.attempt
-      } else if (run.attempt !== retriedAttempt) {
+        record.retriedAttempt = run.attempt
+        canRetry = false
+        record.status = 'queued'
+        delete record.conclusion
+        save()
+      } else {
         const failed = record.jobs.flatMap((j) => j.steps.filter((s) => s.conclusion === 'failure').map((s) => j.name + ' / ' + s.name))
         for (const job of record.jobs.filter((j) => j.conclusion === 'failure')) {
           try {

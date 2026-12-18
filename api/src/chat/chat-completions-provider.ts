@@ -15,6 +15,7 @@ import { ErrorCode } from '../error-codes.js'
 import { chatMessages } from './chat-messages.js'
 import { invocationContextPolicy } from './invocation-mode.js'
 import { providerStream } from './provider-stream.js'
+import { captureModelRequest } from './request-audit.js'
 
 export class OpenAIChatCompletionsProvider implements ChatProvider {
   readonly mode = 'openai'
@@ -55,7 +56,7 @@ export class OpenAIChatCompletionsProvider implements ChatProvider {
       this.options.supportsReasoning,
     )
     const stream = await this.client.chat.completions.create(
-      {
+      await captureModelRequest(input, {
         model: this.options.model,
         messages: chatMessages(
           input.history,
@@ -107,7 +108,7 @@ export class OpenAIChatCompletionsProvider implements ChatProvider {
                 .digest('hex'),
             }
           : {}),
-      },
+      }),
       {
         signal: input.signal,
         timeout: settingNumber(
@@ -184,6 +185,7 @@ export class OpenAIChatCompletionsProvider implements ChatProvider {
         }
       }
     }
+    input.auditResponse?.({ id: responseId, text, refusal, calls: [...calls.values()], finish })
     if (!finish) {
       throw ErrorCode.PROVIDER_STREAM_CLOSED()
     }
@@ -262,6 +264,8 @@ export class OpenAIChatCompletionsProvider implements ChatProvider {
   }
 
   async title(input: {
+    auditRequest?: ProviderInput['auditRequest']
+    auditResponse?: ProviderInput['auditResponse']
     onUsage?: ProviderInput['onUsage']
     text: string
     signal: AbortSignal
@@ -271,6 +275,8 @@ export class OpenAIChatCompletionsProvider implements ChatProvider {
   }): Promise<string> {
     let text = ''
     await this.next({
+      auditRequest: input.auditRequest,
+      auditResponse: input.auditResponse,
       onUsage: input.onUsage,
       configuration: input.configuration,
       history: [{ role: 'user', content: input.text.slice(0, 2000) }],

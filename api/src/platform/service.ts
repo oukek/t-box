@@ -50,6 +50,7 @@ import { AccountSecurityService } from '../identity/security.js'
 import { IdentityService } from '../identity/service.js'
 import { WechatLoginService } from '../identity/wechat-login.js'
 import { MemoryService } from '../memory/store.js'
+import { ModelCallAudit } from '../models/audit.js'
 import { NotificationService } from '../notifications/service.js'
 import { OperationsService } from '../operations/service.js'
 import { WechatCheckoutLinks } from '../payments/checkout-links.js'
@@ -189,7 +190,9 @@ export class PlatformService {
     this.ledgers = new LedgerService(this.access)
     this.statistics = new StatisticsService(this.access)
     this.finance = new FinanceService(this.access, this.statistics)
+    const modelAudit = new ModelCallAudit(source)
     this.recognition = {
+      recordAnalysis: (actor, id, result) => modelAudit.analysis(id, actor.user.id, result),
       check: async (actor) => {
         const wallet = await this.billing.wallet(actor.user.id)
         if (wallet.mode === 'charge' && Number(wallet.available) <= 0) {

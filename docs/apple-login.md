@@ -53,7 +53,7 @@ base64 -i ~/Downloads/TArkAppleLogin.mobileprovision | pbcopy
 
 ### 5. 部署后核对
 
-1. 确认待部署分支包含登录代码。运行 [后端部署（PM2）](https://github.com/oukek/t-box/actions/workflows/api-pm2.yml)，手动运行时 release_key 留空，勾选 start_services。
+1. 确认待部署分支包含登录代码。运行 [后端部署（PM2）](https://github.com/oukek/t-box/actions/workflows/api-pm2.yml)，手动运行时 expected_sha 和 release_title 留空，勾选 start_services。
 2. 打开 [线上登录配置](https://api.tboxos.cn/api/v1/auth/apple/configuration)，核对 ios、web、mac 都是 true。404 先查 API 版本和代理，false 先查对应环境变量及密钥读取权限。配置可用仍需实际授权验证。
 3. 发布包含登录页的 Web 主界面，确认站点提供 [回调页](https://tboxos.cn/apple-login.html) 和 [回调脚本](https://tboxos.cn/apple-login.js)，不要将它们重写为首页。API 回调须允许表单 POST。不要记录回调请求体、响应 Location、授权码或令牌。
 4. Mac 需要包含系统授权桥接的新版整包。iPhone 和 iPad 共用新版 iOS 包，按 [iOS 发布流程](ios-app-store-release.md) 上传 TestFlight 实测。

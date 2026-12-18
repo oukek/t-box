@@ -21,6 +21,8 @@ export type ModelCallStatus =
   'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
 export interface OperationsModelCall extends OperationsModel {
   callId: string
+  agentId?: string | null
+  analysisStatus?: string | null
   logicalId: string
   retryIndex: number
   taskId: string | null

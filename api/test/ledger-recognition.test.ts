@@ -1,8 +1,27 @@
 import type { BillCategory } from '@t-box/shared'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseRecognizedBill, parseRecognizedBills } from '@t-box/ledger-server/finance/recognition'
+import { billOutputExample, instructions, parseRecognizedBill, parseRecognizedBills } from '@t-box/ledger-server/finance/recognition'
 
+import { DisclosureFilter } from '../src/ai-security/disclosure.js'
+
+test('the real disclosure filter preserves the receipt schema across streamed chunks and still masks private instructions', () => {
+  const filter = new DisclosureFilter([], [instructions])
+  assert.notEqual(filter.mask(instructions), instructions)
+  for (const count of [1, 2]) {
+    const json = JSON.stringify({ ...billOutputExample, settlementCount: count, settlements: Array.from({ length: count }, (_, i) => ({ ...billOutputExample.settlements[0], settlementId: i + 1, type: i ? 'income' : 'expense' })) })
+    let output = ''
+    const stream = filter.stream((part) => {
+      output += part
+    })
+    for (let i = 0; i < json.length; i += 7) {
+      stream.push(json.slice(i, i + 7))
+    }
+    stream.finish()
+    assert.equal(output, json)
+    assert.equal(parseRecognizedBills(output, []).drafts.length, count)
+  }
+})
 const categories: BillCategory[] = [{ id: 'fruit', label: '水果', type: 'expense', isDefault: true, icon: 'grocery', active: true, groupId: 'food', groupLabel: '吃喝餐饮' }]
 const receipt = { isBill: true, multipleTransactions: false, currency: 'CNY', type: 'expense', amount: '28.5', date: '2026-12-01', categoryId: 'fruit', note: '水果店 苹果' }
 test('receipt fields are normalized and parent is resolved from the allowed book category', () => {

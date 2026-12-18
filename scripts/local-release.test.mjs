@@ -9,22 +9,25 @@ const step = { workflow: 'application-release.yml', kind: 'app', inputs: { appli
 const options = { step, sha, repo: 'owner/ark', branch: 'main', save() {}, sleep: async () => {} }
 
 test('dispatch once, wait for running and success, then reuse the exact run after restart', async () => {
-  const state = record()
+  const state = {}
   let dispatches = 0
   let polls = 0
-  const gh = ([command, sub]) => {
-    if (command === 'api') {
+  const gh = (args) => {
+    if (args[0] === 'api' && args[1].endsWith('/dispatches')) {
+      dispatches++
+      assert.ok(args.includes('X-GitHub-Api-Version: 2026-03-10'))
+      assert.ok(args.includes('inputs[expected_sha]=' + sha))
+      assert.ok(args.includes('inputs[release_title]=' + step.label))
+      assert.ok(args.includes('inputs[application]=待办事项 (todo)'))
+      return JSON.stringify({ workflow_run_id: 165, html_url: 'https://github.com/owner/ark/actions/runs/165' })
+    }
+    if (args[0] === 'api') {
       return sha
     }
-    if (command === 'workflow') {
-      dispatches++
-      return
-    }
-    const run = { headSha: sha, displayTitle: state.key, databaseId: 165 }
-    if (sub === 'list') {
-      return JSON.stringify([{ ...run, displayTitle: 'another', databaseId: 166 }, run])
-    }
-    return JSON.stringify({ ...run, attempt: 1, status: ++polls > 1 ? 'completed' : 'in_progress', conclusion: 'success' })
+    assert.deepEqual(args.slice(0, 3), ['run', 'view', '165'])
+    assert.equal(state.id, 165)
+    assert.equal(state.url, 'https://github.com/owner/ark/actions/runs/165')
+    return JSON.stringify({ headSha: sha, displayTitle: '待办事项', databaseId: 165, attempt: 1, status: ++polls > 1 ? 'completed' : 'in_progress', conclusion: 'success' })
   }
   await waitForWorkflow({ ...options, record: state, gh })
   await waitForWorkflow({ ...options, record: state, gh })

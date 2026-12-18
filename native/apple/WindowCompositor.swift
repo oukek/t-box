@@ -1,18 +1,22 @@
 import WebKit
 
-// Content and pointer input share one mask. The shell owns the chrome, resize
-// grips, global dialogs and menus, including when a window is partially covered.
+// Shell overlays clip both rendering and input. Transparent resize grips only
+// intercept input, so the app can paint up to the actual window edge.
 @available(macOS 12, *)
 private final class ApplicationView: WKWebView {
-  private var region = CGMutablePath()
+  private var region: CGPath = CGMutablePath()
+  private var grips: [CGRect] = []
+  private func accepts(_ point: CGPoint) -> Bool {
+    region.contains(point) && !grips.contains { $0.contains(point) }
+  }
   #if os(macOS)
     override func hitTest(_ point: NSPoint) -> NSView? {
-      guard !isHidden, region.contains(convert(point, from: superview)) else { return nil }
+      guard !isHidden, accepts(convert(point, from: superview)) else { return nil }
       return super.hitTest(point)
     }
   #else
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-      region.contains(point) && super.point(inside: point, with: event)
+      accepts(point) && super.point(inside: point, with: event)
     }
   #endif
   private var active = false
@@ -32,7 +36,7 @@ private final class ApplicationView: WKWebView {
 
   func apply(_ value: [String: Any], shell: WKWebView) {
     guard let box = value["box"] as? [CGFloat], box.count == 4,
-      let pieces = value["pieces"] as? [[CGFloat]], !pieces.isEmpty,
+      let pieces = value["pieces"] as? [[CGFloat]],
       let width = value["viewport"] as? CGFloat, width > 0
     else {
       setActive(false, shell: shell)
@@ -45,35 +49,63 @@ private final class ApplicationView: WKWebView {
     }
     var boundsInHost = rect(box)
     #if os(macOS)
+      // Tauri can extend the shell under the macOS title bar. DOM coordinates
+      // start at the web viewport, while child NSViews use the full shell bounds.
+      // Older shells only send the width. Never inset a full-height viewport twice.
+      let safeTop = shell.safeAreaInsets.top
+      let excluded = (value["viewportHeight"] as? CGFloat).map {
+        max(0, shell.bounds.height - $0 * scale)
+      } ?? safeTop
+      boundsInHost.origin.y += min(safeTop, excluded)
       if !shell.isFlipped { boundsInHost.origin.y = shell.bounds.height - boundsInHost.maxY }
     #endif
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     frame = boundsInHost
-    region = CGMutablePath()
-    for piece in pieces where piece.count == 4 {
-      var part = rect(piece)
+    func local(_ values: [CGFloat]) -> CGRect {
+      var part = rect(values)
       #if os(macOS)
         if !isFlipped { part.origin.y = bounds.height - part.maxY }
       #endif
-      region.addRect(part)
+      return part
+    }
+    let path = CGMutablePath()
+    grips = (value["grips"] as? [[CGFloat]] ?? []).filter { $0.count == 4 }.map(local)
+    let visible = value["visible"] as? [[CGFloat]] ?? pieces
+    let rounded = value["rounded"] as? [[CGFloat]] ?? []
+    if #available(macOS 13, iOS 16, *) {
+      for piece in visible where piece.count == 4 { path.addRect(local(piece)) }
+      region = path
+      for cut in rounded where cut.count == 5 {
+        let r = cut[4] * scale
+        let hole = CGPath(roundedRect: local(cut), cornerWidth: r, cornerHeight: r, transform: nil)
+        region = region.subtracting(hole)
+      }
+    } else {
+      let rectangular = value["rectangular"] as? [[CGFloat]] ?? visible
+      for piece in rectangular where piece.count == 4 {
+        path.addRect(local(piece))
+      }
+      region = path
     }
     let mask = CAShapeLayer()
     mask.frame = bounds
     mask.path = region
     #if os(macOS)
-      layer?.maskedCorners = isFlipped
-        ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-        : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-      layer?.cornerRadius = (value["radius"] as? CGFloat ?? 0) * scale
-      layer?.masksToBounds = true
-      layer?.mask = mask
+      let backing = layer
     #else
-      layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-      layer.cornerRadius = (value["radius"] as? CGFloat ?? 0) * scale
-      layer.masksToBounds = true
-      layer.mask = mask
+      let backing: CALayer? = layer
     #endif
+    backing?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    backing?.cornerRadius = (value["radius"] as? CGFloat ?? 0) * scale
+    backing?.masksToBounds = true
+    backing?.mask = mask
+    if region.isEmpty {
+      isHidden = true
+      setActive(false, shell: shell)
+      CATransaction.commit()
+      return
+    }
     isHidden = false
     setActive(value["active"] as? Bool == true, shell: shell)
     CATransaction.commit()

@@ -4,6 +4,7 @@ import type { ProviderInput } from '../src/chat/provider.js'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { billOutputExample, instructions, parseRecognizedBills } from '@t-box/ledger-server/finance/recognition'
 import { createBillRepository } from '@t-box/ledger-server/repository'
 import sharp from 'sharp'
 import { createVault, hashPassword } from '../src/admin/crypto.js'
@@ -84,6 +85,7 @@ const app = createApp({
 })
 let adminId = ''
 let rejectNext = false
+let replyText = '2'
 let rejectImage = false
 const unavailableModels = new Set<string>()
 const requested: string[] = []
@@ -150,7 +152,7 @@ const remote = createServer(async (req, res) => {
       choices: [
         {
           index: 0,
-          delta: { role: 'assistant', content: '2' },
+          delta: { role: 'assistant', content: replyText },
           finish_reason: null,
         },
       ],
@@ -401,6 +403,46 @@ try {
   assert.equal(applicationUsage.status, 'settled')
   assert.equal(applicationUsage.agent_id, 'ledger')
   assert.equal(Number(applicationUsage.input_tokens), 12)
+  const appLogs = new ModelOperations(source)
+  const appAudit = new ModelCallAudit(source)
+  await appAudit.analysis(applicationOperation, randomUUID(), { status: 'failed' })
+  assert.equal((await appLogs.call(applicationOperation)).analysisStatus, null)
+  await appAudit.analysis(applicationOperation, actor.user.id, { status: 'failed', reason: 'invalid receipt' })
+  const appLog = await appLogs.call(applicationOperation)
+  assert.equal(appLog.status, 'succeeded')
+  assert.equal(appLog.analysisStatus, 'failed')
+  assert.equal(appLog.agentId, 'ledger')
+  assert.equal((appLog.input as any).providerRequest.max_completion_tokens, 4096)
+  assert.equal((appLog.input as any).providerRequest.model, 'fixture-b')
+  assert.equal((appLog.output as any).rawResponse.text, '2')
+  assert.equal((appLog.output as any).analysis.reason, 'invalid receipt')
+  assert.equal(JSON.stringify(appLog).includes(png.toString('base64')), false)
+  assert.equal((await appLogs.calls({ userId: randomUUID() })).total, 0)
+  assert.ok((await appLogs.calls({ userId: actor.user.id })).items.some((item) => item.callId === applicationOperation))
+  const textOperation = randomUUID()
+  const context = { today: '2026-12-18', description: '午饭十八块五，收到稿费五百元', outputExample: billOutputExample, categories: [] }
+  const responseText = JSON.stringify({
+    isBill: true,
+    settlementCount: 2,
+    settlements: [billOutputExample.settlements[0], { ...billOutputExample.settlements[0], settlementId: 2, type: 'income', amount: '500.00', note: '稿费' }],
+  })
+  replyText = responseText
+  const recognized = await meteredApplicationText({ configuration: service, billing, concurrency: limits[0]! }, { userId: actor.user.id, appId: 'ledger', operationId: textOperation }, {
+    instructions,
+    supportsVision: false,
+    content: [{ type: 'input_text', text: JSON.stringify(context) }],
+  }, new AbortController().signal, 6144)
+  replyText = '2'
+  assert.equal(recognized, responseText)
+  const result = parseRecognizedBills(recognized, [], context.today)
+  assert.deepEqual(result.drafts.map((d) => [d.type, d.amount]), [['expense', '18.50'], ['income', '500.00']])
+  await appAudit.analysis(textOperation, actor.user.id, { status: 'succeeded', ...result })
+  const textLog = await appLogs.call(textOperation)
+  assert.equal(textLog.analysisStatus, 'succeeded')
+  assert.equal((textLog.output as any).analysis.drafts.length, 2)
+  assert.equal((textLog.output as any).rawResponse.text, responseText)
+  assert.ok(JSON.stringify(textLog.input).includes(context.description))
+  assert.ok(!JSON.stringify(textLog).includes(apiKey))
   const requestsBeforeReplay = requested.length
   await assert.rejects(meteredApplicationText({ configuration: service, billing, concurrency: limits[0]! }, { userId: actor.user.id, appId: 'ledger', operationId: applicationOperation }, applicationTextInput, new AbortController().signal, 4096))
   assert.equal(requested.length, requestsBeforeReplay, 'duplicate billing operation must not reach the remote provider')

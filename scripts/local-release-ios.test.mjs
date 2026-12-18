@@ -84,16 +84,17 @@ test('iOS receipt requires the planned version, build and upload outcome', async
 
 test('iOS workflow dispatch is correlated and resume never dispatches twice', async () => {
   const sha = 'a'.repeat(40)
-  const record = { key: sha + '-batch-ios' }
+  const record = {}
   const calls = []
   const gh = async (args) => {
     calls.push(args)
+    if (args[0] === 'api' && args[1].endsWith('/dispatches')) {
+      assert.ok(args.includes('inputs[build_number]=2') && args.includes('inputs[upload]=true'))
+      assert.ok(args.includes('inputs[expected_sha]=' + sha))
+      return JSON.stringify({ workflow_run_id: 100 })
+    }
     if (args[0] === 'api') {
       return sha
-    }
-    if (args[0] === 'workflow') {
-      assert.ok(args.includes('build_number=2') && args.includes('upload=true') && args.includes('release_key=' + record.key))
-      return ''
     }
     const run = { databaseId: 100, headSha: sha, displayTitle: record.key, status: 'completed', conclusion: 'success', attempt: 1 }
     return JSON.stringify(args[1] === 'list' ? [run] : run)
@@ -101,7 +102,7 @@ test('iOS workflow dispatch is correlated and resume never dispatches twice', as
   const options = { step, record, sha, repo: 'owner/repo', branch: 'main', save() {}, gh, sleep: async () => {} }
   await waitForWorkflow(options)
   await waitForWorkflow(options)
-  assert.equal(calls.filter((args) => args[0] === 'workflow').length, 1)
+  assert.equal(calls.filter((args) => args[1].endsWith('/dispatches')).length, 1)
 })
 
 test('failed iOS upload cannot be automatically rerun with the same build number', async () => {

@@ -25,7 +25,11 @@ import {
 import TaskRecordDetail from './TaskRecordDetail.vue'
 import './operations-records.css'
 
-const tab = ref<'tasks' | 'calls'>('tasks')
+const props = defineProps<{ logsOnly?: boolean, userId?: string }>()
+const tab = ref<'tasks' | 'calls'>(props.logsOnly ? 'calls' : 'tasks')
+function showLogs(id = '') {
+  location.hash = id ? '/ai-logs?userId=' + encodeURIComponent(id) : '/ai-logs'
+}
 const search = ref('')
 const status = ref('')
 const modelId = ref('')
@@ -103,6 +107,9 @@ async function load(quiet = false) {
 }
 function apply() {
   const query = new URLSearchParams()
+  if (props.userId) {
+    query.set('userId', props.userId)
+  }
   if (search.value.trim()) {
     query.set('search', search.value.trim())
   }
@@ -197,7 +204,7 @@ function openCall(id: string) {
 }
 defineExpose({ inspectTask, refresh: load })
 onMounted(async () => {
-  void load()
+  apply()
   timer = setInterval(() => {
     if (document.visibilityState === 'visible') {
       void load(true)
@@ -229,6 +236,7 @@ onBeforeUnmount(() => {
   <section class="records-panel">
     <div class="records-toolbar">
       <div
+        v-if="!logsOnly"
         class="records-tabs"
         role="tablist"
         aria-label="执行记录类型"
@@ -246,6 +254,10 @@ onBeforeUnmount(() => {
           逐次模型调用
         </AdminButton>
       </div>
+      <template v-if="logsOnly && userId">
+        <span class="mono">用户 {{ userId }}</span>
+        <AdminButton @click="showLogs()">查看全部用户</AdminButton>
+      </template>
       <span>每 5 秒自动刷新 · 详情含输入输出</span><AdminButton :disabled="busy" @click="load()">
         {{ busy ? '刷新中…' : '刷新列表' }}
       </AdminButton>
@@ -392,13 +404,19 @@ onBeforeUnmount(() => {
             </td>
             <td>
               <strong>{{ row.user.nickname || row.user.username }}</strong><small>{{ row.user.username }}</small>
+              <AdminButton
+                v-if="!userId"
+                class="user-log-link"
+                @click="showLogs(row.user.id)"
+              >该用户日志</AdminButton>
             </td>
             <td class="record-models">
               <strong>{{ row.name }}</strong><small>{{ row.providerName }} · {{ row.remoteModel }}</small>
             </td>
             <td class="record-state">
               {{ purposeLabels[row.purpose] || row.purpose
-              }}<small>{{ callLabels[row.status] }}</small>
+              }}<small>{{ row.agentId ? row.agentId + ' · ' : '' }}{{ callLabels[row.status] }}</small>
+              <small v-if="row.analysisStatus === 'failed'" class="failure-text">业务处理失败</small>
             </td>
             <td>
               {{ row.cost == null ? '—' : `¥${row.cost}`
@@ -461,6 +479,11 @@ onBeforeUnmount(() => {
       >
         ‹ 返回任务
       </AdminButton>
+      <AdminButton
+        v-if="call?.taskId && !task"
+        class="detail-back"
+        @click="inspectTask(call.taskId)"
+      >查看关联任务和分析过程</AdminButton>
       <ModelCallDetail v-if="call" :call="call" />
       <TaskRecordDetail
         v-else-if="task"

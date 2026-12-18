@@ -15,6 +15,7 @@ import { modelParameters } from '../configuration/model-parameters.js'
 import { titleInstructions } from '../configuration/prompts.js'
 import { ErrorCode } from '../error-codes.js'
 import { providerStream } from './provider-stream.js'
+import { captureModelRequest } from './request-audit.js'
 
 export type ProviderItem = ResponseInputItem
 export interface ModelCall {
@@ -27,6 +28,8 @@ export interface ProviderTurn {
   calls: ModelCall[]
 }
 export interface ProviderInput {
+  auditRequest?: (body: unknown) => Promise<void>
+  auditResponse?: (body: unknown) => void
   /** Static private instructions only, for the host disclosure gate; never user facts or receipts. */
   confidentialInstructions?: string[]
   configuration?: import('@t-box/shared').ConfigurationSnapshot
@@ -88,6 +91,8 @@ export interface ChatProvider {
   }) => Promise<ChatProvider>
   next(input: ProviderInput): Promise<ProviderTurn>
   title?(input: {
+    auditRequest?: ProviderInput['auditRequest']
+    auditResponse?: ProviderInput['auditResponse']
     execution?: ProviderInput['execution']
     onUsage?: ProviderInput['onUsage']
     text: string
@@ -164,7 +169,7 @@ export class OpenAIResponsesProvider implements ChatProvider {
       this.options.supportsReasoning,
     )
     const stream = await this.client.responses.create(
-      {
+      await captureModelRequest(input, {
         model: this.options.model,
         store: false,
         ...(input.execution
@@ -202,7 +207,7 @@ export class OpenAIResponsesProvider implements ChatProvider {
         ...(input.toolChoice ? { tool_choice: input.toolChoice } : {}),
         max_output_tokens: input.outputTokenBudget ?? this.maxOutputTokens,
         instructions: input.instructions,
-      },
+      }),
       {
         signal: input.signal,
         timeout: settingNumber(
@@ -234,6 +239,10 @@ export class OpenAIResponsesProvider implements ChatProvider {
           event.text,
           false,
         )
+      }
+      if (event.type === 'response.completed' || event.type === 'response.incomplete' || event.type === 'response.failed') {
+        const { id, output, usage, status, incomplete_details } = event.response
+        input.auditResponse?.({ id, status, output: output?.filter((item) => item.type !== 'reasoning'), usage, incomplete_details })
       }
       if (
         [
@@ -320,14 +329,14 @@ export class OpenAIResponsesProvider implements ChatProvider {
 
   async countInputTokens(input: ProviderInput): Promise<number> {
     const result = await this.client.responses.inputTokens.count(
-      {
+      await captureModelRequest(input, {
         model: this.options.model,
         input: input.history,
         instructions: input.instructions,
         tools: input.tools,
         parallel_tool_calls: false,
         ...(input.toolChoice ? { tool_choice: input.toolChoice } : {}),
-      },
+      }),
       {
         signal: input.signal,
         timeout: settingNumber(
@@ -390,11 +399,11 @@ export class OpenAIResponsesProvider implements ChatProvider {
     }
     const started = Date.now()
     const response = await this.client.responses.compact(
-      {
+      await captureModelRequest(input, {
         model: this.options.model,
         input: input.history,
         instructions: input.instructions,
-      },
+      }),
       {
         signal: input.signal,
         timeout: settingNumber(
@@ -428,6 +437,8 @@ export class OpenAIResponsesProvider implements ChatProvider {
   }
 
   async title(input: {
+    auditRequest?: ProviderInput['auditRequest']
+    auditResponse?: ProviderInput['auditResponse']
     execution?: ProviderInput['execution']
     onUsage?: ProviderInput['onUsage']
     text: string
@@ -437,7 +448,7 @@ export class OpenAIResponsesProvider implements ChatProvider {
     configuration?: import('@t-box/shared').ConfigurationSnapshot
   }): Promise<string> {
     const response = await this.client.responses.create(
-      {
+      await captureModelRequest(input, {
         model: this.options.model,
         store: false,
         instructions: input.instructions ?? titleInstructions,
@@ -452,7 +463,7 @@ export class OpenAIResponsesProvider implements ChatProvider {
             this.options.supportsReasoning ? 1024 : 128,
           ),
         tools: [],
-      },
+      }),
       {
         signal: input.signal,
         timeout: settingNumber(
@@ -476,6 +487,7 @@ export class OpenAIResponsesProvider implements ChatProvider {
     if (response.status !== 'completed') {
       throw ErrorCode.INTERNAL_TITLE_RESPONSE_INCOMPLETE()
     }
+    input.auditResponse?.({ id: response.id, text: response.output_text, usage: response.usage })
     return response.output_text
   }
 }

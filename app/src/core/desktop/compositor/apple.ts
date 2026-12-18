@@ -1,6 +1,6 @@
 import type { RuntimeContainer } from '../../app-runtime/containers/runtime'
 import { nativeContainers } from '../../app-runtime/containers/native'
-import { intersect, subtract } from './regions'
+import { compositionRegions, intersect } from './regions'
 
 interface Handler { postMessage(value: object): void }
 interface Slot { element: HTMLElement, entry: string, committed(): void }
@@ -14,7 +14,12 @@ const overlays = [
   '.desktop-topbar',
   '.desktop-dock',
   '.assistant-window',
-  '.assistant-launcher',
+  '.assistant-launcher__face',
+  '.assistant-launcher__hint',
+  '.assistant-launcher__status',
+  '.desktop-file-drop',
+  '.desktop-file-drop-error',
+  '.offline-banner',
   '.switch-bubble',
   '.switch-panel',
   '.switch-backdrop',
@@ -33,22 +38,27 @@ function placement(element: HTMLElement, covers: Element[], windows: HTMLElement
     return {}
   }
   const higher = windows.filter((w) => Number(w.style.zIndex) > Number(owner.style.zIndex))
-  let pieces = [clip]
-  for (const cover of [...higher, ...covers, ...owner.querySelectorAll('.window-resize')]) {
+  const masks = [...higher, ...covers].flatMap((cover) => {
     if (cover.contains(element)) {
-      continue
+      return []
     }
     const bounds = cover.getBoundingClientRect()
-    if (bounds.width && bounds.height) {
-      pieces = pieces.flatMap((piece) => subtract(piece, bounds))
+    if (!intersect(clip, bounds)) {
+      return []
     }
-  }
+    const corner = getComputedStyle(cover).borderTopLeftRadius
+    const half = Math.min(bounds.width, bounds.height) / 2
+    const radius = Math.min(half, (Number.parseFloat(corner) || 0) * (corner.endsWith('%') ? half / 50 : 1))
+    return [{ bounds, radius }]
+  })
+  const grips = Array.from(owner.querySelectorAll('.window-resize'), (edge) => edge.getBoundingClientRect())
   return {
     active: owner.dataset.active === 'true' && !document.querySelector('.application-menu-panel,.system-context-menu,.switch-panel,dialog[open]') && !document.activeElement?.matches('input,textarea,[contenteditable="true"]'),
     radius: Number.parseFloat(getComputedStyle(owner).borderBottomLeftRadius) || 0,
     viewport: innerWidth,
+    viewportHeight: innerHeight,
     box: [rect.left, rect.top, rect.width, rect.height],
-    pieces: pieces.map((p) => [p.left - rect.left, p.top - rect.top, p.right - p.left, p.bottom - p.top]),
+    ...compositionRegions(rect, clip, masks, grips),
   }
 }
 

@@ -18,6 +18,7 @@ import HolidaysPage from './features/HolidaysPage.vue'
 import LedgerCategoriesPage from './features/LedgerCategoriesPage.vue'
 import ModelsPage from './features/ModelsPage.vue'
 import OperationsPage from './features/OperationsPage.vue'
+import OperationsRecords from './features/OperationsRecords.vue'
 import PaymentsPage from './features/PaymentsPage.vue'
 import PhoneLoginPage from './features/PhoneLoginPage.vue'
 import PromotionsPage from './features/PromotionsPage.vue'
@@ -31,6 +32,7 @@ import WechatLoginPage from './features/WechatLoginPage.vue'
 import WorkflowPage from './features/WorkflowPage.vue'
 
 const pages = {
+  'ai-logs': { title: 'AI 任务日志', symbol: 'model', component: OperationsRecords },
   'operations': {
     title: '任务与运行记录',
     symbol: 'connection',
@@ -95,8 +97,10 @@ const current = computed(() => pages[page.value])
 const currentGroup = computed(() =>
   navigationGroups.find((g) => g.pages.some((p) => p === page.value)),
 )
+const logUser = ref('')
 function readHash() {
-  const value = location.hash.slice(2)
+  const [value = '', query] = location.hash.slice(2).split('?')
+  logUser.value = value === 'ai-logs' ? new URLSearchParams(query).get('userId') || '' : ''
   page.value = Object.hasOwn(pages, value) ? (value as Page) : 'providers'
   mobileNavOpen.value = false
 }
@@ -264,7 +268,11 @@ function openLogout() {
         >
           {{ error }}
         </p>
-        <component :is="current.component" :key="page" />
+        <component
+          :is="current.component"
+          :key="page + logUser"
+          v-bind="page === 'ai-logs' ? { logsOnly: true, userId: logUser } : {}"
+        />
       </main>
     </div>
     <AdminDialog

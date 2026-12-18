@@ -1,29 +1,15 @@
 {
   "branch": "main",
-  "ui": "1.5.0",
-  "macosCore": "1.2.0",
+  "ui": "1.5.1",
+  "macosCore": "1.2.1",
   "ios": {
     "version": "1.0.0",
-    "buildNumber": 8,
+    "buildNumber": 9,
     "upload": false
   },
   "deployApi": true,
   "deployAdmin": true,
-  "appsAfterApi": true,
   "uiAfterApi": true,
-  "applications": {
-    "baby-diary": "1.2.9",
-    "calculator": "1.2.7",
-    "calendar": "1.3.4",
-    "converter": "1.1.7",
-    "ledger": "1.5.0",
-    "moments": "1.1.3",
-    "notes": "1.1.3",
-    "shop-tools": "1.6.0",
-    "time": "1.1.10",
-    "todo": "1.3.4",
-    "profile": "1.2.9",
-    "market": "1.1.7"
-  },
-  "notes": "支持通过 Apple 登录方舟，也可在账号设置中为已有账号绑定 Apple、微信或手机号。\n桌面新增窗口总览和多工作区，可同时打开多份文档。\n通知中心按应用整理消息，点击提醒可返回对应内容。\n记账支持从图片或文字提取多笔收支，逐笔核对后一起保存。\n文件上传和下载中断后可继续，任务进度更清楚。"
+  "applications": {},
+  "notes": "修复 Mac 上应用加载后遮住窗口标题和关闭按钮的问题。\n打开窗口后，仍可点击桌面上露出的应用图标。\n改善 Dock 和浮窗的显示，修复应用弹窗边缘出现白边的问题。\n修复记账时部分文字和图片账单无法识别的问题。"
 }

@@ -27,7 +27,7 @@ const node = computed(() => state.value?.nodes.find((n) => n.id === selected.val
 const done = computed(() => state.value?.nodes.filter((n) => n.status === 'done').length || 0)
 const live = computed(() => state.value?.nodes.find((n) => ['failed', 'running', 'confirm'].includes(n.status)))
 const canStart = computed(() => state.value && !state.value.complete && !state.value.blocked && !state.value.busy)
-const canRetry = computed(() => canStart.value && state.value.resume && state.value.nodes.some((n) => n.status === 'failed'))
+const canRetry = computed(() => canStart.value && state.value.resume && state.value.nodes.some((n) => ['failed', 'paused'].includes(n.status)))
 const status = computed(() => {
   const s = state.value
   return !s ? '正在读取计划' : s.complete ? '计划已完成' : s.blocked ? '计划已变更' : s.prompt ? '等待你的确认' : s.busy ? '正在执行' : s.failed ? '执行已停止' : s.resume ? '等待继续' : '等待开始'
@@ -48,7 +48,7 @@ function confirmPrompt() {
 }
 function start(retry = false, revise = false) {
   const s = state.value
-  decision.value = { title: revise || s.revise ? '使用当前工作区修订本批次？' : s.resume ? '继续执行本次计划？' : '开始本次发布？', summary: [s.plan.notes, ...s.nodes.filter((n) => n.status !== 'done').map((n) => '→ ' + n.label)].join('\n'), method: 'release.start', params: { key: s.key, retry, revise } }
+  decision.value = { title: revise || s.revise ? '使用当前工作区修订本批次？' : retry ? '重试失败任务？找不到原运行时会另行确认重新派发。' : s.resume ? '继续执行本次计划？' : '开始本次发布？', summary: [s.plan.notes, ...s.nodes.filter((n) => n.status !== 'done').map((n) => '→ ' + n.label)].join('\n'), method: 'release.start', params: { key: s.key, retry, revise } }
 }
 async function refreshPlan() {
   try {

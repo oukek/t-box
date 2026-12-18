@@ -11,6 +11,7 @@ export interface LedgerIdentityPort {
   limit(key: string, maximum?: number): void
 }
 export interface LedgerRecognitionPort {
+  recordAnalysis?(actor: Principal, operationId: string, analysis: unknown): Promise<void>
   check(actor: Principal): Promise<void>
   normalize(bytes: Buffer): Promise<Buffer>
   upload(actor: Principal, name: string, bytes: Buffer): Promise<{ id: string, name: string, mimeType: string, size: number }>

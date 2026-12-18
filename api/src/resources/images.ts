@@ -101,11 +101,17 @@ export class ImageTools {
         'ai.audit.maxPayloadChars',
         262144,
       )
+      const parameters = {
+        model: config.model,
+        n: 1 as const,
+        size,
+        ...(!edit && ['dall-e-2', 'dall-e-3'].includes(config.model) ? { response_format: 'b64_json' as const } : {}),
+      }
       await audit.begin(
         { ...execution, purpose: 'image' },
         metadata,
         edit ? 'images.edit' : 'images.generate',
-        { prompt, tier, size, resourceIds: inputs.map((r) => r.id) },
+        { providerRequest: { ...parameters, prompt, resourceIds: inputs.map((r) => r.id) }, prompt, tier, size, resourceIds: inputs.map((r) => r.id) },
         limit,
       )
       let renewal: Promise<unknown> | undefined
@@ -120,6 +126,7 @@ export class ImageTools {
           })
       }, 25000)
       let auditError: unknown
+      let rawResponse: unknown
       let generated = false
       let persisted: Awaited<ReturnType<ResourceService['create']>> | undefined
       let imageUsage: {
@@ -156,10 +163,8 @@ export class ImageTools {
           response = edit
             ? await client.images.edit(
                 {
-                  model: config.model,
+                  ...parameters,
                   prompt,
-                  n: 1,
-                  size,
                   image: await Promise.all(
                     inputs.map(async (r) =>
                       toFile(
@@ -174,13 +179,8 @@ export class ImageTools {
               )
             : await client.images.generate(
                 {
-                  model: config.model,
+                  ...parameters,
                   prompt,
-                  n: 1,
-                  size,
-                  ...(['dall-e-2', 'dall-e-3'].includes(config.model)
-                    ? { response_format: 'b64_json' as const }
-                    : {}),
                 },
                 { signal },
               )
@@ -195,6 +195,11 @@ export class ImageTools {
           )
         }
         try {
+          rawResponse = {
+            created: response.created,
+            usage: response.usage,
+            data: response.data?.map((image) => ({ revised_prompt: image.revised_prompt, format: image.b64_json ? 'base64' : 'url' })),
+          }
           generated = !!response?.data?.length
           const count = (value: unknown) =>
             typeof value === 'number' &&
@@ -259,7 +264,7 @@ export class ImageTools {
             )
           : await execute(signal)
         await audit
-          .finish(operationId, metadata, result, limit, {
+          .finish(operationId, metadata, { ...result, rawResponse, analysis: { status: 'succeeded', resourceIds: result.resources.map((r) => r.id) } }, limit, {
             ...imageUsage,
             images: 1,
           })
@@ -272,6 +277,7 @@ export class ImageTools {
             operationId,
             metadata,
             {
+              rawResponse,
               generated,
               persisted: !!persisted,
               resources: persisted ? [persisted] : [],

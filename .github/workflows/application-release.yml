@@ -1,13 +1,15 @@
 name: 子应用发布（OSS）
 
-run-name: ${{ inputs.release_key || '子应用发布（OSS）' }}
+run-name: ${{ inputs.release_title || format('构建 {0}', inputs.application) }}
 on:
   workflow_dispatch:
     inputs:
-      release_key:
-        description: 本地发版脚本跟踪编号（手动运行请留空）
+      expected_sha:
+        description: 发布工具校验提交（手动运行留空）
         type: string
-        required: false
+      release_title:
+        description: 本次运行标题（可选）
+        type: string
       application:
         description: 选择单个或全部子应用（各应用版本号自动读取 manifest.version）
         type: choice
@@ -34,7 +36,7 @@ permissions:
 
 jobs:
   plan:
-    if: ${{ !inputs.release_key || startsWith(inputs.release_key, format('{0}-', github.sha)) }}
+    if: ${{ !inputs.expected_sha || inputs.expected_sha == github.sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

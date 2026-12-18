@@ -102,7 +102,7 @@ export function operationFilters(value: unknown, kind: 'task' | 'call') {
     // Literal search; wildcard characters have no special meaning.
     const search = `%${query.search.trim().replace(/[!%_]/g, '!$&')}%`
     conditions.push(
-      `(${alias}.id LIKE :search ESCAPE '!' OR u.username LIKE :search ESCAPE '!' OR u.nickname LIKE :search ESCAPE '!')`,
+      `(${alias}.id LIKE :search ESCAPE '!' OR u.id LIKE :search ESCAPE '!' OR u.username LIKE :search ESCAPE '!' OR u.nickname LIKE :search ESCAPE '!')`,
     )
     bindings.search = search
   }

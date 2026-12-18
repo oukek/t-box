@@ -55,7 +55,7 @@ async function snapshot() {
     activeKey = undefined
   }
   if (batch) {
-    await Promise.all(Object.values(batch.runs).filter((r) => r.id).map((r) => hydrateJobs(batch.repo, r).catch(() => {})))
+    await Promise.all(Object.values(batch.runs).filter((r) => r.id && !r.missing).map((r) => hydrateJobs(batch.repo, r).catch(() => {})))
   }
   const nodes = data.graph.map((n) => {
     const progress = batch?.progress?.[n.id]
@@ -74,7 +74,7 @@ async function snapshot() {
     } else if (activeKey === key && failure && activeNode === n.id && !batch?.progress) {
       status = 'failed'
     }
-    return { id: n.id, label: n.label, lane: n.lane, deps: n.deps, status, reason: progress?.error, failures: progress?.failures, jobs: run?.jobs, attempt: run?.attempt, actionStatus: run?.status, updated: run?.updatedAt, syncError: run?.syncError, reusedFrom: run?.reusedFrom, link: run?.id && 'https://github.com/' + batch.repo + '/actions/runs/' + run.id }
+    return { id: n.id, label: n.label, lane: n.lane, deps: n.deps, status, reason: progress?.error, failures: progress?.failures, jobs: run?.jobs, attempt: run?.attempt, actionStatus: run?.status, updated: run?.updatedAt, syncError: run?.syncError, reusedFrom: run?.reusedFrom, link: run?.id && !run.missing && 'https://github.com/' + batch.repo + '/actions/runs/' + run.id }
   })
   for (const n of nodes) {
     if (n.status === 'pending' && n.deps.some((id) => ['failed', 'blocked'].includes(nodes.find((v) => v.id === id)?.status))) {

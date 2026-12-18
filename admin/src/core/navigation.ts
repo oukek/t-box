@@ -3,7 +3,7 @@ export const navigationGroups = [
     id: 'ai',
     title: '模型与 AI',
     symbol: 'model',
-    pages: ['providers', 'models', 'workflow'],
+    pages: ['providers', 'models', 'workflow', 'ai-logs'],
   },
   {
     id: 'applications',

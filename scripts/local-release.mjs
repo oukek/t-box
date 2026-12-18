@@ -129,7 +129,7 @@ async function run() {
       if (revise && (state.repo !== repo || state.api !== api || state.web !== web)) {
         throw new Error('修订计划必须使用原发布环境')
       }
-      if (revise && Object.values(state.runs).some((r) => r.dispatched && !r.done && r.status !== 'completed')) {
+      if (revise && Object.values(state.runs).some((r) => r.dispatched && !r.done && !r.missing && r.status !== 'completed')) {
         throw new Error('原批次还有未确认结束的 Actions，请先续跑同步结果')
       }
       const changed = revise ? [git('diff', '--name-only', '-z', state.sha), git('ls-files', '-z', '--others', '--exclude-standard')].join('\0').split('\0').filter(Boolean) : []
@@ -192,9 +192,9 @@ async function run() {
         completedPlans[statePlanKey(state)] = { sha: state.sha, at: state.completedAt }
       }
       if (revise) {
-        writeFileSync(statePath + '.' + state.batch + '.json', JSON.stringify(state, null, 2), { mode: 0o600 })
+        writeFileSync(statePath + '.' + (state.batch ?? randomUUID()) + '.json', JSON.stringify(state, null, 2), { mode: 0o600 })
       }
-      state = { completedPlans, iosBuilds: iosBuildHistory(state), ios: plan.ios, planKey: key, sha: git('rev-parse', 'HEAD'), repo, api, web, targets, ui, runs: reused, batch: randomUUID() }
+      state = { completedPlans, iosBuilds: iosBuildHistory(state), ios: plan.ios, planKey: key, sha: git('rev-parse', 'HEAD'), repo, api, web, targets, ui, runs: reused }
       save()
     }
     if (!state.pushed) {
@@ -208,7 +208,7 @@ async function run() {
     async function execute(n) {
       if (n.step) {
         const step = n.step
-        const record = state.runs[step.key] ??= { key: state.sha + '-' + state.batch + '-' + step.key }
+        const record = state.runs[step.key] ??= state.batch ? { key: state.sha + '-' + state.batch + '-' + step.key } : {}
         await waitForWorkflow({ step, record, sha: state.sha, repo, branch: plan.branch, save, confirm, retry: args.includes('--retry') })
         if (step.kind === 'ios') {
           record.receipt = await workflowReceipt(repo, record, step)
