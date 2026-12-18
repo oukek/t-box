@@ -17,6 +17,7 @@ import './calculator.css'
 
 const props = defineProps<{
   client: AppClient
+  quick?: boolean
   windowState?: Readonly<Record<string, string>>
   kind?: string
   expression?: string
@@ -65,6 +66,9 @@ if (props.windowState) {
   restored.value = { kind: kind.value, values }
 }
 watch([kind, draft, pickerOpen, historyOpen], () => {
+  if (props.quick) {
+    return
+  }
   const panel = pickerOpen.value ? 'kind' : historyOpen.value ? 'history' : ''
   void props.client.navigation.setRestorePoint({ kind: kind.value }, undefined, { ...draft.value, panel })
     .then(() => {

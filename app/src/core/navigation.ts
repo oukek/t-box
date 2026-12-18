@@ -8,6 +8,7 @@ import { clearCheckoutTicket } from '../features/billing/checkoutLink'
 import { showDefaultLogin } from '../features/identity/loginEntry'
 import { canOpenMarket } from './app-runtime/entryPoints'
 import { parseOpenAppArguments } from './applications'
+import { bridge, panel } from './desktop/quick/panel'
 import { hasDevicePermissionCenter, isNativeIos } from './platform'
 import { identity } from './session'
 
@@ -374,6 +375,9 @@ export function setApplicationInteractionsBlocked(blocked: boolean) {
   applicationInteractionsBlocked.value = blocked
 }
 export function isApplicationActive(appId: string, key = appId) {
+  if (panel.value?.focused) {
+    return panel.value.key === key && panel.value.appId === appId
+  }
   return !applicationInteractionsBlocked.value && state.windowKey === key && state.application?.appId === appId && state.screen === 'application'
 }
 export async function openMarket(targetId?: string) {
@@ -443,6 +447,10 @@ export function openDevicePermissions() {
   permissionsDialog.open = hasDevicePermissionCenter()
 }
 export function openShortcuts() {
+  if (bridge) {
+    window.dispatchEvent(new Event('ark:quick-settings'))
+    return
+  }
   if (!isNativeIos()) {
     return
   }

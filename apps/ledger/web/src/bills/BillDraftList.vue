@@ -10,12 +10,16 @@ const props = defineProps<{
   active: number
   summary: ReturnType<typeof summarizeDrafts>
   categoryLabel: (id: string) => string
+  categoryPath: (id: string) => string
 }>()
 defineEmits<{ select: [index: number], include: [index: number, value: boolean] }>()
 const list = ref<HTMLElement>()
 watch(() => props.active, () => {
   list.value?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
+function categoryText(row: BillDraft) {
+  return !row.type ? '收支待选' : row.category ? props.categoryPath(row.category) : '分类待选'
+}
 function amountLabel(row: BillDraft) {
   const { amount } = calculateAmount(row.amount)
   if (!amount) {
@@ -53,12 +57,12 @@ function amountLabel(row: BillDraft) {
         <button
           type="button"
           :aria-current="i === active"
-          :aria-label="`编辑第 ${i + 1} 笔，${row.note}，${amountLabel(row)}`"
+          :aria-label="`编辑第 ${i + 1} 笔，${row.note}，${categoryText(row)}，${amountLabel(row)}`"
           @click="$emit('select', i)"
         >
           <span class="info">
             <b>{{ i + 1 }}. {{ row.note || (row.category ? categoryLabel(row.category) : '未填备注') }}</b>
-            <small>{{ row.date || '日期待填' }} · {{ !row.type ? '收支待选' : row.category ? categoryLabel(row.category) : '分类待选' }}</small>
+            <small>{{ row.date || '日期待填' }} · {{ categoryText(row) }}</small>
           </span>
           <strong :class="row.type">{{ amountLabel(row) }}</strong>
         </button>
@@ -132,7 +136,13 @@ function amountLabel(row: BillDraft) {
   gap: 3px;
   min-width: 0;
 }
-.info > * {
+.info small {
+  overflow-wrap: anywhere;
+}
+.draft-row strong {
+  flex-shrink: 0;
+}
+.info b {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { applicationChoice, discoverApplications } from './application-builds.mjs'
 import { command } from './local-release-github.mjs'
 import { iosReleaseStep } from './local-release-ios.mjs'
@@ -29,6 +30,35 @@ export function completedPlan(state, key) {
     return { sha: state.sha, at: state.completedAt }
   }
   return state?.completedPlans?.[key]
+}
+
+// Only literal top-level fields count. Nested actions also contain IDs.
+export function manifestVersions(source, id) {
+  const file = ts.createSourceFile('manifest.ts', source, ts.ScriptTarget.Latest)
+  const versions = []
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const) ||
+      !statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+      continue
+    }
+    for (const declaration of statement.declarationList.declarations) {
+      let value = declaration.initializer
+      while (value && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isParenthesizedExpression(value))) {
+        value = value.expression
+      }
+      if (!value || !ts.isObjectLiteralExpression(value)) {
+        continue
+      }
+      const literal = (name) => {
+        const fields = value.properties.filter((p) => ts.isPropertyAssignment(p) && p.name.text === name)
+        return fields.length === 1 && ts.isStringLiteral(fields[0].initializer) ? fields[0].initializer.text : undefined
+      }
+      if (literal('id') === id) {
+        versions.push(literal('version'))
+      }
+    }
+  }
+  return versions
 }
 
 export async function loadPlan() {
@@ -64,13 +94,7 @@ export async function loadPlan() {
     const folder = id === 'profile' ? 'settings' : id
     const versions = []
     for (const path of globSync(resolve(root, 'apps', folder, 'contracts/src/**/*.ts'))) {
-      const source = readFileSync(path, 'utf8')
-      // Application manifests use a flat, literal object at the contracts boundary.
-      for (const match of source.matchAll(/export const \w+(?:: ApplicationManifest)? = \{([^{}]*)\}/g)) {
-        if (match[1].match(/\bid:\s*'([^']+)'/)?.[1] === id) {
-          versions.push(match[1].match(/\bversion:\s*'([^']+)'/)?.[1])
-        }
-      }
+      versions.push(...manifestVersions(readFileSync(path, 'utf8'), id))
     }
     if (versions.length !== 1 || version !== versions[0]) {
       throw new Error(id + ' 的发版清单与源码 manifest.version 不一致')

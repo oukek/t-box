@@ -660,7 +660,14 @@ fn main() {
             let initialization = format!(
                 "if (window === window.top && location.protocol === 'tauri:' && location.hostname === 'localhost') Object.defineProperties(window,{{__TBOX_DESKTOP_KEY__:{{value:'{key}'}},__TBOX_DESKTOP_PICKER__:{{value:{}}}}});", cfg!(target_os = "macos")
             );
-            let _shell = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+            let shell = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+            // On macOS 14+ keep the desktop responsive while occluded. Throttle still
+            // allows WebKit to suspend the shell. Child WKWebViews use separate policies.
+            #[cfg(target_os = "macos")]
+            let shell = shell.background_throttling(
+                tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
+            );
+            let _shell = shell
                 .devtools(true)
                 .initialization_script(initialization)
                 .build()?;
@@ -702,12 +709,24 @@ fn main() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.state::<Updates>().busy.load(std::sync::atomic::Ordering::Acquire) {
                     api.prevent_close();
+                } else if cfg!(target_os = "macos") && window.label() == "main" {
+                    if window.hide().is_ok() {
+                        api.prevent_close();
+                    }
                 }
             }
         })
         .build(context)
         .expect("run T Ark")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
             if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
                 if app.state::<Updates>().prevents_exit(code)
                 {

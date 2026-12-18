@@ -40,9 +40,9 @@ function observeEnvironment() {
   }
 }
 
-export function createSystemObservation(active: () => boolean, emit: (data: { id: string, state: ApplicationSystemState }) => void) {
+export function createSystemObservation(active: () => boolean, emit: (data: { id: string, state: ApplicationSystemState }) => void, independent = false) {
   let current: { id: string, stop: () => void } | undefined
-  const lifecycle = () => hidden.value ? 'background' : active() ? 'active' : 'inactive'
+  const lifecycle = () => hidden.value && !independent ? 'background' : active() ? 'active' : 'inactive'
   const snapshot = (): ApplicationSystemState => ({ lifecycle: lifecycle(), network: networkState.value, theme: theme.value, language: language.value })
   function clear() {
     current?.stop()

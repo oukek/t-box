@@ -456,6 +456,7 @@ h1 {
   flex: 1;
 }
 .bill-description h3 {
+  overflow-wrap: anywhere;
   margin: 0 0 7px;
   font-size: 13px;
   font-weight: 550;

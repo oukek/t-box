@@ -3,7 +3,8 @@ import { BrandMark, useXlosDialog } from '@t-box/ui-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { getApplication, presentApplication, runningApplication } from '../core/applications'
 import { commandsFor } from '../core/commands/registry'
-import { navigation, openApplicationSettings, openResources } from '../core/navigation'
+import { bridge } from '../core/desktop/quick/panel'
+import { navigation, openApplicationSettings, openResources, openShortcuts } from '../core/navigation'
 import { openSystemVersion } from '../core/web-release/systemVersion'
 import ApplicationAboutDialog from './ApplicationAboutDialog.vue'
 
@@ -90,6 +91,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside, true)
         role="menuitem"
         @click="close(), openApplicationSettings()"
       >应用设置</button>
+      <button
+        v-if="brand && bridge"
+        role="menuitem"
+        @click="close(), openShortcuts()"
+      >菜单栏与快捷键</button>
       <button
         v-if="brand"
         role="menuitem"

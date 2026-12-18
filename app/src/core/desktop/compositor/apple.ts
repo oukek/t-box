@@ -71,7 +71,9 @@ function compositor(handler: Handler) {
   const views = nativeContainers({
     post(command) {
       if (command.action === 'open') {
-        send({ ...command, entry: slots.get(command.id)?.entry })
+        const slot = slots.get(command.id)
+        const panel = slot?.element.closest<HTMLElement>('[data-quick-panel]')
+        send({ ...command, entry: slot?.entry, ...(panel && { panel: panel.dataset.quickPanel, token: panel.dataset.token }) })
       } else {
         send(command)
       }
@@ -124,7 +126,7 @@ function compositor(handler: Handler) {
   }
   window.addEventListener('pagehide', () => send({ action: 'reset' }))
   return (element: HTMLElement, entry: string): RuntimeContainer => {
-    const view = views.create(!!element.closest('.app-window'))
+    const view = views.create(!!element.closest('.app-window,[data-quick-panel]'))
     const { id, transport } = view
     let committed!: () => void
     const documentCommitted = new Promise<void>((resolve) => {

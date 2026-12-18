@@ -1,3 +1,4 @@
+import type { BillCategory } from '@t-box/ledger-contracts'
 /** Exact monetary arithmetic; Number is reserved for chart proportions. */
 import { fromCents, toCents } from '@t-box/ui-kit/decimal'
 
@@ -28,4 +29,13 @@ export function formatDate(value: string): string {
 export { fromCents, toCents } from '@t-box/ui-kit/decimal'
 export function difference(end: string, start: string) {
   return fromCents(toCents(end) - toCents(start))
+}
+
+export function formatBillCategory(category?: Pick<BillCategory, 'label' | 'groupLabel'>) {
+  const group = category?.groupLabel?.trim()
+  const label = category?.label.trim()
+  if (!label) {
+    return '未知分类'
+  }
+  return group && group !== label ? `${group} / ${label}` : label
 }

@@ -98,6 +98,10 @@ connectAppClient({
     if (savedBook) {
       selectBook(savedBook)
     }
+    const selected = selectedBook.value
+    if (runtime.params.quickAction === 'create' && selected && (selected.id === savedBook || bookState.books.length === 1) && !selected.archived && selected.role !== 'viewer' && selected.template !== 'debt') {
+      runtime.params.ledgerId = selected.id
+    }
     watch(
       selectedBook,
       (book) => {

@@ -8,7 +8,7 @@ import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import CreateEvent from './CreateEvent.vue'
 
-const props = defineProps<{ client: AppClient, note: Note, status: string, updated: string, purgeDisabled: boolean, canOpenWindow: boolean, openWindowDisabled: boolean }>()
+const props = defineProps<{ quick?: boolean, client: AppClient, note: Note, status: string, updated: string, purgeDisabled: boolean, canOpenWindow: boolean, openWindowDisabled: boolean }>()
 const emit = defineEmits<{ change: [Note], back: [], move: [], remove: [], purge: [], openWindow: [] }>()
 const schedule = ref(false)
 const body = ref<HTMLElement>()
@@ -218,7 +218,16 @@ function toggleMenu(value: 'more' | 'format') {
     @drop="drop"
   >
     <header class="editbar">
-      <button class="back-mobile" @click="emit('back')"><AppIcon name="left" :size="16" />备忘录</button>
+      <button
+        v-if="quick"
+        :disabled="status === '保存中…'"
+        @click="emit('back')"
+      >完成</button>
+      <button
+        v-else
+        class="back-mobile"
+        @click="emit('back')"
+      ><AppIcon name="left" :size="16" />备忘录</button>
       <div v-if="!note.deleted" class="writing-tools">
         <button
           aria-label="格式"

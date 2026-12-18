@@ -42,7 +42,7 @@ watch(
       resetBooks()
     }
     if (id) {
-      if (!bookState.books.length) {
+      if (!bookState.books.length && !bookState.loading) {
         await loadBooks()
       }
       if (identity.user?.id !== id) {

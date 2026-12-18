@@ -113,7 +113,12 @@ function create() {
   }
   query.value = ''
   const n: Note = { kind: 'note', id: crypto.randomUUID(), title: '', folder: folder.value === 'all' ? '' : folder.value, pinned: false, deleted: false, blocks: [{ id: crypto.randomUUID(), kind: 'paragraph', text: '', checked: false }] }
-  store.edit(n)
+  if (props.params.quickAction === 'create') {
+    // Keep the untouched quick draft local to this view. The editor persists its first change.
+    records.set(n.id, { item: n, revision: 0, updated: new Date().toISOString() })
+  } else {
+    store.edit(n)
+  }
   open(n.id)
 }
 function civilDate(value: string) {
@@ -186,7 +191,20 @@ function trash() {
   selected.value = ''
   mobilePage.value = 'list'
 }
+async function finishQuickNote() {
+  const id = selected.value
+  if (dirty.has(id)) {
+    await store.flush(id)
+  }
+  if (!dirty.has(id) && !store.saving.has(id)) {
+    await props.client.navigation.back().catch(() => {})
+  }
+}
 function back() {
+  if (props.params.quickAction === 'create') {
+    void finishQuickNote()
+    return
+  }
   store.flushAll()
   mobilePage.value = 'list'
   selected.value = ''
@@ -262,7 +280,13 @@ function applyRoute(params: Record<string, string>) {
 }
 onMounted(() => {
   phone.addEventListener('change', closeDrawer)
-  void store.load().then(() => applyRoute(route))
+  void store.load().then(() => {
+    if (route.quickAction === 'create' && !loadError.value) {
+      create()
+    } else {
+      applyRoute(route)
+    }
+  })
   stopNavigate = props.client.runtime.onNavigate(applyRoute)
   void props.client.runtime.supports('navigation.openWindow').then((supported) => {
     canOpenWindow.value = supported
@@ -378,6 +402,7 @@ onBeforeUnmount(() => {
       :key="active.item.id"
       ref="editor"
       :client="client"
+      :quick="params.quickAction === 'create'"
       :note="active.item"
       :updated="active.updated"
       :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : '已保存'"

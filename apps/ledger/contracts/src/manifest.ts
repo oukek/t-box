@@ -44,10 +44,11 @@ export const ledgerClientInteractions = [
 export const ledgerManifest = {
   id: 'ledger',
   name: '记账',
+  quickActions: [{ id: 'create', title: '记一笔', requiresLogin: true, requiredGrants: ['api.request'] }],
   description: '记录日常收支，了解每一笔花费。',
   icon: 'ledger',
   iconAsset: applicationIcon,
   color: 'teal',
-  version: '1.5.1',
+  version: '1.5.2',
   skillIds: ['bookkeeping'],
 } as const satisfies ApplicationManifest

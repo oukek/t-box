@@ -20,6 +20,7 @@ const props = defineProps<{
   billId: string | null
   canWrite: boolean
   categoryLabel: (id: string) => string
+  categoryPath: (id: string) => string
 }>()
 const emit = defineEmits<{ close: [], copy: [bill: Bill], changed: [] }>()
 const api = featureApi(props.ledgerId)
@@ -180,7 +181,7 @@ const auditLabel = (action: string) =>
       <dl class="feature-detail-grid">
         <div>
           <dt>分类</dt>
-          <dd>{{ categoryLabel(detail.bill.category) }}</dd>
+          <dd>{{ categoryPath(detail.bill.category) }}</dd>
         </div>
         <div>
           <dt>日期</dt>

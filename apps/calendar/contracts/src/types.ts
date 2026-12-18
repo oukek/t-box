@@ -71,12 +71,13 @@ export interface ReminderItem {
 export const calendarManifest = {
   id: 'calendar',
   name: '日历',
+  quickActions: [{ id: 'create', title: '新建日程', requiresLogin: true, requiredGrants: ['api.request'] }],
   description: '日程安排、重要纪念日与提醒。',
   icon: 'calendar',
   iconAsset: applicationIcon,
   iconVariant: 'calendar',
   color: 'orange',
-  version: '1.3.4',
+  version: '1.3.5',
   skillIds: ['calendar_planning'],
 } as const satisfies ApplicationManifest
 export const calendarClientInteractions = [

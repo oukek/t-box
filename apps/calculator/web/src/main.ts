@@ -28,7 +28,11 @@ connectAppClient({
     bindHistory((records) =>
       connection.client.storage.set('calculator.history.v1', records),
     )
-    const params = parseCalculatorParams(connection.context.params)
+    const launch = { ...connection.context.params }
+    if (launch.quickAction === 'calculate') {
+      delete launch.quickAction
+    }
+    const params = parseCalculatorParams(launch)
     runtime.kind = params.kind || 'scientific'
     runtime.expression = params.expression || ''
     const ownsNavigation = connection.context.supportsAppNavigation === true
@@ -48,6 +52,7 @@ connectAppClient({
             : []),
           h(CalculatorPage, {
             client: connection.client,
+            quick: connection.context.params.quickAction === 'calculate',
             windowState: connection.context.windowState,
             kind: runtime.kind,
             expression: runtime.expression || undefined,

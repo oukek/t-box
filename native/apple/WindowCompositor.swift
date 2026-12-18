@@ -11,6 +11,7 @@ private final class ApplicationView: WKWebView {
   }
   #if os(macOS)
     override func hitTest(_ point: NSPoint) -> NSView? {
+      if window is NSPanel { return super.hitTest(point) }
       guard !isHidden, accepts(convert(point, from: superview)) else { return nil }
       return super.hitTest(point)
     }
@@ -119,6 +120,43 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
   private let origins: [URL]
   private var loadingObservation: NSKeyValueObservation?
   private var documentID: String?
+  #if os(macOS)
+    private var quick: QuickCenter?
+    private var needsWake = false
+
+    private func observeShellVisibility(_ shell: WKWebView) {
+      // Match the desktop base while WebKit has no backing surface.
+      let background = NSColor(srgbRed: 23 / 255, green: 52 / 255, blue: 72 / 255, alpha: 1)
+      shell.underPageBackgroundColor = background
+      shell.window?.backgroundColor = background
+      let center = NotificationCenter.default
+      center.addObserver(
+        self, selector: #selector(visibilityChanged(_:)),
+        name: NSWindow.didChangeOcclusionStateNotification, object: shell.window)
+      for name in [NSApplication.willUnhideNotification, NSApplication.willBecomeActiveNotification] {
+        center.addObserver(self, selector: #selector(visibilityChanged(_:)), name: name, object: NSApp)
+      }
+    }
+
+    @objc private func visibilityChanged(_ event: Notification) {
+      guard let shell, let window = shell.window else { return }
+      if event.name == NSWindow.didChangeOcclusionStateNotification {
+        guard event.object as? NSWindow === window else { return }
+        if !window.occlusionState.contains(.visible) {
+          needsWake = true
+          return
+        }
+      }
+      // Activation and uncovering can arrive in either order. Wake once per occlusion.
+      guard needsWake, !window.isMiniaturized else { return }
+      needsWake = false
+      guard !shell.isLoading, shell.url != nil else { return }
+      // Start WebKit IPC before activation finishes. No reload, timer or saved screen image.
+      shell.evaluateJavaScript(
+        "void requestAnimationFrame(() => {})", in: nil, in: .defaultClient, completionHandler: nil)
+      shell.needsDisplay = true
+    }
+  #endif
   private lazy var runtime: RuntimeWebViews = {
     let manager = RuntimeWebViews(
       load: { _ in nil },
@@ -134,6 +172,9 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
         shell.addSubview(view)
       },
       receive: { [weak self] id, data, lost in
+        #if os(macOS)
+          if lost && self?.quick?.panelID == id { self?.quick?.dismiss() }
+        #endif
         self?.shell?.callAsyncJavaScript(
           "window.__arkDeliver?.(id,body,lost)",
           arguments: ["id": id, "body": data ?? [:], "lost": lost], in: nil, in: .page,
@@ -156,10 +197,17 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
     self.shell = shell
     self.origins = origins
     super.init()
+    #if os(macOS)
+      quick = QuickCenter(shell)
+      observeShellVisibility(shell)
+    #endif
     shell.configuration.userContentController.add(self, name: "arkWindows")
     loadingObservation = shell.observe(\.isLoading, options: .new) { [weak self] shell, _ in
       MainActor.assumeIsolated {
-        guard shell.isLoading, let self, self.documentID != nil else { return }
+        guard shell.isLoading, let self else { return }
+        #if os(macOS)
+          self.quick?.reset()
+        #endif
         self.documentID = nil
         self.runtime.closeAll()
       }
@@ -180,6 +228,9 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
       })
     else { return }
     if command["action"] as? String == "reset" {
+      #if os(macOS)
+        quick?.dismiss()
+      #endif
       runtime.closeAll()
       documentID = session
       return
@@ -189,11 +240,24 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
       let items = command["items"] as? [String: [String: Any]]
     {
       for (id, item) in items {
+        #if os(macOS)
+          if quick?.panelID == id { continue }
+        #endif
         (runtime.view(id) as? ApplicationView)?.apply(item, shell: shell)
       }
       return
     }
     runtime.perform(command)
+    #if os(macOS)
+      if let id = command["id"] as? String {
+        if command["action"] as? String == "open", let title = command["panel"] as? String,
+          let token = command["token"] as? String, let view = runtime.view(id) {
+          quick?.present(view, id: id, title: title, token: token)
+        } else if quick?.panelID == id && command["action"] as? String == "close" {
+          quick?.dismiss()
+        }
+      }
+    #endif
   }
 }
 

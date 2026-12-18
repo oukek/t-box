@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isAmountExpression } from '../src/bills/amountExpression'
 import { manualDraft, prepareBills, recognizedDrafts, summarizeDrafts } from '../src/bills/billDrafts'
+import { formatBillCategory } from '../src/bills/format'
 import { recognitionAttemptEnded } from '../src/bills/ledgerApi'
 import { recognitionMessage } from '../src/bills/recognitionMessage'
 
@@ -72,4 +73,12 @@ test('recognition feedback does not expose raw SDK errors or show iOS billing pr
     assert.doesNotMatch(recognitionMessage(error, false), /模型响应/)
     assert.doesNotMatch(recognitionMessage(error, true), /模型响应|AI|充值|额度/)
   }
+})
+
+test('category paths include the current parent without inventing or repeating a group', () => {
+  assert.equal(formatBillCategory({ label: '水果', groupLabel: '吃喝餐饮' }), '吃喝餐饮 / 水果')
+  assert.equal(formatBillCategory({ label: '经营收入', groupLabel: '副业经营' }), '副业经营 / 经营收入')
+  assert.equal(formatBillCategory({ label: '其他收入', groupLabel: '其他收入' }), '其他收入')
+  assert.equal(formatBillCategory({ label: '自定义' }), '自定义')
+  assert.equal(formatBillCategory(), '未知分类')
 })

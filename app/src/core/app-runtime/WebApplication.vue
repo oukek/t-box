@@ -9,6 +9,7 @@ import { allowsExternalMedia, applicationFramePolicy } from '../../applications/
 import { ErrorCode } from '../../error-codes'
 import { getApplication, parseOpenAppArguments } from '../applications'
 import { appleWindow } from '../desktop/compositor/apple'
+import { panelFor, bridge as quickBridge } from '../desktop/quick/panel'
 import { windowRecovery } from '../desktop/windows/restorePoints'
 import { diagnosticInstance, diagnostics } from '../diagnostics'
 import { backFromApplication } from '../navigation'
@@ -87,6 +88,14 @@ const error = ref('')
 const loading = ref(true)
 let epoch = 0
 let connection: ReturnType<typeof connectRuntime> | undefined
+const stalled = ref(false)
+watch([error, stalled, runtime], () => {
+  const quick = panelFor(windowKey)
+  if (quick && (error.value || stalled.value || (runtime.value && !mountNative))) {
+    quick.fallback = true
+    void quickBridge?.postMessage({ method: 'show' })
+  }
+}, { flush: 'post' })
 const visible = inject(windowVisibleKey, () => true)
 let discarded = false
 let persistentNavigation = false
@@ -98,7 +107,6 @@ let deadline: ReturnType<typeof setTimeout> | undefined
 let failing = false
 const recovery = new LaunchRecovery(applicationResources)
 const recoveryNotice = ref('')
-const stalled = ref(false)
 const restoreWarning = '只能恢复上次保存的状态，最近未保存的修改可能已丢失。'
 let resumed = windowRecovery(props.appId, windowKey)?.restored === true
 let params = props.params
@@ -411,6 +419,7 @@ async function connected(retriedNative = false) {
         loading.value = false
       },
       observer: {
+        independent: !!panelFor(windowKey),
         visible,
         budget: native ? (nativeHost ? 1 : 2) : 3,
         discarded() {

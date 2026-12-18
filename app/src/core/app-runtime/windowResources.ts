@@ -57,7 +57,7 @@ function pressure() {
   void trim(true)
 }
 
-export function scheduleWindow(visible: () => boolean, client: ResourceClient, discard: () => void, budget = 3) {
+export function scheduleWindow(visible: () => boolean, client: ResourceClient, discard: () => void, budget = 3, independent = false) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let sleeping = false
   let revision = 0
@@ -97,7 +97,7 @@ export function scheduleWindow(visible: () => boolean, client: ResourceClient, d
     revision++
     clearTimeout(timer)
     resident.hiddenSince = visible() ? 0 : resident.hiddenSince || Date.now()
-    if (document.hidden) {
+    if (document.hidden && !independent) {
       resident.suspend()
     } else if (!visible()) {
       timer = setTimeout(() => {

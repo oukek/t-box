@@ -15,6 +15,8 @@ import ApplicationSettings from '../../settings/ApplicationSettings.vue'
 import { defaultStatusColor, needsLightContent, windowStatusColors } from '../../statusBar'
 import { hasWindowBar } from '../../viewport'
 import ApplicationManager from '../management/ApplicationManager.vue'
+import { bridge } from '../quick/panel'
+import QuickCenter from '../quick/QuickCenter.vue'
 import { useDesktopWindows } from '../windows/useDesktopWindows'
 import CompactWindowSwitcher from './CompactWindowSwitcher.vue'
 import DesktopDock from './DesktopDock.vue'
@@ -96,6 +98,11 @@ if (isNativeIos()) {
 </script>
 
 <template>
+  <QuickCenter
+    v-if="bridge"
+    :windows="windows"
+    :launch="openPinnedApplication"
+  />
   <DevelopmentFallbackNotice v-if="navigation.screen === 'applications' && !assistantFullscreen" />
   <aside
     v-if="localApplications.error && !assistantFullscreen"

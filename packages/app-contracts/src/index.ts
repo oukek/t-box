@@ -8,7 +8,25 @@ export * from './backend.js'
 export * from './brand.js'
 export * from './capabilities.js'
 
+/** Cold-start UI entry. The host delivers only its id in context.params.quickAction. */
+export interface QuickAction {
+  id: string
+  title: string
+  requiresLogin?: boolean
+  requiredGrants?: readonly string[]
+}
+export function validQuickActions(value: unknown): value is QuickAction[] {
+  return Array.isArray(value) && value.length <= 12 && value.every((row) =>
+    row && validId(row.id) && typeof row.title === 'string' && row.title.trim() &&
+    row.title.length <= 32 && !/[\r\n]/.test(row.title) &&
+    (row.requiresLogin === undefined || typeof row.requiresLogin === 'boolean') &&
+    (row.requiredGrants === undefined || (Array.isArray(row.requiredGrants) && row.requiredGrants.length <= 12 &&
+      row.requiredGrants.every((grant: unknown) => typeof grant === 'string' && /^[a-z][\w.-]{0,99}$/i.test(grant)))) &&
+      Object.keys(row).every((key) => ['id', 'title', 'requiresLogin', 'requiredGrants'].includes(key))) &&
+      new Set(value.map((row) => row.id)).size === value.length
+}
 export interface ApplicationManifest {
+  quickActions?: readonly QuickAction[]
   id: string
   name: string
   description: string
@@ -220,6 +238,7 @@ export function validateRelease(release: AppRelease): void {
     throw ErrorCode.INTERNAL_INVALID_APPLICATION_ICON_PRESENTATION()
   }
   if (
+    (release.manifest.quickActions !== undefined && !validQuickActions(release.manifest.quickActions)) ||
     !validId(release.appId) ||
     release.manifest.id !== release.appId ||
     !/^[\w.-]{1,80}$/.test(release.releaseId) ||

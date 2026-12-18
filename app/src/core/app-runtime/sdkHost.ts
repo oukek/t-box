@@ -13,7 +13,9 @@ import { watch } from 'vue'
 import { applicationModules } from '../../applications/registry'
 import { assertAiQuota } from '../../features/billing/quota-availability'
 import { applicationMutation } from '../applicationMutation'
+import { parseOpenAppArguments } from '../applications'
 import { createCommandScope } from '../commands/registry'
+import { panelFor, requestPanelClose } from '../desktop/quick/panel'
 import { invalidateWindowRestore, restoredWindowState, setWindowRestorePoint, windowCheckpointCommitted } from '../desktop/windows/restorePoints'
 import { diagnostics } from '../diagnostics'
 import { createDockScope } from '../dock/status'
@@ -133,7 +135,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
   }
   const sync = createSyncScope()
   const database = createDatabaseScope(options.appId, (data) => emit({ type: 'event', name: 'database.changed', data }))
-  const system = createSystemObservation(isForeground, (data) => emit({ type: 'event', name: 'runtime.system', data }))
+  const system = createSystemObservation(isForeground, (data) => emit({ type: 'event', name: 'runtime.system', data }), !!panelFor(windowKey))
   const receivers = createReceiverScope(options.appId, windowKey, invalidateReceiver)
   const settings = createSettingsScope(options.appId, windowKey, () => !closed && isForeground(), (data) => emit({ type: 'event', name: 'settings.open', data }))
   function revokeSettings() {
@@ -143,9 +145,9 @@ export function createHostTransport(options: HostOptions): AppTransport {
     emit({ type: 'event', name: 'settings.cleared', data: {} })
   }
   const dock = createDockScope(windowKey)
-  const commands = createCommandScope(windowKey, () => !closed && isForeground() && !document.hidden && !document.querySelector('dialog[open]'), (data) => emit({ type: 'event', name: 'commands.run', data }), () => window.dispatchEvent(new Event('tbox:global-search')))
+  const commands = createCommandScope(windowKey, () => !closed && isForeground() && (!!panelFor(windowKey) || !document.hidden) && !document.querySelector('dialog[open]'), (data) => emit({ type: 'event', name: 'commands.run', data }), () => window.dispatchEvent(new Event('tbox:global-search')))
   const getLayout = () => applicationLayout(options.hostHandlesTop ?? !!options.trusted)
-  const stateSnapshot = () => ({ visibility: document.hidden ? 'background' : isForeground() ? 'active' : 'inactive', network: networkState.value })
+  const stateSnapshot = () => ({ visibility: document.hidden && !panelFor(windowKey) ? 'background' : isForeground() ? 'active' : 'inactive', network: networkState.value })
   let stopTasks: (() => void) | undefined
   let observing = false
   const emitState = () => emit({ type: 'event', name: 'runtime.state', data: stateSnapshot() })
@@ -402,7 +404,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
           ...(['workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove', 'files.present', 'clipboard.access', 'cooperation.register', 'cooperation.unregister', 'cooperation.openWith', 'links.openWith', 'shares.take', 'shares.ack'] as const),
           'files.selectLocal' as const,
           'files.localSources' as const,
-          ...(options.windowKey ? ['navigation.openWindow' as const, 'navigation.setRestorePoint' as const] : []),
+          ...(options.windowKey && !panelFor(windowKey) ? ['navigation.openWindow' as const, 'navigation.setRestorePoint' as const] : []),
           ...deviceHostMethods,
           'automation.actions' as const,
           ...(['actions.list', 'actions.call'] as const),
@@ -1134,7 +1136,13 @@ export function createHostTransport(options: HostOptions): AppTransport {
         if (!isForeground()) {
           throw SdkErrorCode.NAVIGATION_DENIED('只有当前应用可以发起导航')
         }
-        if (requestsLogin) {
+        const quick = panelFor(windowKey)
+        if (quick && !requestsLogin) {
+          const route = parseOpenAppArguments({ appId: options.appId, params })
+          quick.params = route.params ?? {}
+          quick.revision++
+          value = route
+        } else if (requestsLogin) {
           value = await openProfile()
         } else {
           value = await openApplication({ appId: options.appId, params }, { windowKey })
@@ -1164,7 +1172,9 @@ export function createHostTransport(options: HostOptions): AppTransport {
         }
         // Allow the reply to reach the cross-origin frame before disposing its pending back request.
         setTimeout(() => {
-          if (isForeground()) {
+          if (panelFor(windowKey)) {
+            requestPanelClose(windowKey)
+          } else if (isForeground()) {
             backFromApplication()
           }
         }, 50)

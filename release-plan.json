@@ -1,16 +1,17 @@
 {
   "branch": "main",
-  "ui": null,
+  "ui": "1.6.0",
+  "macosCore": "1.3.0",
   "deployApi": true,
   "deployAdmin": false,
+  "uiAfterApi": true,
   "appsAfterApi": true,
   "applications": {
-    "ledger": "1.5.1"
+    "ledger": "1.5.2",
+    "notes": "1.1.4",
+    "calendar": "1.3.5",
+    "calculator": "1.2.8",
+    "profile": "1.2.10"
   },
-  "ios": {
-    "version": "1.0.0",
-    "buildNumber": 10,
-    "upload": false
-  },
-  "notes": "打开「记一笔」后，支持识别的账号可直接输入收支描述或选择账单图片。\n同一次购买的多项支出可合记，收入单独列出，保存前可逐笔核对。\n修复部分账单识别失败的问题，重试时可以保留原文或图片。\n记账操作结果改用弹窗或短提示显示。"
+  "notes": "Mac 新增菜单栏快捷中心，可快速记账、写备忘录、建日程和打开计算器。\n可在 Mac 上设置全局快捷键、登录时自动启动，并自定义菜单栏图标和弹窗内容。\n改善 Mac 长时间停留在后台后切回方舟的显示体验。\n记账识别结果同时显示大类和小类，方便逐笔核对。"
 }

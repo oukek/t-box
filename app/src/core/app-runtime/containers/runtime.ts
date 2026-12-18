@@ -49,7 +49,7 @@ export function runtimeLifetime(endpoint: RuntimeTransport, observer?: RuntimeOb
             phase = value ? 'sleeping' : 'running'
             resources.sleep(value)
           },
-        }, observer.discarded, observer.budget)
+        }, observer.discarded, observer.budget, observer.independent)
       }
     },
     alive(id: unknown) {

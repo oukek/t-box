@@ -5,7 +5,7 @@ import {
   syncDeviceReminders,
 } from '@t-box/device-reminders/client'
 import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
-import { createApp, h } from 'vue'
+import { createApp, h, ref } from 'vue'
 import Page from './CalendarPage.vue'
 import {
   requestCalendarConfirmation,
@@ -40,6 +40,7 @@ connectAppClient({
     connection.client.runtime.onClose(() => resolveCalendarConfirmation(false))
     const root = document.getElementById('app')!
     root.textContent = ''
+    const page = ref<InstanceType<typeof Page>>()
     createApp({
       render: () =>
         h('main', { class: 'application-frame' }, [
@@ -49,11 +50,11 @@ connectAppClient({
             backLabel: 'OS',
             onBack: () => connection.client.navigation.back(),
           }),
-          h(Page, { ...runtime.params, openRevision: runtime.revision }),
+          h(Page, { ...runtime.params, ref: page, openRevision: runtime.revision }),
           h(Host),
         ]),
     }).mount(root)
-    connection.ready()
+    connection.ready(runtime.params.quickAction === 'create' ? { beforeSystemUpdate: () => page.value?.canClose() ?? true } : {})
     window.addEventListener('pagehide', () => connection.client.dispose(), {
       once: true,
     })

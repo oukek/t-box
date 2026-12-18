@@ -108,3 +108,14 @@ test('mobile budget retains a protected window and reclaims a clean sibling only
   stops.forEach((stop) => stop())
   assert.deepEqual(discarded, [1])
 })
+
+test('a separate macOS panel stays live when the desktop shell is hidden', () => {
+  const states: boolean[] = []
+  const stop = scheduleWindow(() => true, { sleep: (state) => states.push(state) }, () => assert.fail(), 2, true)
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  page.hidden = false
+  page.dispatchEvent(new Event('visibilitychange'))
+  stop()
+  assert.deepEqual(states, [])
+})

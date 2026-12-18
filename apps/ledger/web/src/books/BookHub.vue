@@ -29,8 +29,10 @@ const props = defineProps<{
   month?: string
   billId?: string
   openRevision?: number
+  quickAction?: string
   incomingShare?: string
 }>()
+const quickEntry = ref(props.quickAction === 'create')
 const toolsRef = ref<InstanceType<typeof LedgerTools>>()
 const receiptPicker = ref<InstanceType<typeof SharedReceiptBookPicker>>()
 const bookId = ref(props.ledgerId || '')
@@ -452,6 +454,7 @@ watch(
           :month="month"
           :bill-id="billId"
           :open-revision="openRevision"
+          :quick-entry="quickEntry"
           :shared-receipt="receiptForBook"
         /><DebtsPanel
           v-if="tab === 'debts' && book.template !== 'daily'"

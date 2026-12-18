@@ -30,6 +30,7 @@ import '@t-box/ui-kit/temporal.css'
 import './calendar.css'
 
 const props = defineProps<{
+  quickAction?: string
   date?: string
   view?: string
   eventId?: string
@@ -272,6 +273,15 @@ function newEvent() {
   editing.value = undefined
   editorOpen.value = true
 }
+if (props.quickAction === 'create') {
+  newEvent()
+  watch(editorOpen, (open) => {
+    if (!open) {
+      void application.client.navigation.back().catch(() => {})
+    }
+  })
+}
+defineExpose({ canClose: () => !editorOpen.value })
 function edit() {
   if (!displayedEvent.value) {
     return

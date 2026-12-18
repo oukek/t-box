@@ -14,6 +14,9 @@ fn build_compositor() {
     let compiler = PathBuf::from(String::from_utf8(swift.stdout).unwrap().trim());
     let libs = compiler.parent().unwrap().join("../lib/swift/macosx");
     let sources = [
+        "src/GlobalKeys.swift",
+        "src/QuickMenu.swift",
+        "src/QuickCenter.swift",
         "../../native/apple/AppleWebLogin.swift",
         "../../native/apple/RuntimeWebViews.swift",
         "../../native/apple/WindowCompositor.swift",
@@ -47,7 +50,9 @@ fn build_compositor() {
     println!("cargo:rustc-link-search=native=/usr/lib/swift");
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     println!("cargo:rustc-link-lib=static=ark_views");
-    println!("cargo:rustc-link-lib=framework=WebKit");
+    for framework in ["WebKit", "SwiftUI", "Carbon", "ServiceManagement"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
     println!("cargo:rustc-link-lib=framework=QuartzCore");
     println!("cargo:rustc-link-lib=framework=AuthenticationServices");
 }

@@ -299,11 +299,12 @@ export const calculatorCatalog: readonly CalculatorDefinition[] = [
 export const calculatorManifest = {
   id: 'calculator',
   name: '计算器',
+  quickActions: [{ id: 'calculate', title: '快捷计算', requiresLogin: false }],
   description: '科学运算、方程求解与数学分析。',
   icon: 'calculator',
   iconAsset: applicationIcon,
   color: 'blue',
-  version: '1.2.7',
+  version: '1.2.8',
   skillIds: ['calculation'],
 } as const satisfies ApplicationManifest
 export function getCalculatorDefinition(id: string): CalculatorDefinition {

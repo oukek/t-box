@@ -6,7 +6,7 @@ import { featureApi } from '../features/api'
 import { createRequestId } from '../runtime'
 
 import { manualDraft, prepareBills, recognizedDrafts, summarizeDrafts } from './billDrafts'
-import { formatDate, formatMoney, localDate } from './format'
+import { formatBillCategory, formatDate, formatMoney, localDate } from './format'
 import { createLedgerApi } from './ledgerApi'
 
 export function useLedger(props: {
@@ -164,10 +164,10 @@ export function useLedger(props: {
   })
 
   function categoryLabel(id: CategoryId) {
-    return (
-      categoryList.value.find((category) => category.id === id)?.label ||
-      '未知分类'
-    )
+    return categoryInfo(id)?.label || '未知分类'
+  }
+  function categoryPath(id: CategoryId) {
+    return formatBillCategory(categoryInfo(id))
   }
 
   async function loadBills() {
@@ -453,6 +453,7 @@ export function useLedger(props: {
     hasFilters,
     categories,
     categoryInfo,
+    categoryPath,
     categoryFormVisible,
     categorySaving,
     categorySaved,

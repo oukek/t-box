@@ -590,6 +590,7 @@ export class ApplicationPublishing {
           color,
           version: b.version as string,
           skillIds: base?.manifest.skillIds || [],
+          ...(base?.manifest.quickActions && { quickActions: base.manifest.quickActions }),
         },
         platforms: base?.platforms || ['web', 'android', 'ios'],
         runtime:

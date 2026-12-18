@@ -16,7 +16,7 @@ import BillDetailSheet from '../features/BillDetailSheet.vue'
 import LedgerFormSheet from '../features/LedgerFormSheet.vue'
 import { sharedAttachments, sharedReceipt } from '../incomingShare'
 import LedgerFeedback from '../LedgerFeedback.vue'
-import { identity, registerCloseCheck } from '../runtime'
+import { backFromApplication, identity, registerCloseCheck } from '../runtime'
 import BillAmountField from './BillAmountField.vue'
 import BillDraftList from './BillDraftList.vue'
 import BillImagePicker from './BillImagePicker.vue'
@@ -27,6 +27,7 @@ import { useBillRecognition } from './useBillRecognition'
 import { useLedger } from './useLedger'
 
 const props = defineProps<{
+  quickEntry?: boolean
   ledgerId: string
   canWrite: boolean
   canManage: boolean
@@ -72,6 +73,7 @@ const {
   hasFilters,
   categories,
   categoryInfo,
+  categoryPath,
   categoryFormVisible,
   categorySaving,
   categorySaved,
@@ -211,6 +213,18 @@ async function copyBill(bill: import('@t-box/ledger-contracts').Bill) {
 }
 watch(bills, () => {
   selectedIds.value = []
+})
+let startedQuickEntry = false
+watch([() => props.canWrite, () => allCategories.value.length], ([allowed, count]) => {
+  if (allowed && count && props.quickEntry && !startedQuickEntry) {
+    startedQuickEntry = true
+    void openEditor()
+  }
+}, { immediate: true })
+watch(editorOpen, (open) => {
+  if (!open && startedQuickEntry) {
+    void backFromApplication().catch(() => {})
+  }
 })
 onMounted(async () => {
   try {
@@ -454,10 +468,10 @@ onMounted(async () => {
                 <button
                   type="button"
                   class="bill-description bill-description-trigger"
-                  :aria-label="`查看 ${bill.date} ${categoryLabel(bill.category)} ${bill.amount} 元账单详情`"
+                  :aria-label="`查看 ${bill.date} ${categoryPath(bill.category)} ${bill.amount} 元账单详情`"
                   @click="detailId = bill.id"
                 >
-                  <h3>{{ categoryLabel(bill.category) }}</h3>
+                  <h3>{{ categoryPath(bill.category) }}</h3>
                   <p :class="{ 'muted-note': !bill.note }">
                     {{
                       bill.note
@@ -480,7 +494,7 @@ onMounted(async () => {
                 >
                   <button
                     class="icon-button"
-                    :aria-label="`编辑 ${bill.date} ${categoryLabel(
+                    :aria-label="`编辑 ${bill.date} ${categoryPath(
                       bill.category,
                     )} ${bill.amount} 元`"
                     title="编辑账单"
@@ -489,7 +503,7 @@ onMounted(async () => {
                     <AppIcon name="edit" :size="17" />
                   </button><button
                     class="icon-button delete-action"
-                    :aria-label="`删除 ${bill.date} ${categoryLabel(
+                    :aria-label="`删除 ${bill.date} ${categoryPath(
                       bill.category,
                     )} ${bill.amount} 元`"
                     title="删除账单"
@@ -616,6 +630,7 @@ onMounted(async () => {
           :active="activeIndex"
           :summary="selection"
           :category-label="categoryLabel"
+          :category-path="categoryPath"
           @select="selectDraft"
           @include="(index, value) => { drafts[index]!.included = value }"
         />
@@ -671,6 +686,7 @@ onMounted(async () => {
           <fieldset v-if="draft.type" class="category-field">
             <legend class="field-label">
               分类 <span class="required-mark">*</span>
+              <span v-if="draft.category && !reviewing" class="optional-label">{{ categoryPath(draft.category) }}</span>
             </legend>
             <CategoryPicker
               v-if="editorOpen"
@@ -768,6 +784,7 @@ onMounted(async () => {
     :bill-id="detailId"
     :can-write="canWrite"
     :category-label="categoryLabel"
+    :category-path="categoryPath"
     @close="detailId = null"
     @copy="copyBill"
     @changed="loadBills"
@@ -817,7 +834,7 @@ onMounted(async () => {
           id="delete-description"
           class="delete-description"
         >
-          {{ deletingBill.date }} 的{{ categoryLabel(deletingBill.category)
+          {{ deletingBill.date }} 的{{ categoryPath(deletingBill.category)
           }}{{ deletingBill.type === "income" ? "收入" : "支出" }} ¥
           {{ formatMoney(deletingBill.amount) }}
           将被删除，删除后移入回收站，可恢复。

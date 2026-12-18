@@ -74,7 +74,7 @@ export interface ShellState {
   navigation: { backTo: string }
   preferences: { iconSize: DesktopIconSize, assistantPlacement?: 'floating' | 'left' | 'right' }
   desktopAppearance: DesktopAppearanceState
-  appInfo: { hasDevicePermissions?: boolean, hasShortcuts?: boolean, canConfigureAssistant?: boolean, name: string, englishName: string, version: string, description: string }
+  appInfo: { hasDevicePermissions?: boolean, hasQuickCenter?: boolean, hasShortcuts?: boolean, canConfigureAssistant?: boolean, name: string, englishName: string, version: string, description: string }
   appCatalog: {
     marketHidden?: boolean
     entries: MarketEntry[]

@@ -147,10 +147,10 @@ function sizeKeydown(event: KeyboardEvent) {
                 @click="openDevicePermissions"
               ><span class="profile-action-icon"><AppIcon name="settings" :size="20" /></span><span>设备权限<small>管理系统权限与应用授权</small></span><AppIcon name="right" :size="17" /></button>
               <button
-                v-if="appInfo.hasShortcuts"
+                v-if="appInfo.hasShortcuts || appInfo.hasQuickCenter"
                 class="profile-action"
                 @click="openShortcuts"
-              ><span class="profile-action-icon"><AppIcon name="apps" :size="20" /></span><span>快捷指令<small>配置系统快捷动作</small></span><AppIcon name="right" :size="17" /></button>
+              ><span class="profile-action-icon"><AppIcon name="apps" :size="20" /></span><span>{{ appInfo.hasQuickCenter ? '菜单栏与快捷键' : '快捷指令' }}<small>{{ appInfo.hasQuickCenter ? '登录时启动、菜单栏内容与全局快捷键' : '配置系统快捷动作' }}</small></span><AppIcon name="right" :size="17" /></button>
             </div>
           </div>
           <div class="settings-group">

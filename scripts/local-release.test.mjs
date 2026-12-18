@@ -216,3 +216,18 @@ test('a release importer repair preserves existing independent build receipts', 
   assert.equal(appInputsChanged('notes', ['api/src/application-platform/publishing.ts', 'scripts/local-release.mjs']), false)
   assert.equal(appInputsChanged('notes', ['packages/ui-kit/src/AppIcon.vue']), true)
 })
+
+test('release plans read only manifest fields when quick actions contain nested IDs', async () => {
+  const { manifestVersions } = await import('./local-release-plan.mjs')
+  const source = `
+    export const manifest = {
+      quickActions: [{ id: 'create', version: '9.9.9' }],
+      id: 'notes', version: '1.1.4',
+    } as const satisfies ApplicationManifest
+    export const profile: ApplicationManifest = { id: 'profile', version: '1.2.10' }
+  `
+  assert.deepEqual(manifestVersions(source, 'notes'), ['1.1.4'])
+  assert.deepEqual(manifestVersions(source, 'profile'), ['1.2.10'])
+  assert.deepEqual(manifestVersions(source, 'create'), [])
+  assert.deepEqual(manifestVersions(source.replace('\'1.1.4\'', 'current'), 'notes'), [undefined])
+})

@@ -13,6 +13,7 @@ import {
 import { appInfo } from '../core/appInfo'
 import { applicationMutation } from '../core/applicationMutation'
 import { presentApplication } from '../core/applications'
+import { bridge } from '../core/desktop/quick/panel'
 import { desktopAppearance, refreshDesktopAppearance, releaseWallpaperPreviews, saveDesktopWallpapers, uploadDesktopWallpaper } from '../core/desktopAppearance'
 import { createRequestId } from '../core/identifiers'
 import {
@@ -98,7 +99,7 @@ export function initializeApplicationShell() {
         navigation: { backTo: navigation.backTo },
         preferences,
         desktopAppearance,
-        appInfo: { ...appInfo, hasDevicePermissions: hasDevicePermissionCenter(), hasShortcuts: isNativeIos(), canConfigureAssistant: !isNativeIos() },
+        appInfo: { ...appInfo, hasDevicePermissions: hasDevicePermissionCenter(), hasShortcuts: isNativeIos(), hasQuickCenter: !!bridge, canConfigureAssistant: !isNativeIos() },
         appCatalog: { ...appCatalog, resources: { ...deviceResources } },
       })
     },

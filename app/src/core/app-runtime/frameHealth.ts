@@ -1,6 +1,7 @@
 import { watch } from 'vue'
 
 export interface FrameObserver {
+  independent?: boolean
   visible: () => boolean
   stalled: (value: boolean) => void
 }
@@ -21,7 +22,7 @@ export function observeFrame(observer: FrameObserver, send: (id: string) => void
     observer.stalled(false)
   }
   function probe() {
-    if (document.hidden || !observer.visible()) {
+    if ((document.hidden && !observer.independent) || !observer.visible()) {
       reset()
       return
     }
