@@ -12,6 +12,7 @@ export async function meteredApplicationText(
   input: Parameters<CreativeServices['text']>[0],
   signal: AbortSignal,
   outputTokenBudget?: number,
+  completeDocument = false,
 ) {
   if (!services.configuration) {
     throw ErrorCode.AI_NOT_CONFIGURED()
@@ -21,6 +22,7 @@ export async function meteredApplicationText(
   const turn = await model.next({
     history: [{ role: 'user', content: input.content }],
     instructions: input.instructions,
+    completeDocument,
     confidentialInstructions: [input.instructions],
     tools: [],
     signal,

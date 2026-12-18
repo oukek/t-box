@@ -6,6 +6,7 @@ import type {
 } from '@t-box/ledger-contracts'
 import { AppIcon, BottomSheet } from '@t-box/ui-kit'
 import { onBeforeUnmount, ref, watch } from 'vue'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { application } from '../runtime'
 import { featureApi, useFeatureAction } from './api'
 import AttachmentPicker from './AttachmentPicker.vue'
@@ -201,13 +202,11 @@ onBeforeUnmount(() => {
     >
       关联 {{ pending.length }} 个附件
     </button>
-    <p
-      v-if="action.error.value"
-      class="form-error"
-      role="alert"
-    >
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
   </section>
   <BottomSheet
     :open="!!removing"

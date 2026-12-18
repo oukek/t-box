@@ -1,15 +1,16 @@
 {
   "branch": "main",
-  "ui": "1.5.1",
-  "macosCore": "1.2.1",
+  "ui": null,
+  "deployApi": true,
+  "deployAdmin": false,
+  "appsAfterApi": true,
+  "applications": {
+    "ledger": "1.5.1"
+  },
   "ios": {
     "version": "1.0.0",
-    "buildNumber": 9,
+    "buildNumber": 10,
     "upload": false
   },
-  "deployApi": true,
-  "deployAdmin": true,
-  "uiAfterApi": true,
-  "applications": {},
-  "notes": "修复 Mac 上应用加载后遮住窗口标题和关闭按钮的问题。\n打开窗口后，仍可点击桌面上露出的应用图标。\n改善 Dock 和浮窗的显示，修复应用弹窗边缘出现白边的问题。\n修复记账时部分文字和图片账单无法识别的问题。"
+  "notes": "打开「记一笔」后，支持识别的账号可直接输入收支描述或选择账单图片。\n同一次购买的多项支出可合记，收入单独列出，保存前可逐笔核对。\n修复部分账单识别失败的问题，重试时可以保留原文或图片。\n记账操作结果改用弹窗或短提示显示。"
 }

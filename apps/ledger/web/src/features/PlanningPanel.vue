@@ -8,6 +8,7 @@ import type {
 import type { FormValues, LedgerFormField } from './form'
 import { computed, onMounted, ref, watch } from 'vue'
 import { localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
 
@@ -274,12 +275,11 @@ onMounted(async () => {
         还没有{{ kind === "rules" ? "周期规则" : "常用模板" }}。
       </p>
     </div>
-    <p v-if="action.success.value" class="feature-alert">
-      {{ action.success.value }}
-    </p>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       :open="!!editor"
@@ -296,7 +296,6 @@ onMounted(async () => {
       "
       :fields="fields"
       :busy="action.busy.value"
-      :error="action.error.value"
       :description="
         kind === 'rules'
           ? '选择自动生成表示授权后端按规则持续记账，包括服务恢复后补生成漏掉的周期。每月日期按原始日期计算，月末会自动适配。'

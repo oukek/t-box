@@ -8,6 +8,7 @@ import { AppIcon, BottomSheet, Modal, SheetSelect } from '@t-box/ui-kit'
 import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { application, identity, runtime } from '../runtime'
 import { booksApi } from './booksApi'
 import { bookState, loadBooks } from './bookStore'
@@ -135,6 +136,7 @@ async function load() {
     return
   }
   const current = ++generation
+  error.value = ''
   loading.value = true
   try {
     const [a, b, c] = await Promise.all([
@@ -297,20 +299,11 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="ledger-settings">
-    <p
-      v-if="error && !editor && !confirmation"
-      class="form-error"
-      role="alert"
-    >
-      {{ error }}<button class="text-button" @click="load">重试</button>
-    </p>
-    <p
-      v-if="notice"
-      role="status"
-      class="settings-notice"
-    >
-      {{ notice }}
-    </p>
+    <LedgerFeedback
+      :error="!editor && !confirmation ? error : ''"
+      :notice="notice"
+      :retry="load"
+    />
     <section class="settings-card">
       <header class="settings-card-heading">
         <h2>账本信息</h2>
@@ -556,13 +549,6 @@ onBeforeUnmount(() => {
         </button>
         <p class="settings-caption">完整链接仅在生成后展示，请妥善分享。</p>
       </div>
-      <p
-        v-if="notice"
-        role="status"
-        class="settings-caption"
-      >
-        {{ notice }}
-      </p>
     </template>
     <template v-else-if="editor === 'password'">
       <form id="book-password-form" @submit.prevent="setPassword()">

@@ -9,6 +9,7 @@ import type { FormValues, LedgerFormField } from './form'
 import { BottomSheet } from '@t-box/ui-kit'
 import { computed, ref, watch } from 'vue'
 import { formatMoney, localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import AttachmentButton from './AttachmentButton.vue'
 import LedgerFormSheet from './LedgerFormSheet.vue'
@@ -280,9 +281,11 @@ const auditLabel = (action: string) =>
         </div>
       </div>
     </template>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <template #footer>
       <button
         type="button"
@@ -314,7 +317,6 @@ const auditLabel = (action: string) =>
     "
     :fields="fields"
     :busy="action.busy.value"
-    :error="action.error.value"
     :description="
       editor === 'refund'
         ? '退款减少净支出，不作为收入；退款与报销申请合计不能超过原支出。'

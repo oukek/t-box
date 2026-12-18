@@ -10,6 +10,7 @@ import { BottomSheet, SheetSelect } from '@t-box/ui-kit'
 import Disclosure from '@t-box/ui-kit/Disclosure.vue'
 import { computed, onMounted, ref } from 'vue'
 import { localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import AttachmentButton from './AttachmentButton.vue'
 import LedgerFormSheet from './LedgerFormSheet.vue'
@@ -268,9 +269,11 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       </div>
       <p v-if="!allAdjustments.length" class="feature-empty">暂无调整记录。</p>
     </Disclosure>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       v-model:attachment-resource-ids="attachmentResourceIds"
@@ -286,7 +289,6 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       "
       :fields="fields"
       :busy="action.busy.value"
-      :error="action.error.value"
       :description="
         editor === 'adjust'
           ? '减免和核销只减少剩余往来，不产生收还款或资金流水。'
@@ -331,7 +333,6 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       title="撤销调整"
       :fields="[]"
       :busy="action.busy.value"
-      :error="action.error.value"
       description="剩余应收或应付将恢复，本操作不产生收还款及资金流水。"
       @close="reverseTarget = undefined"
       @submit="reverse"

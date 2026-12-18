@@ -1,7 +1,7 @@
 import type { BillCategory } from '@t-box/shared'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { billOutputExample, instructions, parseRecognizedBill, parseRecognizedBills } from '@t-box/ledger-server/finance/recognition'
+import { billOutputExample, instructions, parseRecognizedBill, parseRecognizedBills, recognizeBills } from '@t-box/ledger-server/finance/recognition'
 
 import { DisclosureFilter } from '../src/ai-security/disclosure.js'
 
@@ -118,4 +118,36 @@ test('unverified settlement counts, conflicting duplicates, and overflow never p
   }
   const twenty = Array.from({ length: 20 }, (_, index) => ({ ...settled, settlementId: index + 1 }))
   assert.equal(parseRecognizedBills(batch(20, twenty), categories).drafts.length, 20)
+})
+
+test('a combined purchase and a sale remain separate and transport errors stay in the audit log', async () => {
+  const description = '昨天买了水果 12 元草莓和 5 元香蕉，记一笔就行了，还有卖出了 40 元草莓和香蕉做成的甜品'
+  const logs: unknown[] = []
+  const repo = { findOne: async () => null, insert: async () => {}, update: async () => {} }
+  const source = { getRepository: () => repo }
+  let fail = false
+  const services = {
+    finance: { operations: { validateKey() {} }, categories: async () => categories },
+    identity: { limit() {} },
+    access: { source, check: async () => ({ book: { template: 'daily' } }), transaction: async (_a: unknown, _b: unknown, _c: unknown, work: (db: typeof source) => unknown) => work(source) },
+    recognition: {
+      check: async () => {},
+      recordAnalysis: async (_a: unknown, _id: string, data: unknown) => {
+        logs.push(data)
+      },
+      text: async (_a: unknown, input: { instructions: string, content: { text: string }[] }) => {
+        assert.equal(JSON.parse(input.content[0]!.text).description, description)
+        assert.match(input.instructions, /合并只适用于该次购买/)
+        if (fail) {
+          throw Object.assign(new Error('模型响应标识不一致'), { code: 'PROVIDER_FAILED' })
+        }
+        return batch(2, [{ ...settled, amount: '17' }, { ...settled, settlementId: 2, type: 'income', amount: '40', note: '甜品' }])
+      },
+    },
+  }
+  const run = () => recognizeBills(services as unknown as Parameters<typeof recognizeBills>[0], { user: { id: 'test' } } as Parameters<typeof recognizeBills>[1], 'book', 'key', { text: description }, new AbortController().signal)
+  assert.deepEqual((await run()).drafts.map(({ type, amount }) => [type, amount]), [['expense', '17.00'], ['income', '40.00']])
+  fail = true
+  await assert.rejects(run(), { code: 'RECOGNITION_FAILED', message: '识别未完成，请稍后重试或手动记账' })
+  assert.deepEqual(logs[1], { status: 'failed', source: 'text', reason: '模型响应标识不一致' })
 })

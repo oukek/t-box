@@ -28,6 +28,8 @@ export interface ProviderTurn {
   calls: ModelCall[]
 }
 export interface ProviderInput {
+  /** Request a single Chat Completions response for a bounded, tool-free document. */
+  completeDocument?: boolean
   auditRequest?: (body: unknown) => Promise<void>
   auditResponse?: (body: unknown) => void
   /** Static private instructions only, for the host disclosure gate; never user facts or receipts. */

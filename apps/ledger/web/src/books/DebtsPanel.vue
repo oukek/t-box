@@ -15,6 +15,7 @@ import { ErrorCode } from '../error-codes.js'
 import { featureApi } from '../features/api'
 import AttachmentButton from '../features/AttachmentButton.vue'
 import AttachmentPicker from '../features/AttachmentPicker.vue'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { createRequestId, identity } from '../runtime'
 import { booksApi } from './booksApi'
 import { bookState, invalidateBook } from './bookStore'
@@ -295,13 +296,7 @@ onBeforeUnmount(() => generation++)
         ]"
       /></label>
     </div>
-    <p
-      v-if="error"
-      class="form-error"
-      role="alert"
-    >
-      {{ error }} <button class="text-button" @click="load">重试</button>
-    </p>
+    <LedgerFeedback :error="error" :retry="load" />
     <ContentSkeleton v-if="loading" label="正在读取往来" />
     <template v-else-if="!error">
       <article

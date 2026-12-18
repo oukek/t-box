@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { isAmountExpression } from '../src/bills/amountExpression'
 import { manualDraft, prepareBills, recognizedDrafts, summarizeDrafts } from '../src/bills/billDrafts'
 import { recognitionAttemptEnded } from '../src/bills/ledgerApi'
+import { recognitionMessage } from '../src/bills/recognitionMessage'
 
 const categories: BillCategory[] = [
   { id: 'food', type: 'expense', label: '餐饮', icon: 'other', isDefault: true },
@@ -62,5 +63,13 @@ test('invalid included records block the entire batch and identify the row for r
     assert.equal(result.inputs, undefined)
     rows[1]!.included = false
     assert.equal(prepareBills(rows, categories, false).inputs?.length, 1)
+  }
+})
+
+test('recognition feedback does not expose raw SDK errors or show iOS billing prompts', () => {
+  for (const code of ['PROVIDER_FAILED', 'RECOGNITION_INVALID', 'QUOTA_INSUFFICIENT', 'RECOGNITION_PENDING', undefined]) {
+    const error = Object.assign(new Error('模型响应标识不一致'), { code })
+    assert.doesNotMatch(recognitionMessage(error, false), /模型响应/)
+    assert.doesNotMatch(recognitionMessage(error, true), /模型响应|AI|充值|额度/)
   }
 })

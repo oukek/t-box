@@ -11,6 +11,7 @@ import type { FormValues, LedgerFormField } from './form'
 import { BottomSheet } from '@t-box/ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
 
@@ -387,12 +388,11 @@ onMounted(async () => {
     >
       核对并提交 {{ items.length }} 笔
     </button>
-    <p v-if="action.success.value" class="feature-alert">
-      {{ action.success.value }}
-    </p>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       v-model:attachment-resource-ids="attachmentResourceIds"
@@ -424,9 +424,7 @@ onMounted(async () => {
         </div>
       </div>
       <p class="feature-hint">提交只登记账本，不会实际付款或转账。</p>
-      <p v-if="action.error.value" class="form-error">
-        {{ action.error.value }}
-      </p>
+
       <template #footer>
         <button
           class="button button-secondary"

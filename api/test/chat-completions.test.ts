@@ -34,6 +34,9 @@ function fixture(events: unknown[]) {
     fetch: async (url, init) => {
       path = String(url)
       body = JSON.parse(String(init?.body))
+      if (body.stream === false) {
+        return Response.json(events[0])
+      }
       return new Response(
         events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') +
         'data: [DONE]\n\n',
@@ -288,4 +291,32 @@ test('terminal usage envelopes may have a gateway ID but content from different 
     chunk({ content: '首段' }),
     { id: 'premature-usage', choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
   ]).provider.next(input()), { code: 'PROVIDER_FAILED' })
+})
+
+test('tool-free document requests get one response, one usage record and no stream options', async () => {
+  const body = {
+    id: 'receipt-1',
+    choices: [{ index: 0, message: { role: 'assistant', content: '{"settlementCount":2}' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 17, completion_tokens: 12 },
+  }
+  const f = fixture([body])
+  const usage: string[] = []
+  const text: string[] = []
+  const args: ProviderInput = {
+    ...input(),
+    tools: [],
+    toolChoice: 'none',
+    completeDocument: true,
+    onDelta: (value) => text.push(value),
+    onUsage: async (value) => {
+      usage.push(value.responseId)
+    },
+  }
+  await f.provider.next(args)
+  assert.equal(f.request().body.stream, false)
+  assert.equal(f.request().body.stream_options, undefined)
+  assert.deepEqual(usage, [body.id])
+  assert.deepEqual(text, [body.choices[0]!.message.content])
+  await assert.rejects(fixture([{ ...body, choices: [...body.choices, ...body.choices] }]).provider.next(args), { code: 'PROVIDER_FAILED' })
+  await assert.rejects(fixture([{ ...body, choices: [{ ...body.choices[0], finish_reason: 'length' }] }]).provider.next(args), { code: 'PROVIDER_INCOMPLETE' })
 })

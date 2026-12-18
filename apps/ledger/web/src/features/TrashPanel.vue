@@ -2,6 +2,7 @@
 import type { LedgerTrashBill } from '@t-box/ledger-contracts'
 import type { FormValues } from './form'
 import { onMounted, ref } from 'vue'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
 
@@ -59,16 +60,17 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       </div>
       <p v-if="!rows.length" class="feature-empty">回收站是空的。</p>
     </div>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       :open="!!target"
       title="恢复这笔账单"
       :fields="[]"
       :busy="action.busy.value"
-      :error="action.error.value"
       :description="
         target
           ? `${target.date} · ${target.amount} 元 · ${target.note || '无备注'}`

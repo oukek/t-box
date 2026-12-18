@@ -4,6 +4,7 @@ import type { FormValues, LedgerFormField } from './form'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
 
@@ -128,16 +129,17 @@ onMounted(async () => {
       </p>
     </div>
     <p v-if="!rows.length" class="feature-empty">这个月还没有预算。</p>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       :open="editor"
       :title="removeId ? '移除预算' : '设置预算'"
       :fields="fields"
       :busy="action.busy.value"
-      :error="action.error.value"
       :description="removeId ? '移除预算不影响账单记录。' : undefined"
       @close="editor = false"
       @submit="save"

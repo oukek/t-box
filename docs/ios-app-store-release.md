@@ -71,7 +71,7 @@ mkdir -p ~/Downloads/TBox-iOS && open ~/Downloads/TBox-iOS
 
 1. 先登录 [Apple Developer 账户](https://developer.apple.com/account/)，在 **Membership details** 核对 Team ID 为 `8BQ285B3J2`。创建分发描述文件需要 Account Holder 或 Admin 权限。
 2. 打开 [Apple 的 Identifiers 列表](https://developer.apple.com/account/resources/identifiers/list)，搜索你已注册的 **cn.tboxos.ark**，点开这条记录。
-3. 在 **Capabilities** 找到并勾选 **Associated Domains**，点 **Save**。若已经勾选，直接进入第 3 步导出证书。后面创建描述文件和商店记录都选择这条 App ID。
+3. 在主应用 **Capabilities** 核对 **Push Notifications**、**Sign in with Apple**、**Associated Domains** 和 **App Groups**，确认已关联 `group.cn.tboxos.ark`，点 **Save**。修改 App ID 后需要重新生成描述文件，已下载的文件不会自动更新。分享扩展不需要开启推送。
 
 ## 3. 从 Mac 导出 iOS 发布证书
 
@@ -90,6 +90,16 @@ mkdir -p ~/Downloads/TBox-iOS && open ~/Downloads/TBox-iOS
 4. 名称填 `TBox iOS App Store`，点 **Generate → Download**。为方便后续操作，把下载的文件改名为 `TBox-AppStore.mobileprovision`。
 
 **核对** 把这个文件和第 3 步的 P12 放在 Mac 上同一个目录，例如「下载」里的 `TBox-iOS` 文件夹。工作流会校验团队、App ID、有效期和证书是否匹配。[Apple 创建描述文件](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
+
+### 已有描述文件缺少推送权限时
+
+如果归档提示 `doesn’t include the Push Notifications capability` 或缺少 `aps-environment`，先按第 2 步核对主应用，再用原分发证书重新生成并下载主应用 App Store Connect 描述文件。执行以下命令检查，新文件应输出 `production`。
+
+```bash
+security cms -D -i ./TBox-AppStore.mobileprovision | plutil -extract Entitlements.aps-environment raw -o - -
+```
+
+通过后执行 `base64 -i ./TBox-AppStore.mobileprovision | tr -d '\n' | pbcopy`。在 GitHub 仓库 **Settings → Environments → ios-release** 编辑 `IOS_PROFILE_BASE64`，粘贴并保存。沿用相同分发证书时无需更换 P12 或分享扩展描述文件。回到原失败的 Actions 运行，选择 **Re-run failed jobs**。若失败发生在归档阶段且该构建号从未上传，可沿用构建号。
 
 ## 5. 在 Apple 创建 App 记录和上传密钥
 

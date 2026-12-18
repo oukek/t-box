@@ -15,6 +15,7 @@ import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, onMounted, ref } from 'vue'
 import { localDate } from '../bills/format'
 import { ErrorCode } from '../error-codes.js'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { application } from '../runtime'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
@@ -270,19 +271,17 @@ onMounted(async () => {
         从图片或文件提取的记录也必须先进入导入草稿。
       </p>
     </div>
-    <p v-if="action.success.value" class="feature-alert">
-      {{ action.success.value }}
-    </p>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="mapping"
       :open="mappingOpen"
       title="映射 CSV 字段"
       :fields="mappingFields"
       :busy="action.busy.value"
-      :error="action.error.value"
       submit-label="预览记录"
       @close="mappingOpen = false"
       @submit="preview"
@@ -291,7 +290,6 @@ onMounted(async () => {
       :open="exportOpen"
       title="导出账本"
       :fields="exportFields"
-      :error="action.error.value"
       submit-label="导出 CSV"
       @close="exportOpen = false"
       @submit="exportCsv"
@@ -361,9 +359,7 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <p v-if="action.error.value" class="form-error">
-        {{ action.error.value }}
-      </p>
+
       <template #footer>
         <button
           class="button button-secondary"

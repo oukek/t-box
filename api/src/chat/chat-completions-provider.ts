@@ -17,6 +17,20 @@ import { invocationContextPolicy } from './invocation-mode.js'
 import { providerStream } from './provider-stream.js'
 import { captureModelRequest } from './request-audit.js'
 
+// A document is consumed only after completion. Reuse the streaming path's usage,
+// finish and refusal checks without joining IDs across gateway-generated chunks.
+async function* documentChunks(result: OpenAI.Chat.Completions.ChatCompletion) {
+  const choices = result.choices.map(({ index, message, finish_reason }) => ({
+    index,
+    finish_reason,
+    delta: { content: message.content, refusal: message.refusal, tool_calls: undefined },
+  }))
+  if (choices.length !== 1 || result.choices[0]?.message.tool_calls?.length) {
+    throw ErrorCode.PROVIDER_FAILED('模型未返回单一文本结果')
+  }
+  yield { id: result.id, choices, usage: result.usage }
+}
+
 export class OpenAIChatCompletionsProvider implements ChatProvider {
   readonly mode = 'openai'
   readonly contextPolicy
@@ -55,76 +69,81 @@ export class OpenAIChatCompletionsProvider implements ChatProvider {
       input.configuration ?? this.options.configuration,
       this.options.supportsReasoning,
     )
-    const stream = await this.client.chat.completions.create(
-      await captureModelRequest(input, {
-        model: this.options.model,
-        messages: chatMessages(
-          input.history,
-          input.instructions,
-          this.options.supportsVision,
-        ),
-        ...(parameters.temperature === undefined
-          ? {}
-          : { temperature: parameters.temperature }),
-        ...(parameters.top_p === undefined ? {} : { top_p: parameters.top_p }),
-        ...(parameters.effort ? { reasoning_effort: parameters.effort } : {}),
-        stream: true,
-        stream_options: { include_usage: true },
-        max_completion_tokens: input.outputTokenBudget ?? this.maxOutputTokens,
-        ...(input.tools.length
-          ? {
-              tools: input.tools.map(
-                ({ name, description, parameters, strict }) => ({
-                  type: 'function' as const,
-                  function: {
-                    name,
-                    description: description ?? undefined,
-                    parameters,
-                    strict,
-                  },
-                }),
-              ),
-              parallel_tool_calls: false,
-            }
-          : {}),
-        ...(input.toolChoice &&
-          (input.tools.length || input.toolChoice !== 'none')
-          ? {
-              tool_choice:
+    const body = {
+      model: this.options.model,
+      messages: chatMessages(
+        input.history,
+        input.instructions,
+        this.options.supportsVision,
+      ),
+      ...(parameters.temperature === undefined
+        ? {}
+        : { temperature: parameters.temperature }),
+      ...(parameters.top_p === undefined ? {} : { top_p: parameters.top_p }),
+      ...(parameters.effort ? { reasoning_effort: parameters.effort } : {}),
+      max_completion_tokens: input.outputTokenBudget ?? this.maxOutputTokens,
+      ...(input.tools.length
+        ? {
+            tools: input.tools.map(
+              ({ name, description, parameters, strict }) => ({
+                type: 'function' as const,
+                function: {
+                  name,
+                  description: description ?? undefined,
+                  parameters,
+                  strict,
+                },
+              }),
+            ),
+            parallel_tool_calls: false,
+          }
+        : {}),
+      ...(input.toolChoice &&
+        (input.tools.length || input.toolChoice !== 'none')
+        ? {
+            tool_choice:
                 typeof input.toolChoice === 'object'
                   ? {
                       type: 'function' as const,
                       function: { name: input.toolChoice.name },
                     }
                   : input.toolChoice,
-            }
-          : {}),
-        ...(this.contextPolicy.promptCacheKey && input.execution
-          ? {
-              prompt_cache_key: createHash('sha256')
-                .update(
-                  `tbox:${input.execution.userId}:${input.execution.agentId ?? 'assistant'}`,
-                )
-                .digest('hex'),
-            }
-          : {}),
-      }),
-      {
-        signal: input.signal,
-        timeout: settingNumber(
-          input.configuration ?? this.options.configuration,
-          'ai.provider.timeoutMs',
-          180000,
-        ),
-      },
-    )
+          }
+        : {}),
+      ...(this.contextPolicy.promptCacheKey && input.execution
+        ? {
+            prompt_cache_key: createHash('sha256')
+              .update(
+                `tbox:${input.execution.userId}:${input.execution.agentId ?? 'assistant'}`,
+              )
+              .digest('hex'),
+          }
+        : {}),
+    } satisfies OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming
+    const options = {
+      signal: input.signal,
+      timeout: settingNumber(
+        input.configuration ?? this.options.configuration,
+        'ai.provider.timeoutMs',
+        180000,
+      ),
+    }
+    const chunks = input.completeDocument && !input.tools.length
+      ? documentChunks(await this.client.chat.completions.create(
+          await captureModelRequest(input, { ...body, stream: false as const }),
+          options,
+        ))
+      : providerStream(await this.client.chat.completions.create(
+          await captureModelRequest(input, { ...body, stream: true as const, stream_options: { include_usage: true } }),
+          options,
+        ))
     let text = ''
     let responseId = ''
     let finish: string | null = null
     let refusal = ''
     let usageReported = false
     const calls = new Map<number, ModelCall>()
-    for await (const chunk of providerStream(stream)) {
+    for await (const chunk of chunks) {
       input.signal.throwIfAborted()
       // Some compatible gateways give the terminal usage-only envelope its own ID.
       // It carries no generated content and must be billed against the completion ID.

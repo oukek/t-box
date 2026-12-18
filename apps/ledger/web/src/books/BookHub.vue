@@ -10,6 +10,7 @@ import { requestApplicationAuthorization } from '../applicationAuthorization'
 import LedgerPage from '../bills/LedgerPage.vue'
 import LedgerTools from '../features/LedgerTools.vue'
 import { sharedAttachmentError, sharedAttachments, sharedReceipt } from '../incomingShare'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import {
   backFromApplication,
   navigation,
@@ -254,25 +255,11 @@ watch(
 
 <template>
   <section class="book-hub">
-    <p
-      v-if="sharedReceipt"
-      class="feature-hint"
-      role="status"
-    >已收到分享图片。<button
-      type="button"
-      class="text-button"
-      @click="receiptPicker?.show()"
-    >选择账本记账</button></p>
-    <p
-      v-else-if="sharedAttachments"
-      class="feature-hint"
-      role="status"
-    >已收到分享。请选择可记账的账本，在收支页面导入附件并填写账单。</p>
-    <p
-      v-if="sharedAttachmentError"
-      class="form-error"
-      role="alert"
-    >{{ sharedAttachmentError }}</p>
+    <LedgerFeedback
+      :error="sharedAttachmentError"
+      :notice="sharedAttachments && !sharedReceipt ? '已收到分享，请选择账本并导入附件。' : ''"
+      @dismiss="sharedAttachmentError = ''"
+    />
     <ApplicationHeader
       :application-root="!bookId"
       :title="bookId ? book?.name || '账本不可用' : '账本'"
@@ -286,7 +273,13 @@ watch(
       :description="headerDescription"
       @back="bookId ? back() : backFromApplication()"
     >
-      <template v-if="!bookId || (book?.hasPassword && !book.locked)" #actions>
+      <template v-if="sharedReceipt || !bookId || (book?.hasPassword && !book.locked)" #actions>
+        <button
+          v-if="sharedReceipt"
+          class="text-button"
+          type="button"
+          @click="receiptPicker?.show()"
+        >选择账本记账</button>
         <button
           v-if="book?.hasPassword && !book.locked"
           class="icon-button"
@@ -322,14 +315,7 @@ watch(
       </template>
     </ApplicationHeader>
     <template v-if="!bookId">
-      <p
-        v-if="bookState.error"
-        class="form-error"
-        role="alert"
-      >
-        {{ bookState.error }}
-        <button class="text-button" @click="loadBooks">重试</button>
-      </p>
+      <LedgerFeedback :error="bookState.error" :retry="loadBooks" />
       <ContentSkeleton v-if="bookState.loading && !bookState.books.length" label="正在读取账本" />
       <div class="book-grid">
         <button
@@ -367,7 +353,7 @@ watch(
         </button>
       </div>
       <div
-        v-if="!bookState.loading && !bookState.books.length"
+        v-if="!bookState.loading && !bookState.error && !bookState.books.length"
         class="book-empty"
       >
         还没有账本，创建一本或加入朋友的账本。
@@ -406,13 +392,7 @@ watch(
             重置账本密码
           </button>
         </form>
-        <p
-          v-if="error"
-          class="form-error"
-          role="alert"
-        >
-          {{ error }}
-        </p>
+        <LedgerFeedback :error="error" @dismiss="error = ''" />
         <button
           v-if="book.role === 'owner'"
           class="text-button"

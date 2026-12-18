@@ -8,6 +8,7 @@ import type { FormValues, LedgerFormField } from './form'
 import { BottomSheet } from '@t-box/ui-kit'
 import { computed, onMounted, ref } from 'vue'
 import { localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import AttachmentButton from './AttachmentButton.vue'
 import LedgerFormSheet from './LedgerFormSheet.vue'
@@ -156,9 +157,11 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       </div>
       <p v-if="!rows.length" class="feature-empty">暂无报销申请。</p>
     </div>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       v-model:attachment-resource-ids="attachmentResourceIds"
@@ -168,7 +171,6 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       title="报销到账"
       :fields="fields"
       :busy="action.busy.value"
-      :error="action.error.value"
       @close="target = undefined"
       @submit="save"
     />
@@ -210,9 +212,7 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
         </div>
       </div>
       <p v-if="!receipts.length" class="feature-empty">暂无到账记录。</p>
-      <p v-if="action.error.value" class="form-error">
-        {{ action.error.value }}
-      </p>
+
     </BottomSheet>
     <LedgerFormSheet
       v-model="form"
@@ -220,7 +220,6 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       :title="operation?.title ?? ''"
       :fields="[]"
       :busy="action.busy.value"
-      :error="action.error.value"
       description="用于纠正误记；关联应收、净支出和账户余额会同步修正，不产生实际付款。"
       @close="operation = null"
       @submit="confirmOperation"

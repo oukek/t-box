@@ -5,6 +5,8 @@ import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createAppClient } from '@t-box/app-sdk'
 import { effectScope, ref } from 'vue'
+import { manualDraft } from '../src/bills/billDrafts'
+import { useBillRecognition } from '../src/bills/useBillRecognition'
 import { useRecognitionAccess } from '../src/bills/useRecognitionAccess'
 import { configureRuntime, identity } from '../src/runtime'
 
@@ -29,7 +31,7 @@ test('recognition eligibility is silent and scoped to the active session, book a
       })
     },
   })
-  configureRuntime(sdk, { platform: 'ios', params: {} } as ApplicationContext)
+  configureRuntime(sdk, { platform: 'web', params: {} } as ApplicationContext)
   identity.user = { id: 'owner', username: 'owner', nickname: 'owner' }
   const book = ref('first')
   const write = ref(false)
@@ -97,4 +99,102 @@ test('recognition eligibility is silent and scoped to the active session, book a
   const total = probes.length
   t.mock.timers.tick(60000)
   assert.equal(probes.length, total)
+})
+
+test('native iPhone and iPad never probe or expose recognition', async () => {
+  let requests = 0
+  const sdk = createAppClient({
+    listen: () => () => {},
+    close() {},
+    async call<T>(method: HostMethod) {
+      if (method === 'api.request') {
+        requests++
+      }
+      return { data: { available: true } } as T
+    },
+  })
+  configureRuntime(sdk, { platform: 'ios', params: {} } as ApplicationContext)
+  identity.user = { id: 'owner', username: 'owner', nickname: 'owner' }
+  const scope = effectScope()
+  const access = scope.run(() => useRecognitionAccess(() => 'book', () => true))!
+  assert.equal(await access.refreshRecognitionAccess(), false)
+  assert.equal(access.recognitionAvailable.value, false)
+  assert.equal(requests, 0)
+  scope.stop()
+  sdk.dispose()
+  identity.user = null
+})
+
+test('only a fresh editor defaults to recognition, and late availability respects manual entry', async (t) => {
+  let available = true
+  const sdk = createAppClient({
+    listen: () => () => {},
+    close() {},
+    async call<T>(method: HostMethod) {
+      if (method === 'workspace.state') {
+        return { visibility: 'active', network: 'reachable' } as T
+      }
+      return { data: { available } } as T
+    },
+  })
+  configureRuntime(sdk, { platform: 'web', params: {} } as ApplicationContext)
+  identity.user = { id: 'owner', username: 'owner', nickname: 'owner' }
+  const scope = effectScope()
+  t.after(() => {
+    scope.stop()
+    sdk.dispose()
+    identity.user = null
+  })
+  const editorOpen = ref(false)
+  const editingId = ref<string | null>(null)
+  const draft = ref(manualDraft())
+  const editor = {
+    draft,
+    drafts: ref([draft.value]),
+    editorOpen,
+    editingId,
+    saving: ref(false),
+    formError: ref(''),
+    setBillType(type: 'expense' | 'income') {
+      draft.value.type = type
+    },
+    openEditor() {
+      editingId.value = null
+      editorOpen.value = true
+    },
+  }
+  const entry = scope.run(() => useBillRecognition({ ledgerId: 'book', canWrite: true }, editor as unknown as Parameters<typeof useBillRecognition>[1]))!
+  editorOpen.value = true
+  await setImmediate()
+  assert.equal(entry.entryType.value, 'smart')
+  entry.description.value = '买水果17元，卖甜品40元'
+  entry.selectMode('income')
+  draft.value.amount = '12+5'
+  entry.selectMode('smart')
+  assert.equal(draft.value.amount, '12+5')
+  assert.equal(entry.description.value, '买水果17元，卖甜品40元')
+  editorOpen.value = false
+  assert.equal(entry.description.value, '')
+  editingId.value = 'existing'
+  editorOpen.value = true
+  await setImmediate()
+  assert.equal(entry.canRecognize.value, false)
+  assert.equal(entry.entryType.value, 'income')
+  editorOpen.value = false
+  entry.selectImage(new File(['file'], 'receipt.png', { type: 'image/png' }))
+  assert.equal(entry.smart.value, true)
+  assert.ok(entry.image.value)
+  editorOpen.value = false
+  assert.equal(entry.image.value, undefined)
+  available = false
+  editorOpen.value = true
+  await setImmediate()
+  assert.equal(entry.canRecognize.value, false)
+  editorOpen.value = false
+  available = true
+  editorOpen.value = true
+  entry.keepManual()
+  await setImmediate()
+  assert.equal(entry.canRecognize.value, true)
+  assert.equal(entry.smart.value, false)
 })

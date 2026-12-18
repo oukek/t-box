@@ -20,7 +20,15 @@ if (team not in profile['TeamIdentifier']
         or profile['ExpirationDate'] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)):
     sys.exit('请下载本团队 cn.tboxos.ark 的有效 App Store Connect 描述文件')
 
-required_domains = plistlib.loads((project.parent.parent / 'App/App.entitlements').read_bytes()).get('com.apple.developer.associated-domains', [])
+required = plistlib.loads((project.parent.parent / 'App/App.entitlements').read_bytes())
+if 'aps-environment' in required and entitlements.get('aps-environment') != 'production':
+    sys.exit('主应用 cn.tboxos.ark 描述文件缺少生产推送权限（aps-environment 必须为 production）。'
+             '请在 Apple Developer 为主应用启用 Push Notifications，重新生成 App Store Connect 描述文件，'
+             '并更新 GitHub 环境 ios-release 的 IOS_PROFILE_BASE64。')
+if required.get('com.apple.developer.applesignin') and 'Default' not in entitlements.get('com.apple.developer.applesignin', []):
+    sys.exit('主应用 cn.tboxos.ark 描述文件缺少 Sign in with Apple，请启用后重新生成并更新 IOS_PROFILE_BASE64')
+
+required_domains = required.get('com.apple.developer.associated-domains', [])
 permitted_domains = entitlements.get('com.apple.developer.associated-domains', [])
 if required_domains and '*' not in permitted_domains and any(domain not in permitted_domains for domain in required_domains):
     sys.exit('描述文件缺少 Associated Domains，请在 App ID 启用后重新生成并更新 IOS_PROFILE_BASE64')

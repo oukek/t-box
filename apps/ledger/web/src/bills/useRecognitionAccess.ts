@@ -1,5 +1,5 @@
 import { onScopeDispose, readonly, ref, watch } from 'vue'
-import { application, identity } from '../runtime'
+import { application, identity, runtime } from '../runtime'
 
 /** Probe only the current book. Never request wallet details or prompt for credit. */
 export function useRecognitionAccess(ledgerId: () => string, canWrite: () => boolean) {
@@ -21,7 +21,7 @@ export function useRecognitionAccess(ledgerId: () => string, canWrite: () => boo
   async function refreshRecognitionAccess(): Promise<boolean> {
     stopProbe()
     const book = ledgerId()
-    if (closed || !online || !signedIn || !identity.user || !book || !canWrite()) {
+    if (runtime.ios || closed || !online || !signedIn || !identity.user || !book || !canWrite()) {
       available.value = false
       return false
     }

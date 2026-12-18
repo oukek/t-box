@@ -15,11 +15,14 @@ import AttachmentPicker from '../features/AttachmentPicker.vue'
 import BillDetailSheet from '../features/BillDetailSheet.vue'
 import LedgerFormSheet from '../features/LedgerFormSheet.vue'
 import { sharedAttachments, sharedReceipt } from '../incomingShare'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { identity, registerCloseCheck } from '../runtime'
 import BillAmountField from './BillAmountField.vue'
 import BillDraftList from './BillDraftList.vue'
-import BillImageRecognition from './BillImageRecognition.vue'
+import BillImagePicker from './BillImagePicker.vue'
+import BillRecognitionInput from './BillRecognitionInput.vue'
 import CategoryPicker from './CategoryPicker.vue'
+import RecognitionProgress from './RecognitionProgress.vue'
 import { useBillRecognition } from './useBillRecognition'
 import { useLedger } from './useLedger'
 
@@ -54,7 +57,6 @@ const {
   activeIndex,
   selection,
   selectDraft,
-  setBillType,
   confirmationClosed,
   confirmationTarget,
   editingId,
@@ -90,22 +92,29 @@ const {
 onScopeDispose(registerCloseCheck(() => !editorOpen.value && !saving.value && !deleting.value))
 const {
   recognitionAvailable,
-  refreshRecognitionAccess,
   recognizing,
   reviewing,
-  allowText,
-  hasDescription,
-  recognizeText,
-  fillRecognizedBill,
+  canRecognize,
+  smart,
+  entryType,
+  ready,
+  selectMode,
+  keepManual,
+  description,
+  image,
+  selectImage,
+  removeImage,
+  imageError,
   importedFiles,
   uploadingAttachments,
   pendingFiles,
   openSharedBill,
-  saveWithShare,
+  submitEditor,
 } = useBillRecognition(props, ledger)
+const recognitionInput = ref<InstanceType<typeof BillRecognitionInput>>()
 const billForm = ref<HTMLFormElement>()
-watch([reviewing, formError], ([review, error]) => {
-  if (editorOpen.value && (review || error)) {
+watch(reviewing, (review) => {
+  if (editorOpen.value && review) {
     billForm.value?.scrollIntoView({ block: 'start' })
   }
 }, { flush: 'post' })
@@ -257,14 +266,19 @@ onMounted(async () => {
             </button>
           </div>
           <div v-if="canWrite" class="month-actions">
-            <BillImageRecognition
-              :ledger-id="ledgerId"
-              :available="recognitionAvailable"
+            <BillImagePicker
+              v-if="recognitionAvailable"
               :disabled="saving || editorOpen"
-              :shared-receipt="props.sharedReceipt"
-              @recognized="fillRecognizedBill"
-              @refresh="refreshRecognitionAccess"
-            />
+              @select="selectImage"
+              @error="imageError"
+            >图片识别</BillImagePicker>
+            <button
+              v-if="recognitionAvailable && props.sharedReceipt"
+              type="button"
+              class="button button-secondary"
+              :disabled="saving || editorOpen"
+              @click="selectImage(props.sharedReceipt.file, props.sharedReceipt)"
+            >识别分享图片</button>
             <button
               v-if="canWrite"
               class="button button-primary add-button"
@@ -372,21 +386,11 @@ onMounted(async () => {
           </div>
 
           <ContentSkeleton v-if="loading" label="正在读取账单" />
-          <div
+          <LedgerFeedback
             v-else-if="error"
-            class="state-panel error-state"
-            role="alert"
-          >
-            <span class="state-icon"><AppIcon
-              name="warning"
-              :size="28"
-            /></span>
-            <h3>账单暂时无法加载</h3>
-            <p>{{ error }}</p>
-            <button class="button button-secondary" @click="loadBills">
-              <AppIcon name="refresh" :size="16" />重新加载
-            </button>
-          </div>
+            :error="error"
+            :retry="loadBills"
+          />
           <div v-else-if="bills.length === 0" class="state-panel empty-state">
             <span class="empty-ledger"><AppIcon
               name="ledger"
@@ -578,6 +582,11 @@ onMounted(async () => {
     </div>
   </section>
 
+  <LedgerFeedback
+    v-if="!editorOpen"
+    :error="formError"
+    @dismiss="formError = ''"
+  />
   <BottomSheet
     :open="editorOpen"
     :title="editingId ? '编辑账单' : reviewing ? '核对账单' : '记一笔'"
@@ -585,13 +594,16 @@ onMounted(async () => {
     full-height
     compact
     @close="!uploadingAttachments && !recognizing && closeEditor()"
-    @opened="!reviewing && !draft.amount && amountInput?.focus()"
+    @opened="smart ? recognitionInput?.focus() : !reviewing && !draft.amount && amountInput?.focus()"
   >
+    <RecognitionProgress v-if="recognizing" :title="image ? '正在识别账单图片…' : '正在识别收支描述…'" />
     <form
       id="ledger-bill-form"
       ref="billForm"
       novalidate
-      @submit.prevent="saveWithShare()"
+      @submit.prevent="submitEditor()"
+      @pointerdown="keepManual"
+      @input="keepManual"
     >
       <fieldset
         :disabled="saving || categorySaving || uploadingAttachments || recognizing"
@@ -607,100 +619,115 @@ onMounted(async () => {
           @select="selectDraft"
           @include="(index, value) => { drafts[index]!.included = value }"
         />
-        <p
-          v-if="formError"
-          id="form-error"
-          class="form-error"
-          role="alert"
-        >{{ formError }}</p>
+        <LedgerFeedback
+          v-if="editorOpen"
+          :error="formError"
+          @dismiss="formError = ''"
+        />
         <p
           v-if="draft.warnings.length"
           class="feature-hint"
           role="status"
         >{{ draft.warnings.join('；') }}</p>
         <div class="form-type-control">
-          <label :class="{ selected: draft.type === 'expense' }"><FormControl
-            :model-value="draft.type"
+          <label :class="{ selected: entryType === 'expense' }"><FormControl
+            :model-value="entryType"
             flat
             type="radio"
             value="expense"
             name="billType"
-            @update:model-value="setBillType"
-          /><AppIcon name="arrowUp" :size="17" />支出</label><label :class="{ selected: draft.type === 'income' }"><FormControl
-            :model-value="draft.type"
+            @update:model-value="selectMode"
+          /><AppIcon name="arrowUp" :size="17" />支出</label><label :class="{ selected: entryType === 'income' }"><FormControl
+            :model-value="entryType"
             flat
             type="radio"
             value="income"
             name="billType"
-            @update:model-value="setBillType"
+            @update:model-value="selectMode"
           /><AppIcon name="arrowDown" :size="17" />收入</label>
+          <label v-if="canRecognize" :class="{ selected: smart }">
+            <FormControl
+              :model-value="entryType"
+              flat
+              type="radio"
+              value="smart"
+              name="billType"
+              @update:model-value="selectMode"
+            />智能识别
+          </label>
         </div>
-        <BillAmountField
-          ref="amountInput"
-          v-model="draft.amount"
-          :allow-text="allowText"
-          :recognizing="recognizing"
-          @recognize="recognizeText"
+        <BillRecognitionInput
+          v-if="smart"
+          ref="recognitionInput"
+          v-model="description"
+          :preview="image?.preview"
+          :disabled="recognizing"
+          @select="selectImage"
+          @remove="removeImage"
+          @error="imageError"
         />
-        <fieldset v-if="draft.type" class="category-field">
-          <legend class="field-label">
-            分类 <span class="required-mark">*</span>
-          </legend>
-          <CategoryPicker
-            v-if="editorOpen"
-            :key="activeIndex + ':' + draft.type"
-            v-model="draft.category"
-            :ledger-id="ledgerId"
-            :categories="categories"
-            :type="draft.type"
-            :disabled="saving || categorySaving || uploadingAttachments || recognizing"
-          />
-          <button
-            type="button"
-            class="category-add-toggle"
-            :aria-expanded="categoryFormVisible"
-            aria-haspopup="dialog"
-            @click="categoryFormVisible = true"
-          >
-            ＋ 添加{{ draft.type === "income" ? "收入" : "支出" }}分类
-          </button>
-        </fieldset>
+        <template v-else>
+          <BillAmountField ref="amountInput" v-model="draft.amount" />
+          <fieldset v-if="draft.type" class="category-field">
+            <legend class="field-label">
+              分类 <span class="required-mark">*</span>
+            </legend>
+            <CategoryPicker
+              v-if="editorOpen"
+              :key="activeIndex + ':' + draft.type"
+              v-model="draft.category"
+              :ledger-id="ledgerId"
+              :categories="categories"
+              :type="draft.type"
+              :disabled="saving || categorySaving || uploadingAttachments || recognizing"
+            />
+            <button
+              type="button"
+              class="category-add-toggle"
+              :aria-expanded="categoryFormVisible"
+              aria-haspopup="dialog"
+              @click="categoryFormVisible = true"
+            >
+              ＋ 添加{{ draft.type === "income" ? "收入" : "支出" }}分类
+            </button>
+          </fieldset>
 
-        <label class="form-field"><span class="field-label">日期 <span class="required-mark">*</span></span><DateSheetField
-          v-model="draft.date"
-          label="选择账单日期"
-          :disabled="saving"
-        /></label>
-        <div class="form-field">
-          <span class="field-label">资金账户</span><SheetSelect
-            :model-value="draft.accountId ?? ''"
-            :options="[
-              { value: '', label: '不指定账户' },
-              ...accounts
-                .filter((a) => !a.archived)
-                .map((a) => ({ value: a.id, label: a.name })),
-            ]"
-            label="选择资金账户"
-            @update:model-value="draft.accountId = $event || null"
+          <label class="form-field"><span class="field-label">日期 <span class="required-mark">*</span></span><DateSheetField
+            v-model="draft.date"
+            label="选择账单日期"
+            :disabled="saving"
+          /></label>
+          <div class="form-field">
+            <span class="field-label">资金账户</span><SheetSelect
+              :model-value="draft.accountId ?? ''"
+              :options="[
+                { value: '', label: '不指定账户' },
+                ...accounts
+                  .filter((a) => !a.archived)
+                  .map((a) => ({ value: a.id, label: a.name })),
+              ]"
+              label="选择资金账户"
+              @update:model-value="draft.accountId = $event || null"
+            />
+          </div>
+          <label class="form-field"><span class="field-label">备注 <span class="optional-label">选填</span></span><FormControl
+            v-model="draft.note"
+            type="text"
+            name="note"
+            maxlength="200"
+            placeholder="这笔收支，想记点什么？"
+          /></label>
+          <AttachmentPicker
+            v-if="editorOpen"
+            :model-value="draft.attachmentResourceIds ?? []"
+            :ledger-id="ledgerId"
+            :disabled="saving"
+            :incoming-files="pendingFiles"
+            @imported="importedFiles.push($event)"
+            @update:model-value="draft.attachmentResourceIds = $event"
+            @busy="uploadingAttachments = $event"
           />
-        </div>
-        <label class="form-field"><span class="field-label">备注 <span class="optional-label">选填</span></span><FormControl
-          v-model="draft.note"
-          type="text"
-          name="note"
-          maxlength="200"
-          placeholder="这笔收支，想记点什么？"
-        /></label>
-        <AttachmentPicker
-          v-if="editorOpen"
-          :model-value="draft.attachmentResourceIds ?? []"
-          :ledger-id="ledgerId"
-          :disabled="saving"
-          :incoming-files="pendingFiles"
-          @imported="importedFiles.push($event)"
-          @update:model-value="draft.attachmentResourceIds = $event"
-          @busy="uploadingAttachments = $event"
-        />
+        </template>
       </fieldset>
     </form>
     <template #footer>
@@ -711,16 +738,16 @@ onMounted(async () => {
         @click="closeEditor"
       > 取消</button><button
         class="button button-primary"
-        :disabled="saving || categorySaving || uploadingAttachments || recognizing || hasDescription || !selection.count"
+        :disabled="saving || categorySaving || uploadingAttachments || recognizing || (smart ? !ready : !selection.count)"
         type="submit"
         form="ledger-bill-form"
       >
         <span v-if="saving" class="spinner small" /><AppIcon
-          v-else
+          v-else-if="!smart"
           name="check"
           :size="18"
         />{{
-          saving ? "正在保存…" : reviewing ? `保存 ${selection.count} 笔` : "保存账单"
+          saving ? "正在保存…" : smart ? "识别账单" : reviewing ? `保存 ${selection.count} 笔` : "保存账单"
         }}
       </button>
     </template>

@@ -213,7 +213,7 @@ export class PlatformService {
       },
       upload: async (actor, name, bytes) => this.resources.createPrivateImage(actor, name, await this.recognition.normalize(bytes)),
       imageUrl: (actor, resourceId) => this.resources.privateImageModelInput(actor, resourceId),
-      text: (actor, input, operationId, signal, outputTokenBudget = 4096) => meteredApplicationText({ configuration, billing: this.billing, concurrency: this.providerConcurrency }, { userId: actor.user.id, appId: 'ledger', operationId }, input, signal, outputTokenBudget),
+      text: (actor, input, operationId, signal, outputTokenBudget = 4096) => meteredApplicationText({ configuration, billing: this.billing, concurrency: this.providerConcurrency }, { userId: actor.user.id, appId: 'ledger', operationId }, input, signal, outputTokenBudget, true),
     }
     this.avatars = new AvatarService(this.identity, this.resources)
     this.conversations = new ConversationArchive(

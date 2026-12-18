@@ -8,6 +8,7 @@ import type { FormValues, LedgerFormField } from './form'
 import { BottomSheet } from '@t-box/ui-kit'
 import { computed, onMounted, ref } from 'vue'
 import { formatMoney, localDate } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import AttachmentButton from './AttachmentButton.vue'
 import LedgerFormSheet from './LedgerFormSheet.vue'
@@ -251,9 +252,11 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       </div>
       <p v-if="!transfers.length" class="feature-empty">没有转账记录。</p>
     </div>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <LedgerFormSheet
       v-model="form"
       v-model:attachment-resource-ids="attachmentResourceIds"
@@ -273,7 +276,6 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       "
       :fields="fields"
       :busy="action.busy.value"
-      :error="action.error.value"
       :description="
         editor === 'reverse'
           ? '撤销后将修正两个账户的余额，保留原始流水。'

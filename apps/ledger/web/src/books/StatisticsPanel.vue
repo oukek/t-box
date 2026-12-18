@@ -18,6 +18,7 @@ import {
   localDate,
   toCents,
 } from '../bills/format'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { booksApi } from './booksApi'
 import { bookState } from './bookStore'
 import { categoryDistribution, categoryTrend } from './categoryStatistics'
@@ -210,13 +211,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
-    <p
-      v-if="error"
-      class="form-error"
-      role="alert"
-    >
-      {{ error }}<button class="text-button" @click="load">重试</button>
-    </p>
+    <LedgerFeedback :error="error" :retry="load" />
     <p
       v-if="loading"
       class="statistics-loading"

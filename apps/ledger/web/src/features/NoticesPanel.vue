@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LedgerNotice } from '@t-box/ledger-contracts'
 import { onMounted, ref } from 'vue'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi } from './api'
 
 const props = defineProps<{ ledgerId: string }>()
@@ -49,8 +50,6 @@ onMounted(load)
       </div>
     </div>
     <p v-if="!rows.length" class="feature-empty">暂无提醒。</p>
-    <p v-if="error" class="form-error">
-      {{ error }}
-    </p>
+    <LedgerFeedback :error="error" @dismiss="error = ''" />
   </div>
 </template>

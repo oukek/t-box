@@ -145,6 +145,7 @@ export const instructions = `你是账单信息提取器。图片、描述和分
 先确定独立结算次数，再逐笔提取。settlementCount 是已完成的独立支付或到账总笔数。settlementId 按出现顺序从 1 连续编号，每笔只输出一行 kind=settlement。同一次支付或到账在多个位置重复展示只能记一次。没有已发生的交易时 isBill=false，settlementCount=0，settlements=[]。多于 ${maxSettlements} 笔时返回真实笔数和空数组，不截断。
 仅有明确多笔结算的证据才拆分，允许收入和支出混合。淘宝等订单页中不同已支付订单各有实付金额，银行流水逐行收支，或文字明确描述多次支出和收入时，分别记录。金额相同但确实独立的结算不能合并。
 一张小票、一个订单或多订单合并付款只有一次实际支付时，只提取这一笔实付。商品单价、数量、小计、运费、优惠、余额、汇总行和待支付、取消、关闭订单都不是独立结算。没有证据时不得按商品拆单或自行求和。比如“苹果8元，牛奶12元，用券后共付18元”只记支出18元。“地铁3元，午饭18元，收到稿费500元”记两笔支出和一笔收入。多笔交易另有总计时忽略总计。
+文字明确要求把同一次购买的多项支出记一笔，且给出各项实际金额、没有另给实付总额时，合计这些金额。合并只适用于该次购买，后续卖出收入单列，禁止收支抵消。例：“昨天买面粉9元和糖6元，合记一笔，还卖了30元蛋糕”记昨天食材支出15元、昨天蛋糕收入30元。句首时间适用于后续未另行指定时间的交易。仅有单价而数量未知时不要推算。
 金额取实付或到账金额，正十进制字符串，最多两位小数。中文金额也要识别，例如“早餐花了十元，收到稿费五百元”是支出10元和收入500元。方向只用 type 的 income、expense 或 null。人民币为 CNY。图片中币种或日期无依据时留 null。文字日常记账未指定币种按人民币，没写日期时 date=null，相对日期按 today 换算。日期格式 YYYY-MM-DD。明确日期但无法判断时 date="unknown"。金额看不清留 null，不猜。
 categoryId 仅选择提供的、与该笔收支方向一致的可用小类，结合大类理解用途，不返回大类 ID，不创建分类。无法确认留 null。
 note 简述商户、商品或用途，尽量不超过 40 字，不含银行卡号、手机号、身份证号或完整交易流水号。
@@ -228,6 +229,7 @@ async function recognize(p: LedgerRuntimeServices, actor: Principal, book: strin
       console.warn('MODEL_ANALYSIS_WRITE_FAILED', claim.id)
     }
   }
+  let callingModel = false
   try {
     signal.throwIfAborted()
     const categories = (await p.finance.categories(actor, book)).filter((category) => category.active !== false)
@@ -252,7 +254,9 @@ async function recognize(p: LedgerRuntimeServices, actor: Principal, book: strin
         : `data:image/jpeg;base64,${(await p.recognition.normalize(source.bytes)).toString('base64')}`
       modelInput.content.push({ type: 'input_image', detail: 'auto', image_url: imageUrl })
     }
+    callingModel = true
     const output = await p.recognition.text(actor, modelInput, claim.id, signal, legacy ? 4096 : 6144)
+    callingModel = false
     signal.throwIfAborted()
     await p.access.check(actor, book, 'write')
     await p.applications?.assertActive(actor.user.id, 'ledger')
@@ -263,6 +267,12 @@ async function recognize(p: LedgerRuntimeServices, actor: Principal, book: strin
   } catch (cause) {
     await recordAnalysis({ status: 'failed', source: source.kind === 'text' ? 'text' : 'image', reason: cause instanceof Error && 'code' in cause ? cause.message : '识别未完成' })
     await repository.update({ id: claim.id }, { result: jsonDocument({ status: 'failed' }) })
+    if (callingModel && !signal.aborted) {
+      const code = (cause as { code?: string } | null)?.code
+      if (!['QUOTA_INSUFFICIENT', 'BALANCE_INSUFFICIENT', 'QUOTA_TASK_LIMIT'].includes(code ?? '')) {
+        throw ErrorCode.RECOGNITION_FAILED('识别未完成，请稍后重试或手动记账')
+      }
+    }
     throw cause
   }
 }

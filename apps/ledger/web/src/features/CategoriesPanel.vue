@@ -5,6 +5,7 @@ import { SheetSelect } from '@t-box/ui-kit'
 import { computed, onMounted, ref } from 'vue'
 import CategoryDialog from '../categories/CategoryDialog.vue'
 import CategoryIcon from '../categories/CategoryIcon.vue'
+import LedgerFeedback from '../LedgerFeedback.vue'
 import { featureApi, useFeatureAction } from './api'
 import LedgerFormSheet from './LedgerFormSheet.vue'
 
@@ -131,9 +132,11 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
         </div>
       </div>
     </div>
-    <p v-if="action.error.value" class="form-error">
-      {{ action.error.value }}
-    </p>
+    <LedgerFeedback
+      :error="action.error.value"
+      :notice="action.success.value"
+      @dismiss="action.error.value = ''"
+    />
     <CategoryDialog
       :open="editor === 'create' || editor === 'edit'"
       :ledger-id="ledgerId"
@@ -148,7 +151,6 @@ onMounted(() => load().catch((e) => (action.error.value = e.message)))
       :title="editor === 'merge' ? '合并分类' : '删除分类'"
       :fields="fields"
       :busy="action.busy.value"
-      :error="action.error.value"
       :description="
         editor === 'merge'
           ? '确认后，原分类的全部历史记录归入目标分类，原分类停用。'
