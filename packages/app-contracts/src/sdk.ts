@@ -37,6 +37,9 @@ export interface ApplicationSession {
   profile?: { nickname: string }
 }
 export const hostMethods = Object.freeze([
+  'search.registerPanel',
+  'search.unregisterPanel',
+  'search.respond',
   'settings.register',
   'settings.unregister',
   'dock.set',
@@ -95,6 +98,7 @@ export const hostMethods = Object.freeze([
   'database.sync',
   'storage.get',
   'storage.set',
+  'storage.prepend',
   'storage.remove',
   'navigation.back',
   'navigation.open',
@@ -126,6 +130,7 @@ export interface ApplicationBridgeEvent {
   type: 'event'
   name:
     | 'auth.changed' |
+    'search.request' | 'search.cancel' | 'search.cleared' | 'storage.changed' |
     'database.changed' | 'runtime.closed' |
     'runtime.layout' | 'runtime.state' | 'runtime.system' |
     'device.permissions.changed' | 'runtime.navigation' | 'commands.run' | 'settings.open' | 'settings.cleared' | 'tasks.changed' |

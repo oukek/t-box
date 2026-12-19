@@ -127,12 +127,18 @@ test('native iPhone and iPad never probe or expose recognition', async () => {
 
 test('only a fresh editor defaults to recognition, and late availability respects manual entry', async (t) => {
   let available = true
+  const recognitionRequests: unknown[] = []
   const sdk = createAppClient({
     listen: () => () => {},
     close() {},
-    async call<T>(method: HostMethod) {
+    async call<T>(method: HostMethod, args: unknown) {
       if (method === 'workspace.state') {
         return { visibility: 'active', network: 'reachable' } as T
+      }
+      const request = args as { path: string, body: unknown }
+      if (method === 'api.request' && request.path.endsWith('/bills/recognize')) {
+        recognitionRequests.push(request.body)
+        return { data: { drafts: [{ note: '水果' }, { note: '甜品' }] } } as T
       }
       return { data: { available } } as T
     },
@@ -148,6 +154,7 @@ test('only a fresh editor defaults to recognition, and late availability respect
   const editorOpen = ref(false)
   const editingId = ref<string | null>(null)
   const draft = ref(manualDraft())
+  const notesBeforeRecognition: string[] = []
   const editor = {
     draft,
     drafts: ref([draft.value]),
@@ -155,6 +162,9 @@ test('only a fresh editor defaults to recognition, and late availability respect
     editingId,
     saving: ref(false),
     formError: ref(''),
+    applyRecognition() {
+      notesBeforeRecognition.push(draft.value.note)
+    },
     setBillType(type: 'expense' | 'income') {
       draft.value.type = type
     },
@@ -197,4 +207,24 @@ test('only a fresh editor defaults to recognition, and late availability respect
   await setImmediate()
   assert.equal(entry.canRecognize.value, true)
   assert.equal(entry.smart.value, false)
+
+  const mixed = '昨天买了水果 17 元，卖了甜品 40 元'
+  for (const manualNote of ['', '我的备注']) {
+    editorOpen.value = false
+    editorOpen.value = true
+    entry.prefillQuickEntry(mixed)
+    await setImmediate()
+    assert.equal(entry.smart.value, true)
+    assert.equal(entry.description.value, mixed)
+    assert.equal(draft.value.amount, '')
+    assert.equal(draft.value.note, mixed)
+    assert.equal(recognitionRequests.length, manualNote ? 1 : 0)
+    if (manualNote) {
+      draft.value.note = manualNote
+    }
+    await entry.submitEditor()
+    assert.deepEqual(recognitionRequests.at(-1), { text: mixed })
+  }
+  assert.equal(recognitionRequests.length, 2)
+  assert.deepEqual(notesBeforeRecognition, ['', '我的备注'])
 })

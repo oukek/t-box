@@ -30,7 +30,7 @@ export function runtimeRequests(
         throw ErrorCode.INTERNAL_APPLICATION_REQUEST_TOO_LARGE()
       }
       // Only storage calls wait for legacy data. The page can mount and connect immediately.
-      if (initializeStorage && ['storage.get', 'storage.set', 'storage.remove'].includes(r.method)) {
+      if (initializeStorage && r.method.startsWith('storage.')) {
         storageReady ??= initializeStorage()
         await storageReady
         if (!current() || controller.signal.aborted) {

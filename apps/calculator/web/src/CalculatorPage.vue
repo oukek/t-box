@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { AppClient } from '@t-box/app-sdk'
-import type { CalculationInput, CalculationResult, CalculatorKind } from '@t-box/calculator-contracts'
-import type { CalculationHistory } from './history'
+import type { CalculationHistory, CalculationInput, CalculationResult, CalculatorKind } from '@t-box/calculator-contracts'
 import {
   calculatorCatalog,
   getCalculatorDefinition,
+  historyLimit,
+  historyRecord,
+  latestAnswer,
 } from '@t-box/calculator-contracts'
 import { AppIcon, Modal, SheetSelect, SidePanel } from '@t-box/ui-kit'
 import Disclosure from '@t-box/ui-kit/Disclosure.vue'
@@ -34,6 +36,7 @@ const clearOpen = ref(false)
 const copied = ref('')
 const userId = () => runtime.subject
 const records = ref<CalculationHistory[]>(loadHistory(userId()))
+const answer = computed(() => latestAnswer(records.value))
 const definition = computed(() => getCalculatorDefinition(kind.value))
 const options = calculatorCatalog.map((c) => ({
   value: c.id,
@@ -55,7 +58,7 @@ watch(
     if (props.expression != null) {
       restored.value = {
         kind: kind.value,
-        values: { expression: props.expression, angle: 'deg', ans: '0' },
+        values: { expression: props.expression, angle: runtime.angle ?? 'deg', ...(runtime.ans && { ans: runtime.ans }) },
       }
     }
   },
@@ -85,15 +88,8 @@ watch(
   },
 )
 function remember(input: CalculationInput, result: CalculationResult) {
-  records.value = [
-    {
-      id: crypto.randomUUID(),
-      input: structuredClone(input),
-      result: structuredClone(toRaw(result)),
-      time: new Date().toISOString(),
-    },
-    ...records.value,
-  ].slice(0, 20)
+  const record = historyRecord(structuredClone(toRaw(input)), structuredClone(toRaw(result)))
+  records.value = [record, ...records.value].slice(0, historyLimit)
   saveHistory(userId(), records.value)
 }
 const shortcutNotice = ref('')
@@ -138,7 +134,8 @@ async function copy(record: CalculationHistory) {
 </script>
 
 <template>
-  <div class="calculator-page">
+  <div class="calculator-page" :class="{ 'calculator-page--quick': quick }">
+    <small v-if="runtime.historyWarning" role="status">本次计算记录暂未保存在设备上</small>
     <small v-if="recoveryWarning" role="status">当前输入暂时无法在重启后恢复</small>
     <div class="calc-mobile-selector">
       <SheetSelect
@@ -199,6 +196,9 @@ async function copy(record: CalculationHistory) {
         </header>
         <ExpressionCalculator
           v-if="kind === 'basic' || kind === 'scientific'"
+          :focus-on-open="quick"
+          :copy-result="client.clipboard.write"
+          :last-answer="answer"
           :scientific="kind === 'scientific'"
           :initial-expression="restored?.values.expression ?? undefined"
           :initial-angle="restored?.values.angle ?? undefined"
@@ -232,23 +232,31 @@ async function copy(record: CalculationHistory) {
         :key="record.id"
         class="calc-history-item"
       >
-        <div>
-          <strong>{{ record.result.title }}</strong><time>{{
-            new Date(record.time).toLocaleString("zh-CN", {
-              month: "numeric",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          }}</time>
-        </div>
-        <p v-if="record.input.values.expression">
-          {{ record.input.values.expression }}
-        </p>
-        <pre>{{ record.result.items[0]?.value }}</pre>
+        <button
+          type="button"
+          class="calc-history-restore"
+          @click="restore(record)"
+        >
+          <span class="calc-history-meta">
+            <strong>{{ record.result.title }}</strong>
+            <time>{{
+              new Date(record.time).toLocaleString("zh-CN", {
+                month: "numeric",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            }}</time>
+          </span>
+          <span v-if="record.input.values.expression" class="calc-history-expression">
+            {{ record.input.values.expression }}
+          </span>
+          <span class="calc-history-answer">{{ record.result.items[0]?.value }}</span>
+          <span class="calc-history-edit">重新编辑<AppIcon name="right" :size="12" /></span>
+        </button>
         <footer>
           <button v-if="shortcutState.available" @click="saveShortcut(record)">保存为快捷动作</button>
-          <button @click="restore(record)">再次计算</button><button @click="copy(record)">
+          <button @click="copy(record)">
             {{ copied === record.id ? "已复制" : "复制结果" }}
           </button>
         </footer>

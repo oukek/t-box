@@ -30,6 +30,7 @@ const props = defineProps<{
   billId?: string
   openRevision?: number
   quickAction?: string
+  quickInput?: string
   incomingShare?: string
 }>()
 const quickEntry = ref(props.quickAction === 'create')
@@ -455,6 +456,7 @@ watch(
           :bill-id="billId"
           :open-revision="openRevision"
           :quick-entry="quickEntry"
+          :quick-input="quickInput"
           :shared-receipt="receiptForBook"
         /><DebtsPanel
           v-if="tab === 'debts' && book.template !== 'daily'"

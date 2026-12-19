@@ -4,7 +4,7 @@ import { useDialog } from '../native/useDialog'
 
 defineOptions({ inheritAttrs: false })
 
-const props = defineProps<{ open: boolean, title: string, busy?: boolean, hideClose?: boolean }>()
+const props = defineProps<{ open: boolean, title: string, busy?: boolean, hideClose?: boolean, windowContent?: boolean }>()
 const emit = defineEmits<{ close: [], opened: [] }>()
 const { dialog, closed, target } = useDialog(() => props.open, { opened: () => emit('opened') })
 </script>
@@ -15,6 +15,7 @@ const { dialog, closed, target } = useDialog(() => props.open, { opened: () => e
       ref="dialog"
       v-bind="$attrs"
       class="dialog book-dialog"
+      :class="{ 'dialog-window-content': windowContent }"
       :aria-label="title"
       @cancel="
         (event) => handleDialogCancel(event, dialog, busy, () => emit('close'))
@@ -23,7 +24,7 @@ const { dialog, closed, target } = useDialog(() => props.open, { opened: () => e
       @click="(event) => event.target === dialog && !busy && emit('close')"
     >
       <div class="dialog-content">
-        <header class="dialog-heading">
+        <header v-if="!windowContent" class="dialog-heading">
           <h2>{{ title }}</h2>
           <button
             v-if="!hideClose"
@@ -116,5 +117,34 @@ const { dialog, closed, target } = useDialog(() => props.open, { opened: () => e
   .dialog-heading {
     margin-bottom: 18px;
   }
+}
+/* Standalone editors retain the accessible dialog name and native focus scope. */
+.dialog.dialog-window-content,
+.dialog-window-content .dialog-content {
+  width: 100%;
+  height: var(--dialog-height, 100dvh);
+  max-height: var(--dialog-height, 100dvh);
+  max-width: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.dialog-window-content .dialog-content {
+  padding: 0;
+}
+.dialog-window-content .dialog-body {
+  flex: 1;
+  padding: 16px;
+}
+.dialog-window-content .dialog-footer {
+  margin-top: 0;
+  padding: 10px 16px 12px;
+  border-top: 1px solid #edf1f2;
+}
+.dialog-window-content .dialog-footer :deep(.button-primary) {
+  flex: 1;
+}
+.dialog-window-content .dialog-body,
+.dialog-window-content .dialog-footer {
+  padding-inline: max(16px, (100% - 680px) / 2);
 }
 </style>

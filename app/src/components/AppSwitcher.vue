@@ -2,6 +2,7 @@
 import { AppIcon } from '@t-box/ui-kit'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+const props = defineProps<{ compact?: boolean }>()
 const panel = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const nativePopover = typeof HTMLElement.prototype.showPopover === 'function'
@@ -9,6 +10,7 @@ const opened = ref(false)
 const viewport = ref({ w: innerWidth, h: innerHeight })
 const storageKey = 'tbox.app-switcher-position'
 const position = ref<{ x: number, y: number }>()
+const docked = computed(() => props.compact && !position.value)
 let drag: { id: number, x: number, y: number, left: number, top: number, moved: boolean } | undefined
 let suppressClick = false
 const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max))
@@ -74,10 +76,22 @@ function end(event: PointerEvent) {
   if (!drag || drag.id !== event.pointerId) {
     return
   }
+  // Safari can coalesce pointer moves. Use the final finger position for docking.
+  if (drag.moved && event.type === 'pointerup') {
+    move(event)
+  }
   suppressClick = drag.moved
   if (drag.moved) {
+    // Returning to the handle should not require hitting the exact leftmost pixel.
+    if (props.compact && position.value && position.value.x * space.value.x <= 16) {
+      position.value = undefined
+    }
     try {
-      localStorage.setItem(storageKey, JSON.stringify(position.value))
+      if (position.value) {
+        localStorage.setItem(storageKey, JSON.stringify(position.value))
+      } else {
+        localStorage.removeItem(storageKey)
+      }
     } catch { /* Keep the session position. */ }
   }
   drag = undefined
@@ -133,6 +147,7 @@ onBeforeUnmount(() => {
   <button
     ref="trigger"
     class="switch-bubble"
+    :class="{ 'switch-bubble--docked': docked }"
     type="button"
     aria-label="切换应用"
     aria-haspopup="dialog"
@@ -148,7 +163,7 @@ onBeforeUnmount(() => {
     @pointerenter="hover"
     @pointerleave="leave"
   >
-    <AppIcon name="copy" :size="21" />
+    <AppIcon name="copy" :size="docked ? 14 : 21" />
   </button>
   <div
     v-if="!nativePopover && opened"
@@ -197,6 +212,19 @@ onBeforeUnmount(() => {
   background: #29394def;
   box-shadow: 0 3px 14px #11243c38;
   cursor: pointer;
+}
+/* A full-size floating control covers the lower-left keypad and form actions.
+   Keep the default handle against the edge while a full-screen app is active. */
+.switch-bubble--docked {
+  top: max(calc(env(safe-area-inset-top) + 64px), 27dvh);
+  left: env(safe-area-inset-left, 0px);
+  bottom: auto;
+  width: 24px;
+  height: 48px;
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  background: #35475ad9;
+  box-shadow: 1px 2px 6px #11243c21;
 }
 .switch-panel {
   inset: auto auto calc(16% + env(safe-area-inset-bottom) + 52px) max(10px, env(safe-area-inset-left));

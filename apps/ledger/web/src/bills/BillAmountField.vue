@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { vFormulaInput } from '@t-box/ui-kit/formulaInput'
 import { computed, ref } from 'vue'
 import { calculateAmount, isAmountExpression } from './amountExpression'
 import { formatMoney } from './format'
@@ -33,6 +34,7 @@ defineExpose({ focus: () => input.value?.$el.focus() })
       <FormControl
         id="bill-amount"
         ref="input"
+        v-formula-input
         :model-value="amount"
         flat
         name="amount"

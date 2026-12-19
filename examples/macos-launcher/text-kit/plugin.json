@@ -1,0 +1,11 @@
+{
+  "id": "ark.example.text",
+  "name": "文字工具",
+  "description": "清理多余空格、转换大小写，支持读取你选择的文本文件。",
+  "version": "1.0.0",
+  "keyword": "文字",
+  "aliases": ["txt"],
+  "runtime": "javascript",
+  "entry": "main.js",
+  "permissions": ["clipboard.write", "file.read", "storage.local"]
+}

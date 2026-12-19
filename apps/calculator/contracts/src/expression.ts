@@ -48,6 +48,9 @@ export function evaluateExpression(
   }
   finite(ans)
   const input = source
+    .replace(/（/g, '(')
+    .replace(/）/g, ')')
+    .replace(/，/g, ',')
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
     .replace(/−/g, '-')
@@ -62,7 +65,7 @@ export function evaluateExpression(
     const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i.exec(
       input.slice(i),
     )
-    const name = /^[a-z]+/i.exec(input.slice(i))
+    const name = /^(?:log2(?=\s*\()|[a-z]+)/i.exec(input.slice(i))
     if (number) {
       tokens.push({ type: 'number', text: number[0] })
       i += number[0].length

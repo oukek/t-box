@@ -1,6 +1,7 @@
 export * from './almanac.js'
 export * from './holidays.js'
 export * from './lunar-events.js'
+export * from './quickEvent.js'
 export * from './recurrence.js'
 export * from './types.js'
 export * from './validation.js'

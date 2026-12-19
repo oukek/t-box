@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { completeSharedAttachments, sharedAttachments } from '../incomingShare'
 import { createRequestId, identity, runtime } from '../runtime'
 import { createLedgerApi, recognitionAttemptEnded } from './ledgerApi'
+import { quickBill } from './quickBill'
 import { receiptImage } from './receiptImage'
 import { recognitionMessage } from './recognitionMessage'
 import { useRecognitionAccess } from './useRecognitionAccess'
@@ -31,6 +32,18 @@ export function useBillRecognition(
   const ready = computed(() => !!image.value || !!description.value.trim())
   let pending: AbortController | undefined
   let attempt: { source: string, key: string } | undefined
+
+  let suggestedNote = ''
+  function prefillQuickEntry(input: string) {
+    description.value = input
+    const prefill = quickBill(input)
+    if (prefill.type) {
+      setBillType(prefill.type)
+    }
+    draft.value.amount = prefill.amount
+    suggestedNote = prefill.note
+    draft.value.note = suggestedNote
+  }
 
   function selectMode(value: 'expense' | 'income' | 'smart') {
     if (recognizing.value || uploadingAttachments.value) {
@@ -60,6 +73,7 @@ export function useBillRecognition(
     recognizing.value = false
     recognized.value = false
     description.value = ''
+    suggestedNote = ''
     mode.value = 'manual'
     attempt = undefined
     removeImage()
@@ -110,6 +124,11 @@ export function useBillRecognition(
       }
       recognized.value = true
       mode.value = 'manual'
+      // Keep a manually edited note. A generated fallback must not replace
+      // the first result's own note when the input contains several payments.
+      if (suggestedNote && draft.value.note === suggestedNote) {
+        draft.value.note = ''
+      }
       applyRecognition(data.drafts, resourceId)
       if (selected?.shareId) {
         incomingId.value = selected.shareId
@@ -197,6 +216,7 @@ export function useBillRecognition(
     entryType,
     ready,
     selectMode,
+    prefillQuickEntry,
     keepManual,
     description,
     image,

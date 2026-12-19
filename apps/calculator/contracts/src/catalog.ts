@@ -299,12 +299,13 @@ export const calculatorCatalog: readonly CalculatorDefinition[] = [
 export const calculatorManifest = {
   id: 'calculator',
   name: '计算器',
+  quickInput: { action: 'calculate' },
   quickActions: [{ id: 'calculate', title: '快捷计算', requiresLogin: false }],
   description: '科学运算、方程求解与数学分析。',
   icon: 'calculator',
   iconAsset: applicationIcon,
   color: 'blue',
-  version: '1.2.8',
+  version: '1.3.0',
   skillIds: ['calculation'],
 } as const satisfies ApplicationManifest
 export function getCalculatorDefinition(id: string): CalculatorDefinition {
@@ -319,7 +320,7 @@ export function parseCalculatorParams(value: unknown): Record<string, string> {
     throw CalculationErrorCode.INVALID_CALCULATION('计算器页面参数无效')
   }
   const args = value as Record<string, unknown>
-  if (Object.keys(args).some((key) => !['kind', 'expression'].includes(key))) {
+  if (Object.keys(args).some((key) => !['kind', 'expression', 'angle', 'ans'].includes(key))) {
     throw CalculationErrorCode.INVALID_CALCULATION('计算器页面包含未知参数')
   }
   const result: Record<string, string> = {}
@@ -340,6 +341,18 @@ export function parseCalculatorParams(value: unknown): Record<string, string> {
     }
     result.kind ||= 'scientific'
     result.expression = args.expression
+  }
+  if (args.angle != null || args.ans != null) {
+    if (!result.expression || (args.angle != null && args.angle !== 'deg' && args.angle !== 'rad') ||
+      (args.ans != null && (typeof args.ans !== 'string' || args.ans.length > 32 || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(args.ans) || !Number.isFinite(Number(args.ans))))) {
+      throw CalculationErrorCode.INVALID_CALCULATION('公式上下文无效')
+    }
+    if (typeof args.angle === 'string') {
+      result.angle = args.angle
+    }
+    if (typeof args.ans === 'string') {
+      result.ans = args.ans
+    }
   }
   return result
 }

@@ -1,0 +1,12 @@
+{
+  "id": "ark.example.card",
+  "name": "名片排版",
+  "description": "在独立网页中预览名片，切换配色或复制名字。",
+  "version": "1.0.0",
+  "keyword": "名片",
+  "aliases": ["card"],
+  "runtime": "javascript",
+  "entry": "main.js",
+  "ui": "index.html",
+  "permissions": ["clipboard.write"]
+}

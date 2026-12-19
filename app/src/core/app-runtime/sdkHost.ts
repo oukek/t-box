@@ -35,6 +35,7 @@ import {
   openProfile,
 } from '../navigation'
 import { chatWebSocketUrl, request } from '../network'
+import { createPanelScope } from '../search-panels/registry'
 import { identity } from '../session'
 import { createSettingsScope } from '../settings/registry'
 import { observeTasks, taskMethods, taskRequest } from '../tasks/manager'
@@ -57,6 +58,7 @@ import {
 } from './files'
 import { hasNativeFilePicker, localFileSources, selectLocalFiles } from './fileSelection'
 import { abandonOpenWith, ackIncomingShare, assignShare, cancelReceiverChoice, chooseReceiver, incomingShare, invalidateReceiver, takeIncomingShare } from './incomingShares'
+import { applicationStorage } from './keyValueStore'
 import { savePreferredLinkReceiver } from './linkReceiver'
 import { localBaselineContext } from './localApplications'
 import { isLocalMethod, resolveLocalLaunch } from './localLaunch'
@@ -137,11 +139,14 @@ export function createHostTransport(options: HostOptions): AppTransport {
   const database = createDatabaseScope(options.appId, (data) => emit({ type: 'event', name: 'database.changed', data }))
   const system = createSystemObservation(isForeground, (data) => emit({ type: 'event', name: 'runtime.system', data }), !!panelFor(windowKey))
   const receivers = createReceiverScope(options.appId, windowKey, invalidateReceiver)
+  const panels = createPanelScope(windowKey, isForeground, (name, data) => emit({ type: 'event', name, data }))
   const settings = createSettingsScope(options.appId, windowKey, () => !closed && isForeground(), (data) => emit({ type: 'event', name: 'settings.open', data }))
   function revokeSettings() {
     invalidateWindowRestore(options.appId, windowKey)
     settings.clear()
+    panels.clear()
     receivers.clear()
+    emit({ type: 'event', name: 'search.cleared', data: {} })
     emit({ type: 'event', name: 'settings.cleared', data: {} })
   }
   const dock = createDockScope(windowKey)
@@ -173,17 +178,21 @@ export function createHostTransport(options: HostOptions): AppTransport {
       ? { profile: { nickname: identity.user.nickname } }
       : {}),
   })
+  let stopStorage: (() => void) | undefined
   let stopPermissions: (() => void) | undefined
   const permissionsChanged = () => emit({ type: 'event', name: 'device.permissions.changed', data: {} })
   const stopSubscriptions = () => {
     sync.clear()
     database.clear()
     system.clear()
+    stopStorage?.()
+    stopStorage = undefined
     stopPermissions?.()
     stopPermissions = undefined
     dock.clear()
     commands.clear()
     settings.clear()
+    panels.clear()
     receivers.clear()
     stopTasks?.()
     stopTasks = undefined
@@ -399,7 +408,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
       capabilities: [
         ...new Set([
           ...context.capabilities,
-          ...(['system.observe', 'settings.register', 'settings.unregister', 'dock.set', 'commands.register', 'commands.unregister', 'commands.shortcut'] as const),
+          ...(['search.registerPanel', 'search.unregisterPanel', 'search.respond', 'system.observe', 'settings.register', 'settings.unregister', 'dock.set', 'commands.register', 'commands.unregister', 'commands.shortcut'] as const),
           ...taskMethods(module?.sdk, currentPlatform),
           ...(['workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove', 'files.present', 'clipboard.access', 'cooperation.register', 'cooperation.unregister', 'cooperation.openWith', 'links.openWith', 'shares.take', 'shares.ack'] as const),
           'files.selectLocal' as const,
@@ -411,6 +420,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
           ...(platform() === 'ios' ? ['automation.saveShortcut' as const] : []),
           ...(canSync(context) && typeof indexedDB !== 'undefined' ? ['database.sync' as const] : []),
           ...(canUseDatabase(context) && typeof indexedDB !== 'undefined' ? ['database.request' as const] : []),
+          ...(storage || (context.capabilities.includes('storage.get') && context.capabilities.includes('storage.set')) ? ['storage.prepend' as const] : []),
           ...(storage
             ? [
                 'storage.get' as const,
@@ -426,6 +436,15 @@ export function createHostTransport(options: HostOptions): AppTransport {
             : []),
         ]),
       ],
+    }
+    if (!stopStorage && bound.capabilities.includes('storage.get')) {
+      const at = epoch
+      const store = applicationStorage(options.appId, identity.user?.id, context.subject, module?.sdk?.legacyStorageKeys, () => assertEpoch(at))
+      stopStorage = store.subscribe((key) => {
+        if (at === epoch && !closed && bound?.capabilities.includes('storage.get')) {
+          emit({ type: 'event', name: 'storage.changed', data: { key } })
+        }
+      })
     }
     if (!stopPermissions) {
       const unlisten = observeDevicePermissions(deviceScope(identity.user?.id, options.appId, context.generation), permissionsChanged, revokeSettings)
@@ -700,7 +719,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
       }
       // Status belongs to the live channel. Avoid re-fetching context and
       // reordering frequent progress updates once the handshake has bound it.
-      const context = (method === 'dock.set' || method === 'navigation.setRestorePoint' || method === 'system.observe' || method.startsWith('settings.')) && bound
+      const context = (method === 'dock.set' || method === 'navigation.setRestorePoint' || method === 'system.observe' || method.startsWith('settings.') || method.startsWith('search.')) && bound
         ? bound
         : await binding(callOptions.signal, isLocalMethod(method) || method.startsWith('automation.'))
       assertEpoch(started)
@@ -714,6 +733,12 @@ export function createHostTransport(options: HostOptions): AppTransport {
         value = system.request(a)
       } else if (method === 'dock.set') {
         dock.set(a)
+      } else if (method.startsWith('search.')) {
+        callOptions.signal?.throwIfAborted()
+        if (settingsExpired) {
+          throw SdkErrorCode.APP_RUNTIME_EXPIRED()
+        }
+        panels.request(context, method, a)
       } else if (method.startsWith('settings.')) {
         callOptions.signal?.throwIfAborted()
         if (settingsExpired && method === 'settings.register') {
@@ -1078,44 +1103,16 @@ export function createHostTransport(options: HostOptions): AppTransport {
           wakeSync(userId, options.appId, a.name)
         }
       } else if (method.startsWith('storage.')) {
-        if (typeof a.key !== 'string' || !/^[\w.-]{1,80}$/.test(a.key)) {
-          throw SdkErrorCode.INVALID_STORAGE_KEY()
-        }
-        const scope = deviceApplicationScope(
-          options.appId,
-          identity.user?.id,
-          context.subject,
-        )
-        const key = `tbox.app.${options.appId}.${scope}.${a.key}`
+        const store = applicationStorage(options.appId, identity.user?.id, context.subject, module?.sdk?.legacyStorageKeys, () => assertEpoch(started))
+        const key = a.key as string
         if (method === 'storage.get') {
-          const saved = localStorage.getItem(key)
-          const migrations = module?.sdk?.legacyStorageKeys
-          const legacyKey =
-            identity.user && migrations && Object.hasOwn(migrations, a.key)
-              ? migrations[a.key]?.(identity.user.id)
-              : undefined
-          let serialized = saved
-          if (serialized === null && legacyKey) {
-            try {
-              const old = localStorage.getItem(legacyKey)
-              if (old !== null && old.length <= 64000) {
-                JSON.parse(old)
-                localStorage.setItem(key, old)
-                serialized = old
-              }
-            } catch {
-              /* Invalid legacy preferences do not prevent opening the application. */
-            }
-          }
-          value = JSON.parse(serialized || 'null')
+          value = await store.get(key)
+        } else if (method === 'storage.prepend') {
+          value = await store.prepend(key, a.value, a.limit as number)
         } else if (method === 'storage.remove') {
-          localStorage.removeItem(key)
+          await store.remove(key)
         } else {
-          const serialized = JSON.stringify(a.value)
-          if (serialized === undefined || serialized.length > 64000) {
-            throw SdkErrorCode.INVALID_STORAGE_VALUE()
-          }
-          localStorage.setItem(key, serialized)
+          await store.set(key, a.value)
         }
       } else if (method === 'events.subscribe') {
         value = await subscribe(context, a)

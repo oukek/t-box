@@ -1,8 +1,8 @@
 import type { ApplicationManifest } from '@t-box/app-contracts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validQuickActions } from '@t-box/app-contracts'
-import { chord, entries, formatKey, menuOptions, readPreferences, visibleEntry } from '../src/core/desktop/quick/model'
+import { validQuickActions, validQuickInput } from '@t-box/app-contracts'
+import { chord, entries, fillDefaultKeys, formatKey, menuOptions, readPreferences, visibleEntry } from '../src/core/desktop/quick/model'
 import { macQuickBridge } from '../src/core/desktop/quick/panel'
 
 const action = { id: 'new', title: '新建', requiresLogin: true }
@@ -56,4 +56,28 @@ test('menu preferences migrate without losing pins or hotkeys and ignore malform
   assert.deepEqual(rows.filter((row) => visibleEntry(row, prefs.menu)).map((row) => row.id), ['action:demo:new'])
   assert.equal(prefs.keys['app:demo'], 'Ctrl+Cmd+J')
   assert.deepEqual(readPreferences(JSON.stringify(prefs)), prefs)
+})
+
+test('native defaults do not overwrite previous choices, conflicts, or an explicit clear', () => {
+  const commands = [{ id: 'launcher', title: '快速启动', defaultKey: 'Ctrl+Cmd+Space' }]
+  const fresh = readPreferences(null)
+  fillDefaultKeys(fresh, commands)
+  assert.equal(fresh.keys.launcher, 'Ctrl+Cmd+Space')
+  assert.equal(formatKey(fresh.keys.launcher), '⌃⌘空格')
+  for (const state of [{ keys: { launcher: 'Alt+Cmd+L' } }, { keys: { toggle: 'Ctrl+Cmd+Space' } }, { keys: {}, unbound: ['launcher'] }]) {
+    const prefs = readPreferences(JSON.stringify(state))
+    fillDefaultKeys(prefs, commands)
+    assert.deepEqual(prefs.keys, state.keys)
+  }
+})
+
+test('only explicitly declared input actions can accept arguments or search content', () => {
+  const declaration = { action: 'new', search: true }
+  assert.equal(validQuickInput(declaration, [action]), true)
+  for (const invalid of [null, { action: 'another' }, { action: 'new', url: 'https://example.com' }, { ...declaration, search: 'true' }]) {
+    assert.equal(validQuickInput(invalid, [action]), false)
+  }
+  assert.equal(entries([app], true).at(-1)?.input, undefined)
+  assert.deepEqual(entries([{ ...app, quickInput: declaration }], true).at(-1)?.input, { name: '示例', search: true })
+  assert.equal(entries([{ ...app, quickInput: declaration }], false).at(-1)?.input, undefined)
 })

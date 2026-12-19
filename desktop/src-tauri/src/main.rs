@@ -1,4 +1,6 @@
 mod file_picker;
+#[cfg(target_os = "macos")]
+mod plugin_worker;
 mod login_bridge;
 use login_bridge::{desktop_login_identity, LoginBridge};
 mod packages;
@@ -596,6 +598,10 @@ async fn remove_package(
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--ark-launcher-plugin-worker")) {
+        return plugin_worker::main();
+    }
     let mut context = tauri::generate_context!();
     let active = system_ui::Active::default();
     context.assets = Box::new(system_ui::UiAssets {
@@ -710,8 +716,9 @@ fn main() {
                 if window.state::<Updates>().busy.load(std::sync::atomic::Ordering::Acquire) {
                     api.prevent_close();
                 } else if cfg!(target_os = "macos") && window.label() == "main" {
-                    if window.hide().is_ok() {
-                        api.prevent_close();
+                    api.prevent_close();
+                    if let Err(error) = window.hide() {
+                        eprintln!("Could not hide the desktop window: {error}");
                     }
                 }
             }

@@ -7,10 +7,14 @@ import {
 } from '@t-box/calculator-contracts'
 import { AppIcon } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { editFormula, vFormulaInput } from '@t-box/ui-kit/formulaInput'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{
   scientific: boolean
+  focusOnOpen?: boolean
+  lastAnswer: string
+  copyResult: (value: string) => Promise<boolean>
   initialExpression?: string
   initialAngle?: string
   initialAns?: string
@@ -27,6 +31,22 @@ const error = ref('')
 const completed = ref(false)
 const completedResult = ref('0')
 const input = ref<HTMLTextAreaElement>()
+const copied = ref(false)
+const copying = ref(false)
+let editVersion = 0
+const editing = { completed: () => completed.value ? completedResult.value : undefined }
+function placeCaret() {
+  const field = input.value
+  if (field) {
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(field.value.length, field.value.length)
+  }
+}
+onMounted(() => {
+  if (props.focusOnOpen) {
+    placeCaret()
+  }
+})
 watch(
   () => [
     props.initialExpression,
@@ -37,14 +57,19 @@ watch(
   () => {
     expression.value = props.initialExpression ?? ''
     angle.value = props.initialAngle === 'rad' ? 'rad' : 'deg'
-    if (props.initialAns != null) {
-      ans.value = props.initialAns
+    ans.value = props.initialAns ?? props.lastAnswer
+    typed()
+    if (props.initialExpression && props.revision > 1) {
+      void nextTick(placeCaret)
     }
-    error.value = ''
-    completed.value = false
   },
   { immediate: true },
 )
+watch(() => props.lastAnswer, (value) => {
+  if (!completed.value && !props.initialAns && (!expression.value || !/ans/i.test(expression.value) || editVersion === 1)) {
+    ans.value = value
+  }
+})
 watch([expression, angle, ans], () => {
   emit('draft', { expression: expression.value, angle: angle.value, ans: ans.value })
 }, { immediate: true })
@@ -103,73 +128,107 @@ const functions = [
   ['1/x', 'reciprocal'],
 ]
 async function insert(value: string) {
-  error.value = ''
-  if (value === 'clear') {
-    expression.value = ''
-    completed.value = false
-    return
-  }
   if (value === 'equals') {
     run()
     return
   }
-  if (value === 'backspace') {
-    expression.value = expression.value.slice(0, -1)
-    completed.value = false
-    return
+  const field = input.value
+  const source = expression.value
+  const base = completed.value ? completedResult.value : source
+  let start = field?.selectionStart ?? source.length
+  let end = field?.selectionEnd ?? start
+  if (completed.value || value === 'clear') {
+    start = end = source.length
   }
-  if (value === 'negate') {
-    const base = completed.value ? ans.value : expression.value
-    expression.value = base ? `-(${base})` : '-'
-    completed.value = false
-    return
+  if (value === 'clear' || value === 'reciprocal' || value === 'negate') {
+    const prefix = value === 'negate' ? '-(' : '1/('
+    const next = value === 'clear' ? '' : prefix + base + ')'
+    if (next.length > 2000) {
+      return
+    }
+    expression.value = next
+    start = end = !base && next ? next.length - 1 : next.length
+  } else {
+    const edit = editFormula({ value: source, start, end }, value, editing.completed())
+    if (edit.value.length > 2000) {
+      return
+    }
+    expression.value = edit.value
+    start = edit.start
+    end = edit.end
   }
-  if (value === 'reciprocal') {
-    const base = completed.value ? ans.value : expression.value
-    expression.value = base ? `1/(${base})` : '1/('
-    completed.value = false
-    return
-  }
-  const wasCompleted = completed.value
-  if (wasCompleted) {
-    expression.value = /^[+−×÷^%!]/.test(value) ? ans.value : ''
-  }
-  completed.value = false
-  const start = wasCompleted
-    ? expression.value.length
-    : (input.value?.selectionStart ?? expression.value.length)
-  const end = wasCompleted ? start : (input.value?.selectionEnd ?? start)
-  const before = expression.value.slice(0, start)
-  const after = expression.value.slice(end)
-  if ((before + value + after).length > 2000) {
-    return
-  }
-  expression.value = before + value + after
+  typed()
   await nextTick()
-  input.value?.setSelectionRange(start + value.length, start + value.length)
+  field?.setSelectionRange(start, end)
+}
+
+function calculation() {
+  const request: CalculationInput = {
+    kind: props.scientific ? 'scientific' : 'basic',
+    values: { expression: expression.value, angle: angle.value, ans: ans.value },
+  }
+  return { request, result: calculate(request) }
+}
+function confirm({ request, result }: ReturnType<typeof calculation>) {
+  if (completed.value) {
+    return
+  }
+  emit('calculated', request, result)
+  ans.value = result.items[0]!.value
+  completedResult.value = ans.value
+  completed.value = true
+  const end = expression.value.length
+  input.value?.setSelectionRange(end, end)
 }
 function run() {
   error.value = ''
+  if (completed.value || copying.value) {
+    return
+  }
   try {
-    const values = {
-      expression: expression.value,
-      angle: angle.value,
-      ans: ans.value,
-    }
-    const request: CalculationInput = {
-      kind: props.scientific ? 'scientific' : 'basic',
-      values,
-    }
-    const result = calculate(request)
-    emit('calculated', request, result)
-    ans.value = result.items[0]!.value
-    completedResult.value = result.items[0]!.value
-    completed.value = true
+    confirm(calculation())
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '计算失败'
   }
 }
+async function copyPreview() {
+  if (copying.value || preview.value === '—' || !expression.value.trim()) {
+    return
+  }
+  const version = editVersion
+  const pending = completed.value ? undefined : calculation()
+  copying.value = true
+  try {
+    if (await props.copyResult(preview.value)) {
+      if (pending) {
+        if (editVersion === version) {
+          confirm(pending)
+        } else {
+          emit('calculated', pending.request, pending.result)
+        }
+      }
+      copied.value = editVersion === version
+    }
+  } catch {
+    if (editVersion === version) {
+      error.value = '未能复制结果'
+    }
+  } finally {
+    copying.value = false
+  }
+}
+function onKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || !['Enter', '='].includes(event.key)) {
+    return
+  }
+  event.preventDefault()
+  if (!event.repeat) {
+    run()
+  }
+}
 function typed() {
+  editVersion++
+  copied.value = false
   completed.value = false
   error.value = ''
 }
@@ -191,7 +250,7 @@ function typed() {
             :aria-pressed="angle === mode"
             @click="
               angle = mode;
-              completed = false;
+              typed();
             "
           >
             {{ mode.toUpperCase() }}
@@ -202,6 +261,7 @@ function typed() {
       <FormControl
         :ref="(el) => { input = (el as { $el?: HTMLTextAreaElement } | null)?.$el }"
         v-model="expression"
+        v-formula-input="editing"
         multiline
         flat
         aria-label="计算公式"
@@ -211,12 +271,25 @@ function typed() {
         spellcheck="false"
         autocapitalize="off"
         @input="typed"
-        @keydown.enter.prevent="run"
+        @keydown="onKey"
       />
       <output
         class="calc-display-result"
         aria-live="polite"
-      ><span>=</span><strong>{{ preview }}</strong></output>
+      >
+        <span>=</span>
+        <strong>{{ preview }}</strong>
+        <button
+          v-if="expression.trim() && preview !== '—'"
+          type="button"
+          class="calc-copy"
+          :aria-label="copied ? '已复制' : '复制计算结果'"
+          :disabled="copying"
+          @click="copyPreview"
+        >
+          <AppIcon :name="copied ? 'check' : 'copy'" :size="17" />
+        </button>
+      </output>
     </div>
     <p
       v-if="error"
@@ -225,7 +298,11 @@ function typed() {
     >
       {{ error }}
     </p>
-    <div v-if="scientific" class="calc-function-keys">
+    <div
+      v-if="scientific"
+      class="calc-function-keys"
+      @mousedown.prevent
+    >
       <button
         v-for="[label, value] in functions"
         :key="label"
@@ -234,7 +311,11 @@ function typed() {
         {{ label }}
       </button>
     </div>
-    <div v-else class="calc-basic-utilities">
+    <div
+      v-else
+      class="calc-basic-utilities"
+      @mousedown.prevent
+    >
       <button
         v-for="key in ['(', ')', 'ANS']"
         :key="key"
@@ -243,7 +324,7 @@ function typed() {
         {{ key }}
       </button>
     </div>
-    <div class="calc-number-keys">
+    <div class="calc-number-keys" @mousedown.prevent>
       <button
         v-for="[label, value] in keys"
         :key="value"
@@ -254,7 +335,7 @@ function typed() {
         }"
         :aria-label="
           value === 'backspace'
-            ? '删除最后一位'
+            ? '退格'
             : value === 'clear'
               ? '清空公式'
               : value === 'equals'

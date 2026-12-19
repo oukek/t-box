@@ -1,4 +1,4 @@
-import type { DeviceCapability } from '@t-box/app-contracts'
+import type { DeviceCapability, SearchPanel, SearchPanelRequest } from '@t-box/app-contracts'
 import type {
   ApplicationClientInteraction,
   ApplicationContractVersion,
@@ -7,7 +7,34 @@ import type {
 } from '@t-box/shared'
 import type { Component } from 'vue'
 
+/** Pure, local, build-time trusted adapters. Never loaded from a published manifest. */
+export interface QuickPreview {
+  appId: string
+  prefix?: string
+  render(input: string): { detail?: string, copy?: string }
+}
+
+/** A bundled provider may run before its window opens. Dynamic SDK panels get explicit, named queries only. */
+export interface ShellSearchPanel {
+  prefix?: string
+  /** A bounded expression pattern from trusted, compiled code only. */
+  pattern?: string
+  render(request: SearchPanelRequest & {
+    signal: AbortSignal
+    memory: Map<string, string>
+    storage?: {
+      get(key: string): Promise<unknown>
+      set(key: string, value: unknown): Promise<void>
+      prepend(key: string, value: unknown, limit: number): Promise<unknown[]>
+    }
+  }): Promise<{
+    panel: SearchPanel
+    accepted?(action: string): Promise<void>
+  }>
+}
+
 export interface ClientApplicationModule {
+  searchPanel?: ShellSearchPanel
   /** Build-time trusted declarations, never supplied by model output or a remote manifest. */
   sdk?: {
     restPrefixes?: readonly string[]

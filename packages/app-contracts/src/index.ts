@@ -8,7 +8,7 @@ export * from './backend.js'
 export * from './brand.js'
 export * from './capabilities.js'
 
-/** Cold-start UI entry. The host delivers only its id in context.params.quickAction. */
+/** Cold-start UI entry. Free text is opt-in via the separate quickInput declaration. */
 export interface QuickAction {
   id: string
   title: string
@@ -25,7 +25,20 @@ export function validQuickActions(value: unknown): value is QuickAction[] {
       Object.keys(row).every((key) => ['id', 'title', 'requiresLogin', 'requiredGrants'].includes(key))) &&
       new Set(value.map((row) => row.id)).size === value.length
 }
+export interface QuickInput {
+  action: string
+  search?: boolean
+}
+export function validQuickInput(value: unknown, actions: unknown): value is QuickInput {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !validQuickActions(actions)) {
+    return false
+  }
+  const input = value as QuickInput
+  return Object.keys(input).every((key) => key === 'action' || key === 'search') &&
+    (input.search === undefined || typeof input.search === 'boolean') && actions.some((action) => action.id === input.action)
+}
 export interface ApplicationManifest {
+  quickInput?: QuickInput
   quickActions?: readonly QuickAction[]
   id: string
   name: string
@@ -239,6 +252,7 @@ export function validateRelease(release: AppRelease): void {
   }
   if (
     (release.manifest.quickActions !== undefined && !validQuickActions(release.manifest.quickActions)) ||
+    (release.manifest.quickInput !== undefined && !validQuickInput(release.manifest.quickInput, release.manifest.quickActions)) ||
     !validId(release.appId) ||
     release.manifest.id !== release.appId ||
     !/^[\w.-]{1,80}$/.test(release.releaseId) ||
@@ -313,8 +327,9 @@ export * from './notifications.js'
 export { default as publicationColors } from './publication-colors.json' with { type: 'json' }
 export * from './resources.js'
 export * from './sdk.js'
+export * from './search-panel.js'
 export * from './search.js'
-export * from './system-version.js'
 
+export * from './system-version.js'
 export * from './tasks.js'
 export * from './wallpapers.js'

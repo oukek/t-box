@@ -1,17 +1,22 @@
 {
   "branch": "main",
-  "ui": "1.6.0",
-  "macosCore": "1.3.0",
+  "ui": "1.7.0",
+  "macosCore": "1.4.0",
   "deployApi": true,
   "deployAdmin": false,
   "uiAfterApi": true,
   "appsAfterApi": true,
   "applications": {
-    "ledger": "1.5.2",
-    "notes": "1.1.4",
-    "calendar": "1.3.5",
-    "calculator": "1.2.8",
-    "profile": "1.2.10"
+    "calculator": "1.3.0",
+    "converter": "1.2.0",
+    "calendar": "1.4.0",
+    "notes": "1.2.0",
+    "ledger": "1.6.0"
   },
-  "notes": "Mac 新增菜单栏快捷中心，可快速记账、写备忘录、建日程和打开计算器。\n可在 Mac 上设置全局快捷键、登录时自动启动，并自定义菜单栏图标和弹窗内容。\n改善 Mac 长时间停留在后台后切回方舟的显示体验。\n记账识别结果同时显示大类和小类，方便逐笔核对。"
+  "ios": {
+    "version": "1.0.0",
+    "buildNumber": 11,
+    "upload": true
+  },
+  "notes": "Mac 新增快速启动，按 ⌃⌘空格可打开本机软件、方舟应用和已安装的插件。\n在快速启动中可搜索笔记和日程，也能用输入的内容新建备忘录、日程或账单。\n全局搜索可直接计算公式，支持中文括号，确认或复制后可从计算历史继续编辑。\n打开单位换算后，可在全局搜索中预览和复制结果，也能反向换算。\nMac 上按 ⌘Q 只关闭当前窗口，直接关闭快捷窗口会丢失尚未保存的内容。"
 }

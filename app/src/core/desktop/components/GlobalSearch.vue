@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import type { ApplicationSearchResult } from '@t-box/app-contracts'
-import type { ApplicationDestination } from '@t-box/shared'
 import { applicationSearchQueryLimit } from '@t-box/app-contracts'
 import { AppIcon, Modal } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import { vFormulaInput } from '@t-box/ui-kit/formulaInput'
 import LauncherIcon from '@t-box/ui-kit/LauncherIcon.vue'
 import { computed, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { appCatalog } from '../../app-runtime/catalog'
 import { applicationPlatform, isDiscoverable } from '../../app-runtime/entryPoints'
-import { applications, getApplication } from '../../applications'
+import { applications } from '../../applications'
 import { openApplication } from '../../navigation'
-import { request } from '../../network'
+import PanelNode from '../../search-panels/PanelNode.vue'
+import { useSearchPanel } from '../../search-panels/useSearchPanel'
 import { identity } from '../../session'
+import { currentSearchApplication, resolveSearchResult, searchApplications } from '../applicationSearch'
 
 const open = ref(false)
 const query = ref('')
@@ -32,14 +34,8 @@ const quickApps = computed(() => applications.value.filter((app) => {
     [app.name, app.id].some((label) => label.toLowerCase().includes(query.value.trim().toLowerCase()))
 }).slice(0, 8))
 const currentResults = computed(() => results.value.flatMap((result) => {
-  const app = getApplication(result.appId)
-  const entry = appCatalog.entries.find((item) => item.release.appId === result.appId)
-  const release = entry?.installedRelease ?? entry?.release
-  if (app && isDiscoverable(app.id) && entry?.installation?.status === 'active' && entry.installation.generation === result.generation &&
-    entry.installation.releaseId === result.releaseId && release?.platforms.includes(platform) && release.permissions.every((grant) => entry.installation?.grants.includes(grant))) {
-    return [{ result, app }]
-  }
-  return []
+  const app = currentSearchApplication(result)
+  return app ? [{ result, app }] : []
 }))
 
 function show() {
@@ -54,11 +50,17 @@ function close() {
 function focusSearch() {
   field.value?.querySelector('input')?.focus()
 }
+const { active: inPanel, entries: panelEntries, showPanel, editing, presentation, fields, error: panelError, running, composing, invoke, keyDown } =
+  useSearchPanel(open, query, () => {
+    const input = field.value?.querySelector('input')
+    input?.focus({ preventScroll: true })
+    input?.setSelectionRange(input.value.length, input.value.length)
+  })
 function resultButtons() {
   return [...(list.value?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])]
 }
 function moveFocus(event: KeyboardEvent) {
-  if (event.isComposing || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+  if (keyDown(event) || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
     return
   }
   const buttons = resultButtons()
@@ -80,21 +82,24 @@ function moveFocus(event: KeyboardEvent) {
 }
 onUnmounted(() => selection?.abort())
 watch(() => identity.token, close, { flush: 'sync' })
-watch([open, query, () => appCatalog.revision], ([shown, value], _previous, onCleanup) => {
+watch([open, query, () => appCatalog.revision, inPanel, composing], ([shown, value], _previous, onCleanup) => {
   selection?.abort()
   selection = undefined
   pending.value = false
   results.value = []
   notice.value = ''
   const term = value.trim()
-  busy.value = shown && !!term && !!identity.user
+  busy.value = shown && !inPanel.value && !composing.value && !!term && term.length <= applicationSearchQueryLimit && !!identity.user
+  if (shown && !inPanel.value && term.length > applicationSearchQueryLimit) {
+    notice.value = '应用内容搜索限 ' + applicationSearchQueryLimit + ' 字'
+  }
   if (!busy.value) {
     return
   }
   const controller = new AbortController()
   const timer = setTimeout(async () => {
     try {
-      const { data } = await request<{ data: { results: ApplicationSearchResult[], partial: boolean } }>(`/host/search?${new URLSearchParams({ q: term, platform })}`, { signal: controller.signal, timeoutMs: 6500 })
+      const data = await searchApplications(term, controller.signal)
       if (!controller.signal.aborted) {
         results.value = data.results
         notice.value = data.partial ? '部分应用暂时无法搜索' : ''
@@ -124,15 +129,7 @@ async function choose(appId: string, result?: ApplicationSearchResult) {
   pending.value = true
   notice.value = ''
   try {
-    const { id, releaseId, generation, accountScope } = result ?? {}
-    const destination = result
-      ? (await request<{ data: ApplicationDestination }>('/host/search/open', {
-          method: 'POST',
-          body: JSON.stringify({ id, releaseId, generation, accountScope, appId, platform }),
-          signal: controller.signal,
-          timeoutMs: 6500,
-        })).data
-      : { appId }
+    const destination = result ? await resolveSearchResult(result, controller.signal) : { appId }
     if (!controller.signal.aborted) {
       await openApplication(destination)
       if (!controller.signal.aborted) {
@@ -167,52 +164,96 @@ defineExpose({ show })
         <AppIcon name="search" :size="19" />
         <FormControl
           v-model="query"
+          v-formula-input="editing"
           class="search-input"
           type="search"
           flat
-          placeholder="搜索已安装的应用和内容"
+          placeholder="搜索应用、内容或输入算式"
           aria-label="搜索应用和内容"
-          :maxlength="applicationSearchQueryLimit"
+          :maxlength="2100"
+          @compositionstart="composing = true"
+          @compositionend="composing = false"
         />
       </div>
-      <p v-if="notice" role="status">{{ notice }}</p>
-      <p v-else-if="busy" role="status">正在搜索应用内容…</p>
-      <p v-else-if="query.trim() && !currentResults.length && !quickApps.length" role="status">没有找到匹配的结果</p>
       <div
+        v-if="inPanel"
         ref="list"
-        class="search-results"
-        :aria-busy="busy || pending"
+        class="global-panel"
+        :aria-busy="running || !presentation"
       >
-        <button
-          v-for="app in quickApps"
-          :key="app.id"
-          type="button"
-          :disabled="pending"
-          @click="choose(app.id)"
-        >
-          <LauncherIcon
-            :icon="app.icon"
-            :icon-variant="app.iconVariant"
-            :icon-asset="app.iconAsset"
+        <template v-if="presentation">
+          <div class="panel-origin">
+            <strong>{{ presentation.name }}</strong>
+            <template v-for="action in presentation.panel.actions" :key="action.id">
+              <small v-if="action.id === presentation.panel.primary">{{ action.title }} ↵</small>
+              <small v-else-if="action.id === presentation.panel.alternate">{{ action.title }} ⇧↵</small>
+            </template>
+          </div>
+          <PanelNode
+            :key="presentation.ticket"
+            :node="presentation.panel.view"
+            :actions="presentation.panel.actions"
+            :busy="running"
+            :fields="fields"
+            @field="(id, value) => fields[id] = value"
+            @action="invoke"
           />
-          <span>{{ app.name }}</span><small>应用</small>
-        </button>
-        <button
-          v-for="{ result, app } in currentResults"
-          :key="app.id + ':' + result.id"
-          type="button"
-          :disabled="pending"
-          @click="choose(app.id, result)"
-        >
-          <LauncherIcon
-            :icon="app.icon"
-            :icon-variant="app.iconVariant"
-            :icon-asset="app.iconAsset"
-          />
-          <span>{{ result.title }}<small v-if="result.detail">{{ result.detail }}</small></span>
-          <small>{{ app.name }}</small>
-        </button>
+        </template>
+        <p v-if="panelError" role="status">{{ panelError }}</p>
+        <p v-else-if="!presentation" role="status">正在准备预览…</p>
       </div>
+      <template v-else-if="!composing">
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <p v-else-if="busy" role="status">正在搜索应用内容…</p>
+        <p v-else-if="query.trim() && !currentResults.length && !quickApps.length" role="status">没有找到匹配的结果</p>
+        <div
+          ref="list"
+          class="search-results"
+          :aria-busy="busy || pending"
+        >
+          <div
+            v-for="app in quickApps"
+            :key="app.id"
+            class="search-app"
+          >
+            <button
+              type="button"
+              :disabled="pending"
+              @click="choose(app.id)"
+            >
+              <LauncherIcon
+                :icon="app.icon"
+                :icon-variant="app.iconVariant"
+                :icon-asset="app.iconAsset"
+              />
+              <span>{{ app.name }}</span><small v-if="!panelEntries.has(app.id)">应用</small>
+            </button>
+            <button
+              v-if="panelEntries.has(app.id)"
+              type="button"
+              class="search-app-panel"
+              :aria-label="'展开' + app.name + '面板'"
+              :disabled="pending"
+              @click="showPanel(app.id)"
+            >展开面板<AppIcon name="right" :size="13" /></button>
+          </div>
+          <button
+            v-for="{ result, app } in currentResults"
+            :key="app.id + ':' + result.id"
+            type="button"
+            :disabled="pending"
+            @click="choose(app.id, result)"
+          >
+            <LauncherIcon
+              :icon="app.icon"
+              :icon-variant="app.iconVariant"
+              :icon-asset="app.iconAsset"
+            />
+            <span>{{ result.title }}<small v-if="result.detail">{{ result.detail }}</small></span>
+            <small>{{ app.name }}</small>
+          </button>
+        </div>
+      </template>
     </div>
   </Modal>
 </template>
@@ -241,10 +282,34 @@ defineExpose({ show })
 .search-field .search-input:focus-visible {
   outline: none;
 }
-.global-search p {
+.global-search > p,
+.global-panel > p {
   margin: 10px 0;
   color: var(--muted, #526678);
   font-size: 13px;
+}
+.global-panel {
+  margin-top: 12px;
+  max-height: min(55dvh, 460px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+.panel-origin {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin: 0 2px 12px;
+  color: var(--muted, #526678);
+  font-size: 13px;
+}
+.panel-origin strong {
+  margin-right: auto;
+}
+@media (hover: none) {
+  .panel-origin small {
+    display: none;
+  }
 }
 .search-results {
   margin-top: 8px;
@@ -263,6 +328,24 @@ defineExpose({ show })
   color: inherit;
   text-align: start;
   cursor: pointer;
+}
+.search-app {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.search-app > button:first-child {
+  min-width: 0;
+}
+.search-results .search-app-panel {
+  display: inline-flex;
+  flex: none;
+  width: auto;
+  gap: 2px;
+  font-size: 12px;
+  min-height: 36px;
+  color: var(--accent, #216c5f);
+  white-space: nowrap;
 }
 .search-results button:is(:hover, :focus-visible) {
   background: var(--surface-muted, #eaf2f4);

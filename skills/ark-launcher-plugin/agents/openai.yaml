@@ -1,0 +1,4 @@
+interface:
+  display_name: '方舟快速启动插件开发'
+  short_description: '创建、调试和打包方舟 macOS 快速启动插件，验证交互和权限边界'
+  default_prompt: '用 $ark-launcher-plugin 为方舟快速启动开发一个本地插件，验证输入、回调和权限，并输出可安装的插件包。'

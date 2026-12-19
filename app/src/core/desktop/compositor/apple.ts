@@ -23,7 +23,6 @@ const overlays = [
   '.switch-bubble',
   '.switch-panel',
   '.switch-backdrop',
-  '.runtime-recovery',
   '.app-file-drop-target',
   '[popover]',
 ].join(',')
@@ -73,7 +72,7 @@ function compositor(handler: Handler) {
       if (command.action === 'open') {
         const slot = slots.get(command.id)
         const panel = slot?.element.closest<HTMLElement>('[data-quick-panel]')
-        send({ ...command, entry: slot?.entry, ...(panel && { panel: panel.dataset.quickPanel, token: panel.dataset.token }) })
+        send({ ...command, entry: slot?.entry, ...(panel && { panel: panel.dataset.quickPanel, panelCommand: panel.dataset.quickCommand, token: panel.dataset.token }) })
       } else {
         send(command)
       }

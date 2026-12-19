@@ -7,20 +7,33 @@ import { chord, formatKey, menuLabels, menuOptions, visibleEntry } from './model
 import { bridge, panel } from './panel'
 import QuickSurface from './QuickSurface.vue'
 import { useQuickCenter } from './useQuickCenter'
+import { useWindowChrome } from './useWindowChrome'
 
-const props = defineProps<{ windows: AppWindow[], launch: (id: string) => void }>()
-const { prefs, pins, ordered, settings, notice, failures, startup, checking, loginItem, bind } = useQuickCenter(() => props.windows, props.launch)
+const props = defineProps<{ topbar?: HTMLElement | null, windows: AppWindow[], launch: (id: string) => void }>()
+useWindowChrome(() => props.topbar)
+const { prefs, pins, ordered, settings, tab, notice, failures, startup, checking, loginItem, bind } = useQuickCenter(() => props.windows, props.launch)
 const tabs = ['通用', '弹窗内容', '全局快捷键'] as const
-const tab = ref<typeof tabs[number]>('通用')
-const rows = computed(() => tab.value === '弹窗内容'
-  ? ordered.value.filter((row) => visibleEntry(row, prefs.value.menu))
-  : ordered.value)
+const hasLauncher = computed(() => ordered.value.some((row) => row.id === 'launcher'))
+async function showPlugins() {
+  try {
+    await bridge?.postMessage({ method: 'plugins' })
+    settings.value = false
+  } catch {
+    notice.value = '无法打开插件管理，请稍后再试'
+  }
+}
+const rows = computed(() => {
+  if (tab.value === '弹窗内容') {
+    return ordered.value.filter((row) => visibleEntry(row, prefs.value.menu))
+  }
+  // Keep system controls ahead of the user's starred apps in shortcut settings.
+  return [...ordered.value.filter((row) => !row.appId), ...ordered.value.filter((row) => row.appId)]
+})
 const recording = ref('')
 watch(tab, () => {
   recording.value = ''
 })
 watch(settings, () => {
-  tab.value = '通用'
   recording.value = ''
 })
 watch(recording, (id, _, cleanup) => {
@@ -93,6 +106,18 @@ function move(id: string, step: number) {
         >{{ name }}</button>
       </nav>
       <template v-if="tab === '通用'">
+        <div v-if="hasLauncher" class="quick-launcher-settings">
+          <div>
+            <strong>快速启动</strong>
+            <p>搜索本机和方舟应用，输入触发词和空格使用插件。</p>
+          </div>
+          <div>
+            <button class="button" @click="tab = '全局快捷键'">
+              {{ failures.includes('launcher') ? '快捷键冲突，重新设置' : formatKey(prefs.keys.launcher) || '设置快捷键' }}
+            </button>
+            <button class="button" @click="showPlugins">管理插件</button>
+          </div>
+        </div>
         <label><FormControl v-model="prefs.enabled" type="checkbox" /> 显示方舟菜单栏图标</label>
         <p>隐藏图标后，仍可通过方舟菜单打开设置，应用和操作的全局快捷键继续生效。</p>
         <label>
@@ -168,13 +193,33 @@ function move(id: string, step: number) {
   max-height: 65vh;
   overflow: auto;
 }
+.quick-launcher-settings {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin: 4px 0 10px;
+  border: 1px solid #16877e30;
+  border-radius: 12px;
+  background: #16877e0c;
+}
+.quick-launcher-settings p {
+  margin: 4px 0 0;
+}
+.quick-launcher-settings > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .quick-settings nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   gap: 4px;
   margin-bottom: 12px;
   padding: 4px;
   border-radius: 10px;
-  background: #8881;
+  background: var(--surface-muted, #f2f5f6);
 }
 .quick-settings nav button {
   flex: 1;
@@ -230,5 +275,55 @@ function move(id: string, step: number) {
 }
 .quick-row [aria-pressed='true'] {
   color: #cf8912;
+}
+</style>
+
+<style>
+.desktop-topbar.ark-window-menu {
+  position: fixed;
+  inset: 0 0 auto;
+  -webkit-user-select: none;
+  user-select: none;
+  height: 44px;
+  max-width: none;
+  padding: 0 16px 0 91px;
+  background: linear-gradient(110deg, rgb(17 45 55 / 73%), rgb(22 38 55 / 58%));
+  border-bottom: 1px solid rgb(255 255 255 / 15%);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+}
+.desktop-topbar.ark-window-menu:not(.desktop-topbar--menu) :is(.desktop-action, .desktop-account) {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+.desktop-topbar.ark-window-menu:not(.desktop-topbar--menu) .desktop-brand-mark {
+  width: 23px;
+  height: 23px;
+}
+.ark-window-menu .desktop-topbar__identity::before {
+  content: '';
+  width: 1px;
+  height: 15px;
+  background: rgb(255 255 255 / 20%);
+}
+.ark-window-menu .desktop-topbar__identity {
+  gap: 8px;
+}
+@media (max-width: 940px) {
+  .ark-window-menu .desktop-topbar__actions {
+    gap: 3px;
+  }
+  .ark-window-menu .desktop-account > span:last-child {
+    max-width: 58px;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .desktop-topbar.ark-window-menu {
+    background: #173448;
+  }
 }
 </style>

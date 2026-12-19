@@ -16,6 +16,7 @@ import InstallDesktop from '../../web-release/InstallDesktop.vue'
 defineProps<{ activeId?: string, isWebHost: boolean, desktopShell: boolean }>()
 const emit = defineEmits<{ overview: [], search: [], manage: [appId?: string] }>()
 const topbar = useTemplateRef<HTMLElement>('topbar')
+defineExpose({ topbar })
 watch([topbar, safeArea], ([element], _, onCleanup) => {
   const root = document.documentElement
   const measure = () => {

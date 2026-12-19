@@ -14,6 +14,7 @@ provide(applicationWindowKey, props.windowKey)
     class="quick-surface"
     :class="{ fallback: panel.fallback }"
     :data-quick-panel="panel.title"
+    :data-quick-command="`action:${panel.appId}:${panel.action}`"
     :data-token="panel.key"
   >
     <button

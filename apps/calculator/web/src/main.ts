@@ -4,8 +4,8 @@ import ApplicationHeader from '@t-box/ui-kit/ApplicationHeader.vue'
 import { createApp, h } from 'vue'
 import CalculatorPage from './CalculatorPage.vue'
 import { ErrorCode } from './error-codes.js'
-import { restoreHistory } from './history'
-import { bindAutomation, bindHistory, runtime } from './runtime'
+import { connectHistory } from './history'
+import { bindAutomation, runtime } from './runtime'
 import './base.css'
 
 const node = document.getElementById('app')!
@@ -17,6 +17,8 @@ connectAppClient({
       throw ErrorCode.INTERNAL_EXPRESSION_REQUIRED()
     }
     runtime.kind = params.kind || 'scientific'
+    runtime.ans = params.ans
+    runtime.angle = params.angle
     runtime.expression = params.expression
     runtime.revision++
     return { filled: true }
@@ -25,15 +27,18 @@ connectAppClient({
   .then(async (connection) => {
     runtime.subject = connection.context.subject
     bindAutomation(connection.client)
-    bindHistory((records) =>
-      connection.client.storage.set('calculator.history.v1', records),
-    )
     const launch = { ...connection.context.params }
     if (launch.quickAction === 'calculate') {
       delete launch.quickAction
+      if (typeof launch.quickInput === 'string') {
+        launch.expression = launch.quickInput
+        delete launch.quickInput
+      }
     }
     const params = parseCalculatorParams(launch)
     runtime.kind = params.kind || 'scientific'
+    runtime.ans = params.ans
+    runtime.angle = params.angle
     runtime.expression = params.expression || ''
     const ownsNavigation = connection.context.supportsAppNavigation === true
     node.textContent = ''
@@ -61,10 +66,15 @@ connectAppClient({
         ]),
     }).mount(node)
     connection.ready({ resources: { releaseWhilePristine: !connection.context.windowState }, appNavigation: ownsNavigation })
-    const historyRevision = runtime.historyRevision
-    void connection.client.storage.get('calculator.history.v1').then((saved) => {
-      restoreHistory(connection.context.subject, saved, historyRevision)
-    }).catch(() => { /* Local backup and calculation remain usable. */ })
+    connectHistory(connection.client, connection.context.capabilities.includes('storage.prepend'))
+    connection.client.runtime.onNavigate((value) => {
+      const next = parseCalculatorParams(value)
+      runtime.kind = next.kind || 'scientific'
+      runtime.angle = next.angle
+      runtime.ans = next.ans
+      runtime.expression = next.expression || ''
+      runtime.revision++
+    })
     window.addEventListener('pagehide', () => connection.client.dispose(), {
       once: true,
     })

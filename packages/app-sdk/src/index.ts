@@ -31,6 +31,7 @@ import { createDeviceClient } from './device.js'
 import { SdkErrorCode } from './error-codes.js'
 import { createPermissions } from './permissions.js'
 import { AppSdkError } from './sdk-error.js'
+import { createSearchPanels } from './search-panel.js'
 import { createSettings } from './settings.js'
 import { createSystemEvents } from './system.js'
 
@@ -43,6 +44,7 @@ export type * from './database.js'
 export { SdkErrorCode } from './error-codes.js'
 
 export { AppSdkError } from './sdk-error.js'
+export type { SearchPanelRenderer } from './search-panel.js'
 export type { SettingEntry } from './settings.js'
 export type { SystemEvents } from './system.js'
 
@@ -109,6 +111,8 @@ export function createAppClient(transport: AppTransport) {
     }
   }
   const permissions = createPermissions(call)
+  const storageChanges = new Set<(key: string) => void>()
+  const panels = createSearchPanels(call)
   const commands = createCommands(call)
   const database = createDatabase(call, report)
   const settings = createSettings(call)
@@ -116,6 +120,17 @@ export function createAppClient(transport: AppTransport) {
   const stopShortcuts = transport.onShortcut?.(commands.shortcut)
   const stopListening = transport.listen((event) => {
     if (closed) {
+      return
+    }
+    if (event.name.startsWith('search.')) {
+      panels.receive(event.name, event.data)
+      return
+    }
+    if (event.name === 'storage.changed') {
+      const { key } = event.data as { key: string }
+      for (const listener of storageChanges) {
+        report(() => listener(key))
+      }
       return
     }
     if (event.name === 'database.changed') {
@@ -178,6 +193,8 @@ export function createAppClient(transport: AppTransport) {
       database.clear()
       permissions.clear()
       commands.clear()
+      panels.clear()
+      storageChanges.clear()
       settings.clear()
       for (const listener of stateListeners) {
         report(() => listener(event))
@@ -239,6 +256,8 @@ export function createAppClient(transport: AppTransport) {
     permissions.clear()
     stopShortcuts?.()
     commands.clear()
+    panels.clear()
+    storageChanges.clear()
     settings.clear()
     stopListening()
     transport.close()
@@ -333,6 +352,7 @@ export function createAppClient(transport: AppTransport) {
       clear: () => call<void>('dock.set', {}),
     },
     system: { subscribe: system.subscribe },
+    search: { registerPanel: panels.registerPanel },
     settings: { register: settings.register },
     commands: { register: commands.register },
     tasks: {
@@ -606,6 +626,14 @@ export function createAppClient(transport: AppTransport) {
     },
     database: { open: database.open },
     storage: {
+      onChange(listener: (key: string) => void) {
+        storageChanges.add(listener)
+        return () => storageChanges.delete(listener)
+      },
+      /** Atomic, most-recent-first list. The host owns bounds and serialization. */
+      prepend<T>(key: string, value: T, limit: number) {
+        return call<T[]>('storage.prepend', { key, value, limit })
+      },
       get<T>(key: string) {
         return call<T | null>('storage.get', { key })
       },
@@ -733,6 +761,10 @@ export type {
   InstalledApplicationAction,
   OpenWithInput,
   SafeAreaInsets,
+  SearchPanel,
+  SearchPanelAction,
+  SearchPanelNode,
+  SearchPanelRequest,
   SharedAction,
   ShortcutTemplateInput,
 } from '@t-box/app-contracts'

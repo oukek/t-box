@@ -1,0 +1,36 @@
+<style>
+  .card {
+    border-radius: 16px;
+    padding: 21px 24px;
+    color: white;
+    background: #285544;
+    display: grid;
+    gap: 12px;
+  }
+  .blue {
+    background: #254a76;
+  }
+  .caption {
+    font: 600 11px system-ui;
+    letter-spacing: 0.18em;
+    opacity: 0.72;
+  }
+  h1 {
+    font: 600 29px system-ui;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  button {
+    justify-self: start;
+    border: 1px solid #ffffff66;
+    padding: 6px 12px;
+    color: white;
+    background: #ffffff16;
+    border-radius: 8px;
+  }
+</style>
+<div class="card {{theme}}">
+  <div class="caption">PERSONAL CARD</div>
+  <h1>{{name}}</h1>
+  <button data-ark-action="switch">换个配色</button>
+</div>

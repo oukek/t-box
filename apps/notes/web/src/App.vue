@@ -114,7 +114,15 @@ function create() {
   query.value = ''
   const n: Note = { kind: 'note', id: crypto.randomUUID(), title: '', folder: folder.value === 'all' ? '' : folder.value, pinned: false, deleted: false, blocks: [{ id: crypto.randomUUID(), kind: 'paragraph', text: '', checked: false }] }
   if (props.params.quickAction === 'create') {
-    // Keep the untouched quick draft local to this view. The editor persists its first change.
+    // An untouched prefill stays local until the user chooses Done or starts editing.
+    const text = props.params.quickInput?.trim()
+    if (text) {
+      if (text.length <= 300) {
+        n.title = text
+      } else {
+        n.blocks[0]!.text = text
+      }
+    }
     records.set(n.id, { item: n, revision: 0, updated: new Date().toISOString() })
   } else {
     store.edit(n)
@@ -193,6 +201,10 @@ function trash() {
 }
 async function finishQuickNote() {
   const id = selected.value
+  const note = active.value
+  if (note && note.item.id === id && note.revision === 0 && !dirty.has(id) && (note.item.title.trim() || note.item.blocks.some((block) => block.text.trim()))) {
+    store.edit(note.item)
+  }
   if (dirty.has(id)) {
     await store.flush(id)
   }
@@ -405,7 +417,7 @@ onBeforeUnmount(() => {
       :quick="params.quickAction === 'create'"
       :note="active.item"
       :updated="active.updated"
-      :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : '已保存'"
+      :status="errors.has(active.item.id) ? '未保存' : dirty.has(active.item.id) ? '保存中…' : active.revision === 0 ? '未保存' : '已保存'"
       :purge-disabled="dirty.has(active.item.id) || loading || store.saving.has(active.item.id)"
       :can-open-window="canOpenWindow"
       :open-window-disabled="dirty.has(active.item.id)"

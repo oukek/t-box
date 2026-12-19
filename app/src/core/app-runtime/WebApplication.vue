@@ -682,4 +682,14 @@ iframe {
   text-align: center;
   font-size: 12px;
 }
+/* Give the notice its own space above the native view. A floating notice
+   would cut through its dialogs and obscure their primary actions. */
+.native-surface + .runtime-recovery {
+  position: static;
+  order: -1;
+  flex: none;
+  margin: 6px 10px;
+  padding: 3px 6px 3px 12px;
+  text-align: left;
+}
 </style>

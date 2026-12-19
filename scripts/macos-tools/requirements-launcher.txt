@@ -1,0 +1,2 @@
+# Optional authoring tool. The Mac client runs only the compiled module.
+pscript==0.8.1 --hash=sha256:bbae5fa9d585b3dc3f9fa3a5ddeb1e634cbdc90bd9637d082de015e25358c794

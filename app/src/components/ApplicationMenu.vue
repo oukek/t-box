@@ -111,6 +111,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside, true)
         role="menuitem"
         @click="showAbout"
       >关于 {{ title }}</button>
+      <button
+        v-if="brand && bridge"
+        role="menuitem"
+        @click="close(), bridge.postMessage({ method: 'quit' })"
+      >退出方舟</button>
     </div>
   </div>
 </template>

@@ -206,7 +206,7 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
       MainActor.assumeIsolated {
         guard shell.isLoading, let self else { return }
         #if os(macOS)
-          self.quick?.reset()
+          self.quick?.reset(reloading: true)
         #endif
         self.documentID = nil
         self.runtime.closeAll()
@@ -252,7 +252,7 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
       if let id = command["id"] as? String {
         if command["action"] as? String == "open", let title = command["panel"] as? String,
           let token = command["token"] as? String, let view = runtime.view(id) {
-          quick?.present(view, id: id, title: title, token: token)
+          quick?.present(view, id: id, title: title, token: token, command: command["panelCommand"] as? String)
         } else if quick?.panelID == id && command["action"] as? String == "close" {
           quick?.dismiss()
         }
@@ -265,6 +265,7 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
   @_cdecl("ark_attach_compositor")
   @MainActor
   public func attachCompositor(_ pointer: UnsafeMutableRawPointer) {
+    installWindowCloseShortcut()
     if #available(macOS 12, *) {
       let shell = Unmanaged<WKWebView>.fromOpaque(pointer).takeUnretainedValue()
       _ = WindowCompositor(shell: shell, origins: [URL(string: "tauri://localhost")!])

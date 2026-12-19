@@ -1,7 +1,7 @@
 import type { ApplicationManifest } from '@t-box/app-contracts'
-import { validQuickActions } from '@t-box/app-contracts'
+import { validQuickActions, validQuickInput } from '@t-box/app-contracts'
 
-export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string }
+export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, input?: { name: string, search: boolean, prefix?: string } }
 export const menuLabels = {
   search: '搜索框',
   apps: '应用入口',
@@ -23,17 +23,21 @@ export function menuOptions(saved?: Partial<MenuOptions>): MenuOptions {
 export function visibleEntry(row: Entry, menu: MenuOptions) {
   return !!row.appId && (row.action ? menu.actions : menu.apps)
 }
-export interface Preferences { enabled: boolean, menu: MenuOptions, pins?: string[], keys: Record<string, string> }
+export interface Preferences { enabled: boolean, menu: MenuOptions, pins?: string[], unbound?: string[], keys: Record<string, string> }
 export function entries(apps: readonly ApplicationManifest[], signedIn: boolean, grants: (id: string) => readonly string[] = () => []) {
   const rows: Entry[] = [{ id: 'menu', title: '打开快捷中心' }, { id: 'toggle', title: '显示或隐藏方舟' }]
   for (const app of apps) {
     const appId = app.id
     const icon = app.iconAsset?.split(';base64,')[1]
-    rows.push({ id: 'app:' + appId, title: app.name, appId, icon })
+    const iconVariant = app.iconVariant
+    rows.push({ id: 'app:' + appId, title: app.name, appId, icon, iconVariant })
     if (validQuickActions(app.quickActions)) {
       for (const { id, title, requiresLogin, requiredGrants } of app.quickActions) {
         if ((!requiresLogin || signedIn) && (!requiredGrants || requiredGrants.every((key) => grants(appId).includes(key)))) {
-          rows.push({ id: 'action:' + appId + ':' + id, title, appId, action: id, icon })
+          const input = validQuickInput(app.quickInput, app.quickActions) && app.quickInput.action === id
+            ? { name: app.name, search: signedIn && !!app.quickInput.search }
+            : undefined
+          rows.push({ id: 'action:' + appId + ':' + id, title, appId, action: id, icon, iconVariant, ...(input && { input }) })
         }
       }
     }
@@ -69,8 +73,20 @@ export function readPreferences(raw: string | null): Preferences {
         keys[id] = key
       }
     }
-    return { menu: menuOptions(data.menu), enabled: data.enabled !== false, pins: Array.isArray(data.pins) ? [...new Set<string>(data.pins.filter((id: unknown) => typeof id === 'string'))] : undefined, keys }
+    const unbound = Array.isArray(data.unbound)
+      ? data.unbound.filter((id: unknown) => typeof id === 'string' && id.length <= 128 && !keys[id]).slice(0, 64)
+      : []
+    return { ...(unbound.length && { unbound }), menu: menuOptions(data.menu), enabled: data.enabled !== false, pins: Array.isArray(data.pins) ? [...new Set<string>(data.pins.filter((id: unknown) => typeof id === 'string'))] : undefined, keys }
   } catch {
     return { menu: menuOptions(), enabled: true, keys: {} }
+  }
+}
+
+export function fillDefaultKeys(prefs: Preferences, commands: readonly Entry[]) {
+  for (const { id, defaultKey } of commands) {
+    if (validStoredKey(defaultKey) && !prefs.keys[id] && !prefs.unbound?.includes(id) &&
+      !Object.values(prefs.keys).includes(defaultKey) && Object.keys(prefs.keys).length < 64) {
+      prefs.keys[id] = defaultKey
+    }
   }
 }

@@ -9,6 +9,8 @@ const props = defineProps<{
   open: boolean
   title: string
   busy?: boolean
+  /** The enclosing window provides the visible title, drag region and close control. */
+  windowContent?: boolean
   fullHeight?: boolean
   compact?: boolean
   desktopModal?: boolean
@@ -25,7 +27,7 @@ const { dialog, closed, target } = useDialog(() => props.open, { opened: () => e
       ref="dialog"
       v-bind="$attrs"
       class="sheet-dialog"
-      :class="{ 'sheet-full-height': fullHeight, 'sheet-compact': compact, 'sheet-desktop-modal': desktopModal, 'sheet-bottom': bottom }"
+      :class="{ 'sheet-window-content': windowContent, 'sheet-full-height': fullHeight, 'sheet-compact': compact, 'sheet-desktop-modal': desktopModal, 'sheet-bottom': bottom }"
       :aria-label="title"
       @cancel="
         (event) => handleDialogCancel(event, dialog, busy, () => emit('close'))
@@ -33,7 +35,7 @@ const { dialog, closed, target } = useDialog(() => props.open, { opened: () => e
       @close="closed"
       @click.stop="(event) => event.target === dialog && !busy && emit('close')"
     >
-      <header class="sheet-heading">
+      <header v-if="!windowContent" class="sheet-heading">
         <h2>{{ title }}</h2>
         <button
           class="icon-button"
@@ -213,6 +215,22 @@ const { dialog, closed, target } = useDialog(() => props.open, { opened: () => e
   .sheet-desktop-modal .sheet-body {
     padding: 16px 20px 20px;
   }
+}
+.sheet-dialog.sheet-window-content {
+  width: 100%;
+  height: var(--dialog-height, 100dvh);
+  max-height: var(--dialog-height, 100dvh);
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+.sheet-window-content .sheet-body {
+  flex: 1;
+  padding-top: 16px;
+}
+.sheet-window-content .sheet-body,
+.sheet-window-content .sheet-footer {
+  padding-inline: max(16px, (100% - 680px) / 2);
 }
 </style>
 

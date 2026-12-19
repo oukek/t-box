@@ -48,6 +48,7 @@ pnpm dev
 | [admin](admin)、[api](api) | 管理后台、Fastify API、数据存储及后台任务 |
 | [apps](apps)、[extensions](extensions) | 独立应用工作区与浏览器扩展 |
 | [packages](packages)、[shared](shared) | 应用 SDK、UI 组件、公共协议与类型 |
+| [tools/ark](tools/ark)、[AI Skill](skills/ark-launcher-plugin/SKILL.md) | [macOS 快速启动插件开发](docs/macos-launcher-plugins.md)，可用 `pnpm ark doctor` 检查环境 |
 | [deploy](deploy)、[scripts](scripts) | 部署配置、本地开发及构建工具 |
 
 平台开发从 [系统架构](docs/architecture.md)、[应用目录与职责](docs/apps-layout.md)、[统一应用 SDK](docs/application-sdk.md) 和 [原生端开发](capacitor/README.md) 开始。代码检查使用 `pnpm check`，生产构建使用 `pnpm build`。仅构建宿主与应用前端时使用 `pnpm run pack`；`pnpm pack` 会生成 npm 分发压缩包。

@@ -176,11 +176,79 @@ quickActions: [
 
 - 每个应用最多声明 12 项。标识使用小写英文字母开头，后接小写字母、数字、下划线或连字符，总长不超过 64。标题不超过 32 个字符。动作只声明入口，不能指定外部 URL、脚本或键位。
 - 启动时读取 `connection.context.params.quickAction`。应用处理已知标识，再按自己的路由规则校验其他参数。展示编辑页前仍要核对业务权限。用户确认后才写入数据。
-- 快捷浮窗使用单独的 SDK 会话。通过 `ready({ beforeSystemUpdate })` 或现有的关闭检查保护未保存内容。完成或取消后调用 `client.navigation.back()` 关闭浮窗。该窗口不参与桌面会话恢复。
+- 快捷浮窗使用单独的 SDK 会话。通过 `ready({ beforeSystemUpdate })` 或现有的关闭检查保护未保存内容。完成或取消后调用 `client.navigation.back()` 关闭浮窗。用户点击关闭或在浮窗按 ⌘Q 时直接销毁该浮窗，不等待保存检查，也不自动提交。需要保留的草稿应由应用在编辑时保存。该窗口不参与桌面会话恢复。
 - 目前同一时间保留一个快捷浮窗。重复触发会激活当前窗口，切换到其他快捷动作前先结束正在编辑的内容。独立 WebView 不可用时，宿主在主窗口中展示应用。
 - 仅 macOS 原生客户端提供「设置 → 菜单栏与快捷键」，也可以从主窗口的方舟菜单进入。菜单栏图标、弹窗内容、星标顺序和全局快捷键保存在本机并区分方舟账号。
-- 搜索可找到已开启类别中未加星标的入口。隐藏图标时暂停打开快捷中心的组合键，应用和操作的快捷键继续生效。关闭主窗口后仍能使用，退出方舟后释放。
+- 搜索可找到已开启类别中未加星标的入口。隐藏图标时暂停打开快捷中心的组合键，应用和操作的快捷键继续生效。主窗口按 ⌘Q 或点关闭按钮会隐藏窗口，快捷键仍能使用。通过方舟菜单或菜单栏弹窗退出后释放。
 - macOS 13 及以上的已打包客户端可以设置登录时自动启动。登录项属于当前 Mac 用户，与方舟账号无关。若系统要求批准，可从设置跳转到系统登录项，切回方舟后刷新状态。
+
+### 自定义搜索面板
+
+Web、iOS、iPadOS 和桌面客户端共用应用内全局搜索。Mac 的系统快捷键还可以打开同一应用提供的原生面板。应用自己定义内容、布局、按钮和回填逻辑，宿主处理输入、焦点、剪贴板、导航和窗口隔离。
+
+应用首屏挂载后先发 `ready()`，再按能力注册。注册生效时，在全局搜索中点击应用旁的「展开面板」，或输入应用名或应用 ID、空格和内容。动态提供者只接收用户明确指定给本应用的内容。示例可参考[单位换算](../apps/converter/web/src/searchPanel.ts)。
+
+```ts
+import type { SearchPanelRenderer } from '@t-box/app-sdk'
+
+const preview: SearchPanelRenderer = ({ query, action, fields, signal }) => {
+  const value = action === 'update' ? fields.note ?? '' : query
+  return {
+    view: {
+      kind: 'column',
+      children: [
+        { kind: 'field', id: 'note', text: '内容', value },
+        { kind: 'card', children: [{ kind: 'text', style: 'title', text: value || '输入文本' }] },
+        { kind: 'row', children: [
+          { kind: 'button', text: '更新预览', action: 'update' },
+          { kind: 'button', text: '打开应用', action: 'open' },
+        ] },
+      ],
+    },
+    primary: 'update',
+    alternate: 'open',
+    actions: [
+      { id: 'update', type: 'callback', title: '更新预览' },
+      { id: 'open', type: 'open', title: '打开应用', params: { query: value } },
+    ],
+  }
+}
+
+if (connection.context.capabilities.includes('search.registerPanel')) {
+  const unregister = await connection.client.search.registerPanel(preview)
+  // 入口不再可用时调用 await unregister()。
+}
+```
+
+- 回调可以异步返回。把 `signal` 传给可取消的查询。输入变化、面板关闭、撤权、窗口销毁或切换账号时，宿主取消旧请求。单次等待上限为 2.5 秒。预览过程避免写入业务数据、提交订单或计费。
+- 每个窗口可注册一次，重复注册会失败。多窗口优先选择前台窗口，其次选择最近注册的存活窗口。注册绑定账号、应用、版本和安装代次。应用尚未启动或注册已失效时，保留常规搜索和打开应用入口。
+- 可用 `column`、`row`、`split`、`list`、`card` 组合布局。`text` 支持正文、标题、说明和强调样式。`field` 提交字符串值。`result` 展示重点结果，`item` 展示可选行，两者都可绑定动作。树最多 9 层、100 个节点、12 个字段、32 个动作。应用仅传递数据，不能注入脚本、样式、HTML 或其他应用的组件。
+- `primary` 和 `alternate` 分别绑定回车和 Shift+回车。中文输入法组词时，回车用于选择候选字。按钮和快捷键只能触发当前面板声明的动作。`callback` 带回动作 ID 和当前字段，应用重新返回视图。`fill` 将文本放回本应用的搜索输入，`copy` 复制指定文本，`open` 只打开本应用且参数仍需通过应用的导航校验，`close` 收起面板。Mac 上 `open` 可带 `quick: true` 请求相应快捷窗口，无对应入口时打开常规窗口。
+- 需要在应用还没启动时本机处理的内置应用，可在应用自己的 shell 模块提供 `searchPanel`。只有随宿主构建的受信模块可声明隐式匹配规则，动态应用和插件都不能拦截任意搜索文本。参考[计算器面板](../apps/calculator/shell/src/searchPanel.ts)。应用不在宿主维护业务分支。
+- 完整类型见[面板契约](../packages/app-contracts/src/search-panel.ts)。Mac 插件使用[插件协议](macos-launcher-plugins.md)，共用上述布局组件，独立管理本地权限。
+
+#### 本机列表与跨窗口更新
+
+具有存储权限的应用可用 `client.storage.prepend(key, value, limit)` 将一条记录加入本机列表头部，返回保留后的列表。上限为 1 至 256 条，超出单键容量时先移除最早的记录。通过 `client.storage.onChange(key => { ... })` 订阅变更，返回值用于取消订阅。事件只携带本应用当前账号的键名，需要内容时再用 `get` 读取。旧宿主须先检测 `storage.prepend`，不可用时沿用原有读写。计算器、快捷计算窗和搜索面板用同一键保存本机最近 20 次计算，预览不会写入。
+
+### 快速启动与输入预填
+
+Mac 上默认按 ⌃⌘空格打开[快速启动](macos-launcher-design.md)。支持参数的应用在 manifest 顶层增加 `quickInput`，指向已声明的快捷动作。每个应用可指定一个接收文字的动作。只需要预填时可省略 `search`。
+
+```ts
+export const quickEntries = {
+  quickActions: [
+    { id: 'create', title: '新建记录', requiresLogin: true, requiredGrants: ['api.request'] },
+  ],
+  quickInput: { action: 'create', search: true },
+}
+```
+
+- 输入「应用名或应用 ID 空格 内容」会生成预填入口。只有声明 `search: true`、已登录且有可用搜索提供器时，才会在当前应用内检索内容。输入「动作标题 空格 内容」只预填。没有对应能力的旧版本仍然可以打开普通入口。
+- 应用先判断 `connection.context.params.quickAction`，再读取可选的 `connection.context.params.quickInput`。输入上限为 1024 个 UTF-16 代码单元。应用自行校验并解释参数，显示待确认的内容。应避免因预览和预填直接写入、发送或产生费用。
+- 内容搜索使用 `GET /host/search/:appId`，最多 100 个 UTF-16 代码单元。由应用的 `ApplicationSearchProvider` 在当前账号范围内查询。打开经 `POST /host/search/open` 复核权限与目标。旧服务不支持定向搜索时保留新建入口，不会将内容转发给其他应用。
+- 需要本机预览时，应用的 shell 模块可导出 `QuickPreview`，由 Mac 入口 `app/src/applications/quickPreviews.ts` 静态装配。同步的 `render(input)` 返回可选的 `detail` 和 `copy`。后者表示可由用户选择复制的结果。可选的 `prefix` 用于本地符号触发，如计算器的 `=`。预览函数应保持纯计算，不读写业务数据或发起网络请求。
+- [本地插件](macos-launcher-plugins.md)与应用入口相互独立。插件只能读取自身参数和获准的数据，不能访问宿主的 SDK 会话或应用搜索结果。
 
 ## 窗口命令与快捷键
 

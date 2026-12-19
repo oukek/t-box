@@ -7,6 +7,23 @@ struct QuickRow: Identifiable, Decodable {
   let shortcut: String
   let pinned: Bool
   let icon: String?
+  let iconVariant: String?
+  let input: LauncherInput?
+
+  // Use the manifest presentation hint, independent of application identity.
+  var artwork: String? {
+    guard iconVariant == "calendar" else { return icon }
+    let day = Calendar(identifier: .gregorian).component(.day, from: Date())
+    let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="15" fill="white"/>
+      <path d="M0 20V15A15 15 0 0 1 15 0H49A15 15 0 0 1 64 15V20Z" fill="#e8867d"/>
+      <text x="32" y="14" font-size="11" fill="white" text-anchor="middle">日历</text>
+      <text x="32" y="52" font-size="30" font-weight="500" fill="#29364c" text-anchor="middle">\(day)</text>
+    </svg>
+    """
+    return Data(svg.utf8).base64EncodedString()
+  }
 }
 
 final class QuickMenuState: ObservableObject {
@@ -30,6 +47,12 @@ struct QuickMenu: View {
       HStack {
         Text("方舟").font(.headline)
         Spacer()
+        Button { state.choose?("launcher") } label: {
+          Label("快速启动", systemImage: "magnifyingglass").font(.callout)
+        }.help("搜索本机与方舟应用")
+        Button { state.choose?("plugins") } label: {
+          Image(systemName: "puzzlepiece.extension")
+        }.help("快速启动插件")
         Button { state.choose?("configure") } label: { Image(systemName: "gearshape") }.help("菜单栏与快捷键")
       }
       if state.searchable {
@@ -69,7 +92,7 @@ private struct QuickMenuButton: View {
   var body: some View {
     Button(action: run) {
       HStack(spacing: 10) {
-        if let icon = row.icon, let data = Data(base64Encoded: icon), let image = NSImage(data: data) {
+        if let icon = row.artwork, let data = Data(base64Encoded: icon), let image = NSImage(data: data) {
           Image(nsImage: image).resizable().scaledToFit().frame(width: 26, height: 26).cornerRadius(6)
         } else {
           Image(systemName: row.id.hasPrefix("app:") ? "square.grid.2x2" : "bolt.fill")

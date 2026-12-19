@@ -1,8 +1,8 @@
-import type { ClientApplicationModule } from '@t-box/app-shell-sdk'
+import type { ClientApplicationModule, QuickPreview } from '@t-box/app-shell-sdk'
 import type { Component } from 'vue'
 import { APPLICATION_CONTRACT_VERSION } from '@t-box/app-contracts'
 import { createShellApplication } from '@t-box/app-shell-sdk'
-import { calendarClientInteractions, calendarManifest, parseCalendarParams } from '@t-box/calendar-contracts'
+import { calendarClientInteractions, calendarManifest, parseCalendarParams, quickEvent } from '@t-box/calendar-contracts'
 import { reminderHostAction } from '@t-box/device-reminders/bridge'
 import { validateSyncArguments } from '@t-box/device-reminders/deviceReminders'
 import { defineAsyncComponent } from 'vue'
@@ -29,5 +29,17 @@ export function createCalendarShellModule(load: () => Promise<{ default: Compone
         application.client.dispose()
       }
     }, cancelInteractions: ports.cancel },
+  }
+}
+
+export function calendarQuickPreview(): QuickPreview {
+  return {
+    appId: calendarManifest.id,
+    render(input) {
+      const now = new Date()
+      const localDay = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
+      const event = quickEvent(input, localDay)
+      return { detail: event.start ? [event.start.replace('T', ' '), event.title].filter(Boolean).join(' · ') : input }
+    },
   }
 }

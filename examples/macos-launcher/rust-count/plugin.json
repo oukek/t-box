@@ -1,0 +1,11 @@
+{
+  "id": "ark.example.count",
+  "name": "字符统计",
+  "description": "统计当前输入的 Unicode 字符数，回车复制。",
+  "version": "1.0.0",
+  "keyword": "字数",
+  "aliases": ["count"],
+  "runtime": "wasm",
+  "entry": "count.wasm",
+  "permissions": ["clipboard.write"]
+}

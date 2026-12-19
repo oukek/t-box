@@ -3,10 +3,10 @@ import { APP_PROTOCOL, APP_SDK_VERSION, validateRelease } from '@t-box/app-contr
 import { localCatalogKey } from '../localAccount'
 
 const baseMethods: readonly HostMethod[] = ['runtime.context', 'auth.session', 'navigation.back', 'navigation.open']
-const storageMethods: readonly HostMethod[] = ['storage.get', 'storage.set', 'storage.remove']
+const storageMethods: readonly HostMethod[] = ['storage.get', 'storage.set', 'storage.remove', 'storage.prepend']
 /** This allowlist is host policy, independent of any application's business logic. */
 export function isLocalMethod(method: HostMethod) {
-  return ['database.sync', 'database.request', 'system.observe', 'settings.register', 'settings.unregister', 'dock.set', 'commands.register', 'commands.unregister', 'commands.shortcut', 'navigation.openWindow', 'navigation.setRestorePoint', 'files.present', 'clipboard.access', 'cooperation.register', 'cooperation.unregister', 'cooperation.openWith', 'links.openWith', 'shares.take', 'shares.ack', 'workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove'].includes(method) || (method.startsWith('device.') && method !== 'device.reminders') || baseMethods.includes(method) || storageMethods.includes(method)
+  return ['search.registerPanel', 'search.unregisterPanel', 'search.respond', 'database.sync', 'database.request', 'system.observe', 'settings.register', 'settings.unregister', 'dock.set', 'commands.register', 'commands.unregister', 'commands.shortcut', 'navigation.openWindow', 'navigation.setRestorePoint', 'files.present', 'clipboard.access', 'cooperation.register', 'cooperation.unregister', 'cooperation.openWith', 'links.openWith', 'shares.take', 'shares.ack', 'workspace.state', 'workspace.check', 'drafts.list', 'drafts.save', 'drafts.remove'].includes(method) || (method.startsWith('device.') && method !== 'device.reminders') || baseMethods.includes(method) || storageMethods.includes(method)
 }
 export function resolveLocalLaunch(entries: readonly MarketEntry[], appId: string, platform: AppPlatform) {
   const entry = entries.find((item) => item.release.appId === appId)

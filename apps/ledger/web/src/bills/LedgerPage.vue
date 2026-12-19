@@ -28,6 +28,7 @@ import { useLedger } from './useLedger'
 
 const props = defineProps<{
   quickEntry?: boolean
+  quickInput?: string
   ledgerId: string
   canWrite: boolean
   canManage: boolean
@@ -101,6 +102,7 @@ const {
   entryType,
   ready,
   selectMode,
+  prefillQuickEntry,
   keepManual,
   description,
   image,
@@ -219,6 +221,10 @@ watch([() => props.canWrite, () => allCategories.value.length], ([allowed, count
   if (allowed && count && props.quickEntry && !startedQuickEntry) {
     startedQuickEntry = true
     void openEditor()
+    const input = props.quickInput?.trim()
+    if (input) {
+      prefillQuickEntry(input)
+    }
   }
 }, { immediate: true })
 watch(editorOpen, (open) => {
@@ -603,6 +609,7 @@ onMounted(async () => {
   />
   <BottomSheet
     :open="editorOpen"
+    :window-content="quickEntry"
     :title="editingId ? '编辑账单' : reviewing ? '核对账单' : '记一笔'"
     :busy="saving || categorySaving || uploadingAttachments || recognizing"
     full-height

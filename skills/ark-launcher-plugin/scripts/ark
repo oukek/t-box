@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+skill="$(cd -P "$(dirname "$0")/.." && pwd -P)"
+if [ -z "${ARK_HOME:-}" ]; then
+  if [ -f "$skill/tools/ark/cli.mjs" ]; then
+    ARK_HOME="$skill"
+  else
+    ARK_HOME="$(cd -P "$skill/../.." && pwd -P)"
+  fi
+fi
+if [ ! -x "$ARK_HOME/tools/ark/bin/ark" ] || [ ! -f "$ARK_HOME/tools/ark/cli.mjs" ]; then
+  echo "请解压完整方舟插件开发包，或将 ARK_HOME 指向包含 tools/ark 的方舟仓库根目录。" >&2
+  exit 1
+fi
+exec "$ARK_HOME/tools/ark/bin/ark" "$@"

@@ -2,7 +2,7 @@
 import type { AppWindow } from '../windows/windowWorkspace'
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { applicationShortcut } from '@t-box/app-contracts'
-import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import AssistantHost from '../../../features/assistant/AssistantHost.vue'
 import { localApplications } from '../../app-runtime/localApplications'
 import { commandsFor } from '../../commands/registry'
@@ -16,7 +16,6 @@ import { defaultStatusColor, needsLightContent, windowStatusColors } from '../..
 import { hasWindowBar } from '../../viewport'
 import ApplicationManager from '../management/ApplicationManager.vue'
 import { bridge } from '../quick/panel'
-import QuickCenter from '../quick/QuickCenter.vue'
 import { useDesktopWindows } from '../windows/useDesktopWindows'
 import CompactWindowSwitcher from './CompactWindowSwitcher.vue'
 import DesktopDock from './DesktopDock.vue'
@@ -27,6 +26,8 @@ import { useDesktopAssistant } from './useDesktopAssistant'
 import WindowOverview from './WindowOverview.vue'
 import WindowStack from './WindowStack.vue'
 
+const QuickCenter = import.meta.env.MODE === 'desktop' && bridge ? defineAsyncComponent(() => import('../quick/QuickCenter.vue')) : null
+const topbar = useTemplateRef<InstanceType<typeof DesktopTopbar>>('topbar')
 const desktopShell = !!window.__TBOX_DESKTOP_KEY__
 const isWebHost = !window.Capacitor?.isNativePlatform?.()
 const { assistantDock, assistantDockStyle, assistantFullscreen, assistantAvailable } = useDesktopAssistant(isWebHost, desktopShell)
@@ -99,7 +100,8 @@ if (isNativeIos()) {
 
 <template>
   <QuickCenter
-    v-if="bridge"
+    v-if="QuickCenter"
+    :topbar="topbar?.topbar"
     :windows="windows"
     :launch="openPinnedApplication"
   />
@@ -127,6 +129,7 @@ if (isNativeIos()) {
       @click.prevent="workspace?.focus()"
     >跳到主要内容</a>
     <DesktopTopbar
+      ref="topbar"
       :active-id="activeId"
       :is-web-host="isWebHost"
       :desktop-shell="desktopShell"

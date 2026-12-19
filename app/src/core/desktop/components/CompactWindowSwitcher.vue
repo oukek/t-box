@@ -26,7 +26,7 @@ defineExpose({ bounds: () => switcher.value?.bounds() })
 </script>
 
 <template>
-  <AppSwitcher ref="switcher">
+  <AppSwitcher ref="switcher" :compact="!!activeKey">
     <button
       class="switch-desktop"
       aria-label="窗口总览"

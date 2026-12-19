@@ -591,6 +591,7 @@ export class ApplicationPublishing {
           version: b.version as string,
           skillIds: base?.manifest.skillIds || [],
           ...(base?.manifest.quickActions && { quickActions: base.manifest.quickActions }),
+          ...(base?.manifest.quickInput && { quickInput: base.manifest.quickInput }),
         },
         platforms: base?.platforms || ['web', 'android', 'ios'],
         runtime:

@@ -30,8 +30,9 @@ export class ApplicationSearch {
     return { releaseId: release.releaseId, generation: installation.generation }
   }
 
-  async find(userId: string, query: string, platform: AppPlatform, signal: AbortSignal) {
-    const groups = await Promise.all([...this.providers.values()].map(async (provider) => {
+  async find(userId: string, query: string, platform: AppPlatform, signal: AbortSignal, target?: string) {
+    const providers = [...this.providers.values()].filter((provider) => target === undefined || provider.appId === target)
+    const groups = await Promise.all(providers.map(async (provider) => {
       const { appId } = provider
       const accountScope = this.platform.subject(userId, appId)
       try {
@@ -89,14 +90,15 @@ function validPlatform(value: unknown): value is AppPlatform {
 }
 
 export function registerApplicationSearch(app: FastifyInstance, search: ApplicationSearch, actor: (authorization: string | undefined) => Promise<Actor>) {
-  app.get<{ Querystring: { q?: string, platform?: string } }>('/api/v1/host/search', { config: { rateLimit: { max: 90, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.get<{ Querystring: { q?: string, platform?: string }, Params: { appId?: string } }>('/api/v1/host/search/:appId?', { config: { rateLimit: { max: 90, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { q, platform } = req.query
-    if (typeof q !== 'string' || !q.trim() || q.length > applicationSearchQueryLimit || !validPlatform(platform)) {
+    const { appId } = req.params
+    if (typeof q !== 'string' || !q.trim() || q.length > applicationSearchQueryLimit || !validPlatform(platform) || (appId !== undefined && !validId(appId))) {
       throw ErrorCode.INVALID_APP_INVOCATION('搜索参数无效')
     }
     const account = await actor(req.headers.authorization)
     reply.header('Cache-Control', 'no-store')
-    return { data: await search.find(account.user.id, q.trim(), platform, req.signal) }
+    return { data: await search.find(account.user.id, q.trim(), platform, req.signal, appId) }
   })
   app.post<{ Body: SearchResultBinding & { platform: AppPlatform } }>('/api/v1/host/search/open', { bodyLimit: 2048 }, async (req, reply) => {
     const value = req.body

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+root="$(cd "$(dirname "$0")/../../.." && pwd -P)"
+# Resolve the repo's .node-version, then run in the caller's project.
+runtime="$(cd "$root" && node -p 'process.execPath')"
+if ! "$runtime" -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major>24 || (major===24 && minor>=15) ? 0 : 1)'; then
+  echo "方舟插件开发工具需要 Node.js 24.15 或更高版本。当前 $("$runtime" -v)，请按方舟仓库 .node-version 切换。" >&2
+  exit 1
+fi
+exec "$runtime" "$root/tools/ark/cli.mjs" "$@"

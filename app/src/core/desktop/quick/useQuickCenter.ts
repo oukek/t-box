@@ -1,17 +1,23 @@
 import type { AppWindow } from '../windows/windowWorkspace'
 import type { Entry, Preferences } from './model'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { prepareApplicationForClose } from '../../app-runtime/bridge'
+import { previewFor } from '../../../applications/quickPreviews'
 import { appCatalog, isInstalled } from '../../app-runtime/catalog'
 import { hostCompatible, isDiscoverable } from '../../app-runtime/entryPoints'
 import { applications } from '../../applications'
 import { dockStatus } from '../../dock/status'
+import { openApplication } from '../../navigation'
+import { createPanelSession } from '../../search-panels/session'
+import { currentPanelSource, panelSources } from '../../search-panels/sources'
 import { identity } from '../../session'
-import { entries, formatKey, readPreferences, visibleEntry } from './model'
+import { currentSearchApplication, resolveSearchResult, searchApplications } from '../applicationSearch'
+import { entries, fillDefaultKeys, formatKey, readPreferences, visibleEntry } from './model'
 import { bridge, panel } from './panel'
+import { quickQueries } from './query'
 
 export function useQuickCenter(windows: () => AppWindow[], launch: (appId: string) => void) {
   const settings = ref(false)
+  const tab = ref<'通用' | '弹窗内容' | '全局快捷键'>('通用')
   const notice = ref('')
   const startup = ref('')
   const checking = ref(false)
@@ -20,8 +26,17 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
   const owner = computed(() => identity.user ? 'user:' + identity.user.id : 'guest')
   const storageKey = computed(() => 'ark.mac.quick.v1:' + owner.value)
   const scope = ref('')
-  const rows = computed(() => entries(applications.value.filter(({ id }) =>
-    isInstalled(id) && hostCompatible(id) && isDiscoverable(id)), !!identity.user, (id) => appCatalog.entries.find((entry) => entry.release.appId === id)?.installation?.grants ?? []))
+  const nativeCommands = ref<Entry[]>([])
+  const rows = computed(() => [...nativeCommands.value, ...entries(applications.value.filter(({ id }) =>
+    isInstalled(id) && hostCompatible(id) && isDiscoverable(id)), !!identity.user, (id) => appCatalog.entries.find((entry) => entry.release.appId === id)?.installation?.grants ?? [])])
+  const queries = quickQueries({
+    entry: (id) => rows.value.find((row) => row.id === id),
+    current: (result) => !!currentSearchApplication(result),
+    search: searchApplications,
+    resolve: resolveSearchResult,
+    open: openApplication,
+    preview: (appId, input) => previewFor(appId)?.render(input),
+  })
   const pins = computed(() => prefs.value.pins ?? [
     ...rows.value.filter((row) => row.action).map((row) => row.id),
     ...rows.value.filter((row) => row.appId && !row.action).slice(0, 5).map((row) => row.id),
@@ -39,16 +54,32 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
         keys[row.id] = key
       }
     }
-    const items = ordered.value.filter((row) => visibleEntry(row, menu)).map((row) => {
+    const items = ordered.value.filter((row) => row.appId).map((row) => {
       const status = dockStatus(windows().filter((item) => item.appId === row.appId).sort((a, b) => b.order - a.order))
-      return { id: row.id, title: row.title, icon: row.icon, detail: row.action
+      const source = panelSources.value.find((source) => source.appId === row.appId)
+      const custom = source && (row.input || (!row.action && !rows.value.some((item) => item.appId === row.appId && item.input)))
+      const input = custom
+        ? { name: source.name, prefix: source.prefix, pattern: source.pattern, panel: true, panelId: source.panelId, search: false }
+        : row.input && { ...row.input, prefix: previewFor(row.appId!)?.prefix }
+      return { id: row.id, title: row.title, icon: row.icon, iconVariant: row.iconVariant, input, detail: row.action
         ? ''
         : [
             menu.unread && status.unread ? status.unread + ' 条未读' : '',
             menu.progress && status.detail,
           ].filter(Boolean).join('，'), pinned: pins.value.includes(row.id), shortcut: menu.shortcuts ? formatKey(keys[row.id]) : '' }
     })
-    return { method: 'sync', scope: scope.value, enabled: prefs.value.enabled, keys, menu, rows: items }
+    const visible = new Set(ordered.value.filter((row) => visibleEntry(row, menu)).map((row) => row.id))
+    return {
+      method: 'sync',
+      owner: owner.value,
+      revision: appCatalog.revision,
+      scope: scope.value,
+      enabled: prefs.value.enabled,
+      keys,
+      menu,
+      rows: items.filter((row) => visible.has(row.id)),
+      additional: items.filter((row) => !visible.has(row.id)),
+    }
   })
   let serial = 0
   let pending: { id: string, old?: string } | undefined
@@ -95,6 +126,15 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
         }
         notice.value = '系统或其他软件已占用这个组合键，请换一个'
       }
+      if (change && !failed.includes(change.id) && nativeCommands.value.some((row) => row.id === change.id && row.defaultKey)) {
+        const disabled = new Set(prefs.value.unbound)
+        if (prefs.value.keys[change.id]) {
+          disabled.delete(change.id)
+        } else {
+          disabled.add(change.id)
+        }
+        prefs.value.unbound = [...disabled]
+      }
       save()
     } catch {
       if (ticket === serial) {
@@ -122,27 +162,17 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
   }
   window.addEventListener('focus', refreshStartup)
   function configure() {
+    tab.value = '通用'
     settings.value = true
     void loginItem()
   }
-  async function close(key: string) {
-    if (panel.value?.key !== key) {
-      return
-    }
-    try {
-      await prepareApplicationForClose(key)
-      if (panel.value?.key === key) {
-        panel.value = undefined
-      }
-    } catch {
-      if (panel.value?.key === key && panel.value.fallback) {
-        notice.value = '请先保存或取消当前编辑'
-      } else if (panel.value?.key === key) {
-        void bridge?.postMessage({ method: 'blocked' })
-      }
+  // Quick panels are disposable. Normal desktop windows retain their save checks.
+  function close(key: string) {
+    if (panel.value?.key === key) {
+      panel.value = undefined
     }
   }
-  function run(row: Entry) {
+  function run(row: Entry, input?: string, params?: Record<string, string>) {
     if (!row.appId || !isInstalled(row.appId) || !hostCompatible(row.appId)) {
       return
     }
@@ -153,22 +183,76 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     }
     if (panel.value) {
       void bridge?.postMessage({ method: panel.value.fallback ? 'show' : 'raise' })
-      if (panel.value.appId !== row.appId || panel.value.action !== row.action) {
+      if (input || panel.value.appId !== row.appId || panel.value.action !== row.action) {
         void bridge?.postMessage({ method: 'blocked' })
       }
       return
     }
-    panel.value = { key: crypto.randomUUID(), appId: row.appId, action: row.action, title: row.title, params: { quickAction: row.action }, revision: 1, focused: true, fallback: false }
+    panel.value = { key: crypto.randomUUID(), appId: row.appId, action: row.action, title: row.title, params: { ...params, quickAction: row.action, ...(row.input && input && { quickInput: input }) }, revision: 1, focused: true, fallback: false }
   }
-  const host = window as Window & { __arkQuick?: (source: string, id: string, token: string) => void }
-  host.__arkQuick = (source, id, token) => {
-    if (source !== scope.value || !identity.ready) {
+  const searchPanel = createPanelSession({
+    current: (source) => !!scope.value && currentPanelSource(source),
+    invalidate() {
+      void bridge?.postMessage({ method: 'refreshPanel', scope: scope.value }).catch(() => {})
+    },
+    saveFailed() {
+      void bridge?.postMessage({ method: 'panelSaveFailed', scope: scope.value }).catch(() => {})
+    },
+    async open(appId, params, quick) {
+      const row = rows.value.find((entry) => entry.appId === appId && entry.input)
+      if (quick && row) {
+        run(row, undefined, params)
+      } else {
+        await openApplication({ appId, params })
+        await bridge?.postMessage({ method: 'show' })
+      }
+    },
+    // AppKit writes the pasteboard inside the user gesture before acknowledging the action.
+    async copy() {
+      throw new DOMException('未收到系统剪贴板确认', 'NotAllowedError')
+    },
+  })
+  watch(panelSources, searchPanel.discardStaleSource, { flush: 'sync' })
+  const host = window as Window & {
+    __arkQuick?: (source: string, id: string, token: string, input?: string) => void
+    __arkQuery?: (source: string, method: string, id: string, term: string) => unknown
+  }
+  host.__arkQuery = (source, method, id, term) => {
+    if (!source || source !== scope.value || !identity.ready) {
+      return false
+    }
+    switch (method) {
+      case 'panel': {
+        const source = panelSources.value.find((item) => item.panelId === id)
+        return source && searchPanel.render(source, term)
+      }
+      case 'panelAction': {
+        const action = JSON.parse(term) as { id: string, fields: unknown, copied?: boolean }
+        return searchPanel.invoke(id, action.id, action.fields, action.copied === true)
+      }
+      case 'panelCancel':
+        searchPanel.clear()
+        return true
+      case 'preview': return queries.preview(id, term)
+      case 'search': return queries.search(id, term)
+      case 'open': return queries.open(id)
+      case 'cancel':
+        queries.clear()
+        return true
+      default: return false
+    }
+  }
+  host.__arkQuick = (source, id, token, input) => {
+    if (!source || source !== scope.value || !identity.ready || (input !== undefined && (typeof input !== 'string' || input.length > 1024))) {
       return
     }
-    if (id === 'configure') {
+    if (id === 'configure' || id === 'configure-shortcuts') {
       configure()
+      if (id === 'configure-shortcuts') {
+        tab.value = '全局快捷键'
+      }
     } else if (id === 'close') {
-      void close(token)
+      close(token)
     } else if (id === 'focus' || id === 'blur') {
       if (panel.value?.key === token) {
         panel.value.focused = id === 'focus'
@@ -176,11 +260,17 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     } else {
       const row = rows.value.find((item) => item.id === id)
       if (row) {
-        run(row)
+        run(row, input)
       }
     }
   }
-  watch([owner, () => identity.ready], () => {
+  watch(() => appCatalog.revision, () => {
+    queries.clear()
+  }, { flush: 'sync' })
+  watch([owner, () => identity.ready, () => identity.token], () => {
+    queries.clear()
+    searchPanel.clear()
+    nativeCommands.value = []
     panel.value = undefined
     settings.value = false
     pending = undefined
@@ -197,21 +287,47 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     }
     if (!appCatalog.stale && appCatalog.verifiedAccount === identity.user?.id && identity.user) {
       for (const id of Object.keys(prefs.value.keys)) {
-        if (!rows.value.some((row) => row.id === id)) {
+        if ((id.startsWith('app:') || id.startsWith('action:')) && !rows.value.some((row) => row.id === id)) {
           delete prefs.value.keys[id]
         }
       }
     }
   })
-  const onClose = (event: Event) => void close((event as CustomEvent<string>).detail)
+  // Older native clients only understand the original menu payload.
+  let requestNumber = 0
+  function loadCommands() {
+    const ownerScope = scope.value
+    const request = ++requestNumber
+    if (!ownerScope) {
+      return
+    }
+    void bridge?.postMessage<(Entry & { disabled?: boolean })[]>({ method: 'commands', scope: ownerScope }).then((commands) => {
+      if (request === requestNumber && scope.value === ownerScope && Array.isArray(commands)) {
+        nativeCommands.value = commands.filter((row) => !row.disabled)
+        for (const id of Object.keys(prefs.value.keys)) {
+          if (id.startsWith('plugin:') && !commands.some((item) => item.id === id)) {
+            delete prefs.value.keys[id]
+          }
+        }
+        fillDefaultKeys(prefs.value, nativeCommands.value)
+      }
+    }).catch(() => {})
+  }
+  watch(scope, loadCommands, { immediate: true })
+  window.addEventListener('ark:commands-changed', loadCommands)
+  const onClose = (event: Event) => close((event as CustomEvent<string>).detail)
   window.addEventListener('ark:quick-close', onClose)
   window.addEventListener('ark:quick-settings', configure)
   onScopeDispose(() => {
     window.removeEventListener('focus', refreshStartup)
+    queries.clear()
+    searchPanel.clear()
+    delete host.__arkQuery
     delete host.__arkQuick
+    window.removeEventListener('ark:commands-changed', loadCommands)
     window.removeEventListener('ark:quick-close', onClose)
     window.removeEventListener('ark:quick-settings', configure)
     void bridge?.postMessage({ method: 'reset' })
   })
-  return { prefs, pins, ordered, settings, notice, failures, startup, checking, loginItem, bind }
+  return { prefs, pins, ordered, settings, tab, notice, failures, startup, checking, loginItem, bind }
 }

@@ -1,0 +1,11 @@
+{
+  "id": "ark.example.tags",
+  "name": "标签整理",
+  "description": "用空格或逗号分隔标签，保留首次出现的顺序，支持分行复制。",
+  "version": "1.0.0",
+  "keyword": "标签",
+  "aliases": ["tags"],
+  "runtime": "javascript",
+  "entry": "main.js",
+  "permissions": ["clipboard.write"]
+}

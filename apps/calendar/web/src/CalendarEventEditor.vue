@@ -6,6 +6,7 @@ import {
   calendarWeekdays,
   lunarToSolar,
   parseCalendarEvent,
+  quickEvent,
   recurrenceOptions,
   solarToLunar,
 } from '@t-box/calendar-contracts'
@@ -15,17 +16,20 @@ import { Modal, SheetSelect } from '@t-box/ui-kit'
 import DateSheetField from '@t-box/ui-kit/DateSheetField.vue'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import TimeSheetField from '@t-box/ui-kit/TimeSheetField.vue'
-import { computed, ref, toRaw, watch } from 'vue'
+import { computed, ref, toRaw, useId, watch } from 'vue'
 import { calendarApi } from './api'
 import LunarDateSheetField from './LunarDateSheetField.vue'
 
 const props = defineProps<{
   open: boolean
+  quickInput?: string
+  quickEntry?: boolean
   event?: CalendarEvent
   date: string
   timezone: string
 }>()
 const emit = defineEmits<{ close: [], saved: [event: CalendarEvent] }>()
+const formId = useId()
 const draft = ref<CalendarEventInput>()
 const startDate = ref('')
 const endDate = ref('')
@@ -63,6 +67,9 @@ watch(
           reminders: [],
         }
     const d = draft.value
+    if (!e && props.quickInput) {
+      Object.assign(d, quickEvent(props.quickInput, props.date))
+    }
     startDate.value = d.start.slice(0, 10)
     endDate.value = d.allDay
       ? dayjs.utc(d.end).subtract(1, 'day').format('YYYY-MM-DD')
@@ -179,12 +186,14 @@ async function save() {
 <template>
   <Modal
     :open="open"
+    :window-content="quickEntry"
     :title="event ? '编辑整个事件' : '新建日历事件'"
     :busy="busy"
     @close="emit('close')"
   >
     <form
       v-if="draft"
+      :id="formId"
       class="temporal-editor"
       @submit.prevent="save"
     >
@@ -377,20 +386,22 @@ async function save() {
       >
         {{ error }}
       </p>
-      <div class="temporal-actions">
-        <button
-          type="button"
-          class="button button-secondary"
-          :disabled="busy"
-          @click="emit('close')"
-        > 取消</button><button
-          type="submit"
-          class="button button-primary"
-          :disabled="busy"
-        >
-          {{ busy ? "保存中…" : "保存事件" }}
-        </button>
-      </div>
     </form>
+    <template #footer>
+      <button
+        type="button"
+        class="button button-secondary"
+        :disabled="busy"
+        @click="emit('close')"
+      >取消</button>
+      <button
+        type="submit"
+        :form="formId"
+        class="button button-primary"
+        :disabled="busy || !draft"
+      >
+        {{ busy ? "保存中…" : "保存事件" }}
+      </button>
+    </template>
   </Modal>
 </template>

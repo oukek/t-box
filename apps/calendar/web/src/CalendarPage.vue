@@ -31,6 +31,7 @@ import './calendar.css'
 
 const props = defineProps<{
   quickAction?: string
+  quickInput?: string
   date?: string
   view?: string
   eventId?: string
@@ -865,6 +866,8 @@ async function remove() {
     <CalendarBackup @changed="load" />
     <CalendarEventEditor
       :open="editorOpen"
+      :quick-entry="quickAction === 'create'"
+      :quick-input="quickAction === 'create' ? quickInput : undefined"
       :event="editing"
       :date="selected"
       :timezone="timezone"
@@ -899,7 +902,7 @@ async function remove() {
           <div>
             <dt>日期时间</dt>
             <dd>
-              {{ details ? details.occurrenceDate : displayedEvent.start
+              {{ details ? details.occurrenceDate : displayedEvent.start.slice(0, 10)
               }}{{
                 displayedEvent.allDay
                   ? " · 全天"
@@ -1004,25 +1007,24 @@ async function remove() {
           </div>
         </Disclosure>
         <p v-if="exportNotice" role="status">{{ exportNotice }}</p>
-        <div class="temporal-actions">
-          <button
-            v-if="systemCalendarLabel"
-            class="button button-secondary"
-            :disabled="mutationBusy"
-            @click="exportSystemCalendar"
-          >{{ systemCalendarLabel }}</button>
-          <button
-            class="button button-secondary"
-            :disabled="mutationBusy"
-            @click="edit"
-          > 编辑整个事件</button><button
-            class="button button-danger"
-            :disabled="mutationBusy"
-            @click="deleteOpen = true"
-          >
-            删除
-          </button>
-        </div>
+      </template>
+      <template v-if="displayedEvent" #footer>
+        <button
+          v-if="systemCalendarLabel"
+          class="button button-secondary"
+          :disabled="mutationBusy"
+          @click="exportSystemCalendar"
+        >{{ systemCalendarLabel }}</button>
+        <button
+          class="button button-secondary"
+          :disabled="mutationBusy"
+          @click="edit"
+        >编辑整个事件</button>
+        <button
+          class="button button-danger"
+          :disabled="mutationBusy"
+          @click="deleteOpen = true"
+        >删除</button>
       </template>
     </Modal><Modal
       :open="deleteOpen"
@@ -1040,7 +1042,7 @@ async function remove() {
       >
         {{ error }}
       </p>
-      <div class="temporal-actions">
+      <template #footer>
         <button
           class="button button-secondary"
           :disabled="deleting"
@@ -1052,7 +1054,7 @@ async function remove() {
         >
           确认删除
         </button>
-      </div>
+      </template>
     </Modal>
   </section>
 </template>
