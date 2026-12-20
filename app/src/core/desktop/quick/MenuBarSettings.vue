@@ -3,11 +3,12 @@ import type { menuBarCatalog, MenuBarPreferences } from './menuBar'
 import { SheetSelect } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, shallowRef, watch } from 'vue'
-import { readMenuBar, resolveMenuBar } from './menuBar'
+import { maximumTitles, menuPreferences, readMenuBar, resolveMenuBar } from './menuBar'
 
 const props = defineProps<{ catalog: ReturnType<typeof menuBarCatalog> }>()
 const model = defineModel<MenuBarPreferences>()
-const saved = computed(() => readMenuBar(model.value))
+const saved = computed(() => menuPreferences(props.catalog, model.value))
+const limit = computed(() => props.catalog.panels.some((p) => p.appId.startsWith('@')) ? maximumTitles : 3)
 const resolved = computed(() => resolveMenuBar(props.catalog, saved.value))
 const inactive = computed(() => saved.value.titles.filter((key) => !resolved.value.titles.some((title) => title.key === key)))
 const now = shallowRef(new Date())
@@ -51,8 +52,9 @@ const examples = computed(() => {
     mm: two(date.getMinutes()),
     ss: two(date.getSeconds()),
   }
-  return resolved.value.titles.map(({ format, text }) =>
-    text ?? format?.replace(/yyyy|MM?|dd?|EEE|HH|mm|ss/g, (token) => tokens[token]!)).join('  ')
+  return resolved.value.titles.map((item) => 'metric' in item
+    ? item.example
+    : item.text ?? item.format?.replace(/yyyy|MM?|dd?|EEE|HH|mm|ss/g, (token) => tokens[token]!)).join('  ')
 })
 </script>
 
@@ -87,13 +89,13 @@ const examples = computed(() => {
       <span>{{ inactive.length }} 项暂不可用，已保留选择。</span>
       <button class="reset" @click="update({ titles: resolved.titles.map((item) => item.key) })">移除不可用项</button>
     </div>
-    <p>按勾选顺序显示，最多三项。取消勾选即可移除。</p>
+    <p>上方为样式示例。按勾选顺序显示，最多 {{ limit }} 项。菜单栏空间有限，建议选择常用的两三项。</p>
     <div class="choices">
       <label v-for="title in catalog.titles" :key="title.key">
         <FormControl
           type="checkbox"
           :model-value="saved.titles.includes(title.key)"
-          :disabled="saved.titles.length >= 3 && !saved.titles.includes(title.key)"
+          :disabled="saved.titles.length >= limit && !saved.titles.includes(title.key)"
           @update:model-value="toggle(title.key)"
         />
         {{ title.name }} · {{ title.label }}

@@ -1,7 +1,7 @@
 mod file_picker;
+mod login_bridge;
 #[cfg(target_os = "macos")]
 mod plugin_worker;
-mod login_bridge;
 use login_bridge::{desktop_login_identity, LoginBridge};
 mod packages;
 mod server;
@@ -599,7 +599,9 @@ async fn remove_package(
 
 fn main() {
     #[cfg(target_os = "macos")]
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--ark-launcher-plugin-worker")) {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--ark-launcher-plugin-worker"))
+    {
         return plugin_worker::main();
     }
     let mut context = tauri::generate_context!();
@@ -611,19 +613,23 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let menu_bar = unsafe {
-        extern "C" { fn ark_has_quick_center() -> bool; }
+        extern "C" {
+            fn ark_has_quick_center() -> bool;
+        }
         ark_has_quick_center()
     };
     #[cfg(target_os = "macos")]
-    let builder = builder.activate_ignoring_other_apps(!menu_bar).on_web_content_process_terminate(|webview| {
-        if webview.label() == "main" {
-            // The shell process is still alive. Rebuild the shared UI, leaving
-            // the application session journal to validate each saved window.
-            if let Err(error) = webview.reload() {
-                eprintln!("Could not reload the terminated workspace: {error}");
+    let builder = builder
+        .activate_ignoring_other_apps(!menu_bar)
+        .on_web_content_process_terminate(|webview| {
+            if webview.label() == "main" {
+                // The shell process is still alive. Rebuild the shared UI, leaving
+                // the application session journal to validate each saved window.
+                if let Err(error) = webview.reload() {
+                    eprintln!("Could not reload the terminated workspace: {error}");
+                }
             }
-        }
-    });
+        });
     let application = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             #[cfg(target_os = "macos")]
@@ -743,19 +749,18 @@ fn main() {
         application.set_activation_policy(tauri::ActivationPolicy::Accessory);
     }
     application.run(|app, event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = &event {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = &event {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
             }
-            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
-                if app.state::<Updates>().prevents_exit(code)
-                {
-                    api.prevent_exit();
-                }
+        }
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+            if app.state::<Updates>().prevents_exit(code) {
+                api.prevent_exit();
             }
-        });
+        }
+    });
 }

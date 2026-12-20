@@ -13,6 +13,15 @@ final class LauncherResults: ObservableObject {
   @Published var application: ApplicationPanel?
   @Published var previewing = false
   @Published var clipboard: ClipboardHistory?
+  private let readings = UUID()
+  @Published var nativePreview: MacTool? {
+    didSet { performance?.listen(readings, MacPerformance.Demand.forTool(nativePreview)) }
+  }
+  var performance: MacPerformance? {
+    willSet { performance?.listen(readings, nil) }
+    didSet { performance?.listen(readings, MacPerformance.Demand.forTool(nativePreview)) }
+  }
+  var openTool: ((MacTool) -> Void)?
   @Published var extraStart: Int?
   var open: ((String) -> Void)?
   var select: ((String) -> Void)?
@@ -47,7 +56,9 @@ final class LauncherResults: ObservableObject {
     case .application(let url, _): image = NSWorkspace.shared.icon(forFile: url.path)
     case .plugin: image = NSImage(systemSymbolName: "puzzlepiece.extension.fill", accessibilityDescription: nil)
     case .workspace, .draft, .content, .copy:
-      if let tool = CaptureShortcut(rawValue: item.id) {
+      if let tool = MacTool(command: item.id) {
+        image = NSImage(systemSymbolName: tool.info.icon, accessibilityDescription: tool.info.title)
+      } else if let tool = CaptureShortcut(rawValue: item.id) {
         image = NSImage(systemSymbolName: tool.info.icon, accessibilityDescription: tool.info.title)
       } else {
         image = item.icon.flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
@@ -69,6 +80,7 @@ final class LauncherResults: ObservableObject {
     composing = false
     previewing = false
     clipboard = nil
+    nativePreview = nil
     invalidateIcons()
   }
 }
@@ -78,7 +90,9 @@ final class LauncherResults: ObservableObject {
 struct LauncherResultsView: View {
   @ObservedObject var results: LauncherResults
   @ViewBuilder private var detail: some View {
-    if let application = results.application {
+    if let native = results.nativePreview, let monitor = results.performance {
+      MacToolPreview(tool: native, monitor: monitor) { results.openTool?($0) }
+    } else if let application = results.application {
       ApplicationPanelView(session: application, previewing: results.previewing)
     } else if let plugin = results.plugin {
       PluginView(session: plugin, previewing: results.previewing)
@@ -142,7 +156,7 @@ struct LauncherResultsView: View {
           LauncherKey("esc", "返回")
         } else if results.previewing {
           LauncherKey("↑ ↓", "切换")
-          LauncherKey("tab", "输入内容")
+          if results.nativePreview == nil { LauncherKey("tab", "输入内容") }
           LauncherKey("↩", results.plugin == nil ? "打开" : "进入插件")
           LauncherKey("esc", "返回")
         } else if let application = results.application {

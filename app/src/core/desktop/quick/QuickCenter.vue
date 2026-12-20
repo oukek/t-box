@@ -13,11 +13,12 @@ import { useWindowChrome } from './useWindowChrome'
 
 const props = defineProps<{ topbar?: HTMLElement | null, windows: AppWindow[], launch: (id: string) => void }>()
 useWindowChrome(() => props.topbar)
-const { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, bind } = useQuickCenter(() => props.windows, props.launch)
+const { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, bind } = useQuickCenter(() => props.windows, props.launch)
 const sizing = ref('')
 const documentRow = computed(() => documents.value.find((row) => row.id === sizing.value))
 const tabs = computed(() => (['通用', '菜单栏', '弹窗内容', '全局快捷键'] as const).filter((name) => name !== '菜单栏' || hasMenuPanels.value))
 const hasLauncher = computed(() => ordered.value.some((row) => row.id === 'launcher'))
+const hasMacTools = computed(() => ordered.value.some((row) => row.nativePanel?.length))
 const hasCapture = computed(() => ordered.value.some((row) => row.id === 'capture' && row.nativeMenu))
 async function showPlugins() {
   try {
@@ -122,6 +123,16 @@ function move(id: string, step: number) {
               {{ failures.includes('launcher') ? '快捷键冲突，重新设置' : formatKey(prefs.keys.launcher) || '设置快捷键' }}
             </button>
             <button class="button" @click="showPlugins">管理插件</button>
+          </div>
+        </div>
+        <div v-if="hasMacTools" class="quick-launcher-settings">
+          <div>
+            <strong>Mac 工具</strong>
+            <p>查看内存排行、网速和硬件状态，检查可清理的文件或管理应用。</p>
+          </div>
+          <div>
+            <button class="button" @click="tab = '菜单栏'">选择菜单栏指标</button>
+            <button class="button" @click="openMacTools">打开 Mac 工具</button>
           </div>
         </div>
         <div v-if="hasCapture" class="quick-launcher-settings">

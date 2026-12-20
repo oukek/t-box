@@ -96,9 +96,10 @@ struct LauncherItem: Identifiable {
       // preview takes the first slot for an exact match.
       let preview = item.previewId != nil && match >= 450 ? 56 : 0
       let tool = CaptureShortcut(rawValue: item.id)
-      let exact = tool.map { ([ $0.info.title ] + $0.info.aliases).contains {
+      let systemMatch = MacTool(command: item.id)?.matches(text.trimmingCharacters(in: .whitespacesAndNewlines)) == true
+      let exact = systemMatch || (tool.map { ([ $0.info.title ] + $0.info.aliases).contains {
         Self.fold($0) == Self.fold(text.trimmingCharacters(in: .whitespacesAndNewlines))
-      } } ?? false
+      } } ?? false)
       return (match + preview + boost + (item.pinned ? 2 : 0) + (exact ? 160 : 0), index, item)
     }.sorted { a, b in a.0 == b.0 ? a.1 < b.1 : a.0 > b.0 }
     return ranked.prefix(60).map { $0.2 }

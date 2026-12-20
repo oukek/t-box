@@ -20,13 +20,18 @@ final class QuickMenuState: ObservableObject {
   @Published var rows: [QuickRow] = []
   @Published var options: [String: Bool] = [:]
   @Published var presentation: MenuPresentation = .empty
-  @Published private(set) var selected: String?
+  private let readings = UUID()
+  @Published private(set) var selected: String? {
+    didSet { performance.listen(readings, selected == MacTool.monitor.id ? .panel : nil) }
+  }
   var searchable: Bool { options["search"] != false && !rows.isEmpty }
   var show: Bool { options["show"] != false }
   var quit: Bool { options["quit"] != false }
   @Published var query = ""
   var choose: ((String) -> Void)?
   let session = ApplicationPanel()
+  let performance: MacPerformance
+  init(performance: MacPerformance? = nil) { self.performance = performance ?? MacPerformance() }
   private var visible = false
   private var roomForPanel = true
   static func canSplit(_ width: CGFloat) -> Bool { width >= 640 }
@@ -61,12 +66,17 @@ final class QuickMenuState: ObservableObject {
       return
     }
     selected = entry.id
+    if entry.id == MacTool.monitor.id {
+      session.cancel()
+      return
+    }
     session.present(LauncherRequest(id: "app:" + entry.appId, term: "", search: false,
       symbolic: false, panelId: entry.id), name: entry.name, implicit: true, force: force)
   }
 
   func reload() {
     guard visible, let selected, !session.busy else { return }
+    if selected == MacTool.monitor.id { performance.sample(force: true); return }
     // Manual reload discards app-local caches. Automatic refresh keeps the
     // background read that just completed in this panel's own session.
     session.cancel()
@@ -74,11 +84,15 @@ final class QuickMenuState: ObservableObject {
   }
 
   func activate(_ row: QuickRow) {
-    if row.id.hasPrefix("app:"), let entry = presentation.panels.first(where: { "app:" + $0.appId == row.id }),
+    if let entry = presentation.panels.first(where: { $0.command == row.id }),
        entry.id != selected {
       select(entry.id)
     } else { choose?(row.id) }
   }
+}
+
+extension MenuPresentation.Entry {
+  var command: String { id == MacTool.monitor.id ? id : "app:" + appId }
 }
 
 @available(macOS 12, *)
@@ -146,12 +160,16 @@ struct QuickMenu: View {
             if let selected {
               Button { state.reload() } label: { Image(systemName: "arrow.clockwise") }
                 .help("刷新面板")
-              Button { state.choose?("app:" + selected.appId) } label: { Image(systemName: "arrow.up.right.square") }
+              Button { state.choose?(selected.command) } label: { Image(systemName: "arrow.up.right.square") }
                 .help("打开" + selected.name)
             }
           }.padding(.horizontal, 16).padding(.vertical, 12)
           Divider().padding(.horizontal, 16)
-          ApplicationPanelView(session: state.session, previewing: true)
+          if state.selected == MacTool.monitor.id {
+            MacPerformancePanel(monitor: state.performance) { state.choose?($0.id) }
+          } else {
+            ApplicationPanelView(session: state.session, previewing: true)
+          }
         }.frame(width: min(510, available.width - min(300, 0.38 * available.width) - 2))
       }
     }.frame(height: split ? min(510, available.height) : nil)
@@ -184,7 +202,7 @@ struct QuickMenu: View {
           LazyVStack(spacing: 2) {
             if results.isEmpty { Text("没有匹配的入口").foregroundColor(.secondary).padding() }
             ForEach(results) { row in
-              QuickMenuButton(row: row, active: split && row.id == "app:" + (selected?.appId ?? "")) {
+              QuickMenuButton(row: row, active: split && row.id == selected?.command) {
                 if split { state.activate(row) } else { state.choose?(row.id) }
               }
             }
@@ -216,8 +234,8 @@ private struct QuickMenuButton: View {
         if let icon = row.artwork, let data = Data(base64Encoded: icon), let image = NSImage(data: data) {
           Image(nsImage: image).resizable().scaledToFit().frame(width: 26, height: 26).cornerRadius(6)
         } else {
-          Image(systemName: CaptureShortcut(rawValue: row.id)?.info.icon ?? (row.id.hasPrefix("app:") ? "square.grid.2x2" : "bolt.fill"))
-            .frame(width: 26, height: 26).foregroundColor(.accentColor)
+          Image(systemName: MacTool(command: row.id)?.info.icon ?? CaptureShortcut(rawValue: row.id)?.info.icon ?? (row.id.hasPrefix("app:") ? "square.grid.2x2" : "bolt.fill"))
+            .frame(width: 26, height: 26).foregroundColor(LauncherStyle.accent)
         }
         Text(row.title).lineLimit(1)
         Spacer()

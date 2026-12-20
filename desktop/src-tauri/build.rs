@@ -54,26 +54,32 @@ fn build_compositor() {
     for file in sources {
         println!("cargo:rerun-if-changed={file}");
     }
-    // The native capture editor is built only into the macOS executable.
-    let mut capture = Vec::new();
+    // Keep platform-specific features out of the shared Apple runtime.
+    let mut modules = Vec::new();
     for module in [
-        "Screen",
-        "Editor",
-        "Interface",
-        "Services",
-        "Scroll",
-        "Recording",
+        "capture/Screen",
+        "capture/Editor",
+        "capture/Interface",
+        "capture/Services",
+        "capture/Scroll",
+        "capture/Recording",
+        "macTools/Core",
+        "macTools/Monitor",
+        "macTools/Storage",
+        "macTools/Applications",
+        "macTools/Privacy",
+        "macTools/Interface",
     ] {
-        let dir = format!("src/capture/{module}");
+        let dir = format!("src/{module}");
         println!("cargo:rerun-if-changed={dir}");
-        for entry in std::fs::read_dir(&dir).expect("read capture module") {
-            let file = entry.expect("read capture source").path();
+        for entry in std::fs::read_dir(&dir).expect("read native module") {
+            let file = entry.expect("read Swift source").path();
             if file.extension().and_then(|s| s.to_str()) == Some("swift") {
-                capture.push(file);
+                modules.push(file);
             }
         }
     }
-    capture.sort();
+    modules.sort();
     let sdk = Command::new("xcrun")
         .args(["--sdk", "macosx", "--show-sdk-path"])
         .output()
@@ -91,7 +97,7 @@ fn build_compositor() {
         ])
         .arg(format!("{arch}-apple-macos11.0"))
         .args(sources)
-        .args(capture)
+        .args(modules)
         .arg("-o")
         .arg(out.join("libark_views.a"))
         .status()
@@ -117,6 +123,10 @@ fn build_compositor() {
         "AudioToolbox",
         "VideoToolbox",
         "Vision",
+        "IOKit",
+        "CoreAudio",
+        "Photos",
+        "Quartz",
         "CoreGraphics",
         "CoreText",
     ] {

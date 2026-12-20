@@ -1,0 +1,90 @@
+#if MAC_TOOLS_BRIDGE
+import AppKit
+import WebKit
+
+/// A local page, served out of memory. Never load production data or connect
+/// a live Ark session while testing the main-frame boundary.
+private final class FixtureScheme: NSObject, WKURLSchemeHandler {
+  func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+    let data = Data("<!doctype html><html><body>测试</body></html>".utf8)
+    task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: data.count, textEncodingName: "utf-8"))
+    task.didReceive(data)
+    task.didFinish()
+  }
+  func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
+extension MacToolChecks {
+  @MainActor static func bridge() async throws {
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.setURLSchemeHandler(FixtureScheme(), forURLScheme: "tauri")
+    let shell = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 580), configuration: config)
+    let tools = MacToolsHub(performance: MacPerformance(reclaim: .init(maximum: 0, read: { memory(pressure: 2) })))
+    let center = QuickCenter(shell, macTools: tools)
+    let scope = UUID().uuidString
+    defer {
+      center.reset()
+      config.userContentController.removeScriptMessageHandler(forName: "arkQuick", contentWorld: .page)
+      shell.stopLoading()
+    }
+    func load(_ host: String) async throws {
+      let url = URL(string: "tauri://" + host + "/index.html")!
+      shell.load(URLRequest(url: url))
+      try await until("Fixture failed to load") { shell.url == url && !shell.isLoading }
+    }
+    func invoke(_ code: String) async throws -> Any? {
+      try await shell.callAsyncJavaScript("const call = input => window.webkit.messageHandlers.arkQuick.postMessage(input);\n" + code,
+        arguments: ["scope": scope], in: nil, contentWorld: .page)
+    }
+    try await load("localhost")
+    let verified = try await invoke("""
+      window.pressureEvents = 0
+      window.addEventListener("ark-memory-pressure", () => window.pressureEvents++)
+      const owner = "test:" + scope
+      const sync = {method: "sync", owner, scope, enabled: false, keys: {}, rows: [], additional: []}
+      await call(sync)
+      const rows = await call({method: "commands", scope})
+      const tools = rows.filter(row => row.id.startsWith("machine:"))
+      const monitor = tools.find(row => row.id === "machine:monitor")
+      if (!monitor?.nativePanel?.find(item => item.metric === "network" && item.preferred)) return false
+      if (tools.some(tool => "readings" in tool || "processes" in tool || "path" in tool)) return false
+      const menuBar = {
+        panels: [{id: monitor.id, name: monitor.title, appId:"@monitor"}],
+        titles: [{appId:"@monitor", metric:"memory"}], selected:monitor.id, icon:true
+      }
+      await call({...sync, menuBar, rows: tools.map(tool => ({id:tool.id, title:tool.title, detail:"", shortcut:"", pinned:true}))})
+      if (await call({method:"macTools", scope:"old"})) return false
+      for (const method of ["readProcesses", "releaseMemory", "trashItem"]) {
+        try { await call({method, scope}); return false } catch {}
+      }
+      return tools.length === 12 && await call({method:"macTools", scope})
+      """)
+    precondition(verified as? Bool == true)
+    let toolWindow = NSApp.windows.first { $0.title == "方舟 · Mac 工具" && $0.isVisible }
+    precondition(toolWindow != nil)
+    let unsolicited = try await invoke("return window.pressureEvents")
+    precondition(unsolicited as? Int == 0)
+    tools.performance.releaseMemory()
+    tools.performance.releaseMemory()
+    try await until("The explicit native operation did not complete") { !tools.performance.releasing }
+    let trims = try await invoke("return window.pressureEvents")
+    precondition(trims as? Int == 1 && tools.performance.message.contains("仅回收方舟缓存"))
+    let switched = try await invoke("""
+      const different = "00000000-0000-4000-8000-000000000001"
+      await call({method:"sync", owner:"next:"+scope, scope:different, enabled:false, keys:{}, rows:[]})
+      const stale = await call({method:"macTools", scope})
+      await call({method:"reset"})
+      return !stale
+      """)
+    precondition(switched as? Bool == true && toolWindow?.isVisible == false)
+    try await load("untrusted.invalid")
+    let rejected = try await invoke("""
+      try { await call({method:"sync", scope, keys:{}, rows:[]}); return false } catch { return true }
+      """)
+    precondition(rejected as? Bool == true)
+    print("WebKit · trusted bridge, local fixture, descriptors, closed command list, single explicit trim event and account reset passed")
+  }
+}
+#endif
+

@@ -25,6 +25,7 @@ for app in "$mount/T方舟.app" "$work/update/T方舟.app"; do
   test -s "$app/Contents/Resources/applications/index.json"
   codesign --verify --deep --strict "$app"
   /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist" | grep -q .
+  /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryUsageDescription' "$app/Contents/Info.plist" | grep -q .
   codesign -d --entitlements - --xml "$app" 2>/dev/null >"$work/signed.plist"
   /usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$work/signed.plist" | grep -qx true
   identity="$(codesign -dv --verbose=4 "$app" 2>&1)"

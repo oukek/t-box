@@ -87,3 +87,47 @@ test('menu fill keeps the calculator keypad editable and survives preview refres
   assert.ok(fresh?.panel.actions?.some((action) => action.type === 'copy' && action.value === '19'))
   session.clear()
 })
+
+test('Mac tools expose display-only gauges alongside registered apps and preserve previous choices', () => {
+  const native = {
+    id: 'machine:monitor',
+    title: '系统监控',
+    nativePanel: ['network', 'cpu', 'memory', 'gpu', 'disk', 'temperature', 'fan'].map((metric) => ({
+      metric,
+      preferred: metric === 'network',
+      label: metric,
+      example: 'xx',
+    })),
+  }
+  const time = { appId: 'time', name: '时间', panelId: 'one', provider: timePanel }
+  const catalog = menuBarCatalog([time], [native, native])
+  assert.equal(catalog.panels.length, 2)
+  const fresh = resolveMenuBar(catalog)
+  assert.deepEqual(fresh.titles.map((t) => t.key), ['@monitor:network'])
+  assert.equal(fresh.selected, native.id)
+  const previous = readMenuBar({ titles: ['time:time'], icon: false, panel: 'auto' })
+  assert.equal(resolveMenuBar(catalog, previous).selected, 'one')
+  assert.deepEqual(resolveMenuBar(catalog, { ...previous, titles: [] }).titles, [])
+  const all = readMenuBar({ titles: catalog.titles.map((t) => t.key), panel: 'app:@monitor' })
+  assert.equal(all.titles.length, 7)
+  assert.equal(resolveMenuBar(catalog, all).selected, native.id)
+  const off = resolveMenuBar(catalog, { ...all, panel: 'off' })
+  assert.equal(off.titles.length, 7)
+  assert.deepEqual(off.panels, [])
+  const withoutNative = resolveMenuBar(menuBarCatalog([time]), all)
+  assert.equal(withoutNative.selected, undefined)
+  assert.equal(withoutNative.icon, true)
+  assert.deepEqual(withoutNative.titles, [])
+  assert.equal(resolveMenuBar(catalog, all).titles.length, 7)
+  assert.deepEqual(readMenuBar({ titles: ['@monitor:network', '@monitor:network', '@:bad', '@monitor:x:y'] }).titles, ['@monitor:network'])
+})
+
+test('a regular panel registration cannot become a native tool or subscribe to system readings', () => {
+  const source = { appId: 'sample', name: '示例', panelId: 'one', provider: timePanel }
+  const invalid = menuBarCatalog([
+    { ...source, appId: '@monitor' },
+    { ...source, panelId: 'machine:monitor' },
+  ], [{ id: 'app:sample', title: 'fake', nativePanel: [{ metric: 'cpu', label: 'cpu', example: '' }] }])
+  assert.deepEqual(invalid, { panels: [], titles: [] })
+  assert.equal(validPanelMenu({ titles: [{ id: 'x', label: 'x', metric: 'memory', text: '1' }] }), false)
+})

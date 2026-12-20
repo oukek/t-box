@@ -1,0 +1,147 @@
+import AppKit
+import SwiftUI
+
+final class DemoSampler: MacSampling {
+  func reset() {}
+  func read(_ metrics: Set<MacGauge>, processOwners: [pid_t: MacAppUsage.App]?, includeApps: Bool) -> MacSnapshot {
+    var sample = MacSnapshot()
+    sample.cpu = 24
+    sample.gpu = 11
+    sample.disk = .init(total: 1_000_000_000_000, free: 426_000_000_000)
+    sample.memory = .init(ram: .init(total: 32 << 30, free: 13 << 30), wired: 3 << 30,
+      compressed: 1 << 30, cached: 8 << 30, swap: 0, pressure: 1, freePages: 1 << 30, inactive: 8 << 30, purgeable: 0, swapOuts: 0)
+    sample.sensors = .init(cpu: 52.4, fans: [1600, 1840])
+    sample.history = (0..<60).map { n in
+      let t = Double(n)
+      let down = 3_000_000 * (0.9 + 0.4 * cos(t * 0.3) + 0.3 * sin(t * 0.8) + 0.15 * sin(t * 2))
+      let up = 500_000 * (1 + 0.6 * cos(t * 0.5))
+      return MacTraffic(incoming: Int64(down), outgoing: Int64(up))
+    }
+    sample.traffic = sample.history.last
+    if includeApps {
+      sample.processesRead = true
+      for (index, name) in ["浏览器", "方舟", "设计工作台", "邮件", "日历", "音乐", "备忘录", "访达"].enumerated() {
+        let pid = pid_t(index + 2)
+        let bytes: Int64 = Int64(3400 / (index + 1)) << 20
+        let count = index < 3 ? 4 - index : 0
+        let main = MacProcessInfo(pid: pid, parent: 1, start: 0, name: name, bytes: bytes / Int64(count + 1))
+        let children = (0..<count).map { i in
+          MacProcessInfo(pid: pid_t(300 + i), parent: pid, start: 0, name: "内容", bytes: main.bytes)
+        }
+        sample.apps.append(.init(process: main, app: .init(name: name, bundle: "test.synthetic", path: nil,
+          canQuit: index != 1 && index != 7), children: children, bytes: bytes))
+      }
+    }
+    return sample
+  }
+}
+
+extension MacToolChecks {
+  @MainActor static func panel() async throws {
+    let performance = MacPerformance(sampler: DemoSampler())
+    let tool = MacTool.monitor
+    let raw: [String: Any] = [
+      "titles": [["appId": tool.provider, "metric": "network"], ["appId": tool.provider, "metric": "memory"]],
+      "icon": false, "selected": tool.id,
+      "panels": [["appId": tool.provider, "id": tool.id, "name": tool.info.title],
+        ["appId": "sample", "id": "p1", "name": "日历"],
+        ["appId": "example", "id": "p2", "name": "计算器"]],
+    ]
+    let presentation = MenuPresentation.decode(raw)
+    precondition(presentation.titles.count == 2 && presentation.selected == tool.id)
+    for bad in [["appId": "sample", "metric": "cpu"], ["appId": "@monitor", "metric": "invalid"],
+      ["appId": "@monitor", "metric": "cpu", "text": "bad"]] {
+      var copy = raw
+      copy["titles"] = [bad]
+      precondition(MenuPresentation.decode(copy) == .empty)
+    }
+    let status = MenuStatusDisplay(performance: performance)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    defer { NSStatusBar.system.removeStatusItem(item) }
+    status.apply(presentation, to: item)
+    try await until("Missing network title") { item.button?.title.contains("内存 59%") == true }
+    precondition(performance.active && !performance.needsProcesses && item.button?.title.contains("↓") == true)
+    status.apply(presentation, to: nil)
+    precondition(!performance.active)
+    status.apply(presentation, to: item)
+    try await until("Metric title failed to resume") { item.button?.title.contains("内存 59%") == true }
+    status.apply(.empty, to: nil)
+    let menu = QuickMenuState(performance: performance)
+    menu.configure(presentation)
+    var chosen = ""
+    var forwarded = 0
+    menu.choose = { chosen = $0 }
+    menu.session.call = { _, _, _, reply in forwarded += 1; reply(nil) }
+    let rows = [MacTool.monitor, .clean, .large, .photos, .network, .applications].map { tool in
+      QuickRow(id: tool.id, title: tool.info.title, detail: "", shortcut: "", pinned: true, icon: nil, iconVariant: nil, input: nil)
+    }
+    menu.rows = rows
+    menu.begin(availableWidth: 940)
+    precondition(menu.session.request == nil && menu.selected == tool.id && forwarded == 0)
+    menu.activate(rows[0])
+    precondition(chosen == tool.id)
+    menu.reload()
+    precondition(forwarded == 0 && performance.needsProcesses)
+    menu.end()
+    precondition(!performance.active)
+    menu.begin(availableWidth: 940)
+    precondition(performance.needsProcesses)
+    let small = QuickMenuPopover.available(in: NSRect(x: 0, y: 0, width: 720, height: 442))
+    let compact = NSHostingView(rootView: QuickMenu(state: menu, available: small))
+    precondition(compact.fittingSize.width <= small.width && compact.fittingSize.height <= small.height)
+    let matches = MacTool.allCases.map { tool in
+      LauncherItem(id: tool.id, title: tool.info.title, subtitle: "", target: .workspace(tool.id),
+        aliases: tool.info.aliases, previewId: tool.showsPreview ? tool.id : nil)
+    }
+    for term in ["内存", "CPU", "释放内存", "内存排行", "风扇", "温度"] {
+      precondition(LauncherItem.search(term, in: matches, recent: []).first?.id == tool.id)
+    }
+    precondition(LauncherItem.search("网速", in: matches, recent: []).first?.id == MacTool.network.id)
+    precondition(MacTool(command: "machine:anything") == nil)
+    if let output = ProcessInfo.processInfo.environment["ARK_MAC_TOOLS_PREVIEWS"] {
+      let folder = URL(fileURLWithPath: output, isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let seed = UUID()
+      performance.listen(seed, .panel)
+      try await until("Preview did not get an initial sample") { performance.snapshot.processesRead }
+      for dark in [true, false] {
+        try await render(QuickMenu(state: menu), directory: folder, file: dark ? "menu-dark" : "menu",
+          size: CGSize(width: 811, height: 510), dark: dark)
+      }
+      let hub = MacToolsHub(performance: performance)
+      hub.select(owner: "fixture-" + UUID().uuidString)
+      for page in [MacTool.monitor, .clean, .protection, .photos, .duplicates] {
+        precondition(hub.navigate(page))
+        try await render(MacToolsRoot(hub: hub), directory: folder, file: page.rawValue,
+          size: CGSize(width: 934, height: 650), dark: false)
+      }
+      performance.listen(seed, nil)
+      hub.reset()
+    }
+    menu.end()
+    performance.reset()
+    print("Panels · native-only toolbar, status title resume, menu routing, shortcut aliases and narrow layouts passed")
+  }
+
+  @MainActor private static func render<V: View>(_ root: V, directory: URL, file: String, size: CGSize, dark: Bool) async throws {
+    let color = dark ? NSColor(srgbRed: 0.14, green: 0.175, blue: 0.20, alpha: 1)
+      : NSColor(srgbRed: 0.97, green: 0.976, blue: 0.979, alpha: 1)
+    let view = NSHostingView(rootView: root.frame(width: size.width, height: size.height)
+      .background(Color(nsColor: color)).environment(\.colorScheme, dark ? .dark : .light))
+    let rect = CGRect(origin: .zero, size: size)
+    let window = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    window.contentView = view
+    window.ignoresMouseEvents = true
+    window.alphaValue = 0
+    window.orderFrontRegardless()
+    defer { window.close() }
+    try await Task.sleep(nanoseconds: 300_000_000)
+    view.layoutSubtreeIfNeeded()
+    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { preconditionFailure("Bitmap") }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    try bitmap.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent(file + ".png"))
+  }
+}
+

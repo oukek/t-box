@@ -1,12 +1,12 @@
 import type { ApplicationManifest } from '@t-box/app-contracts'
 import type { DocumentSize } from './documentSize'
-import type { MenuBarPreferences } from './menuBar'
+import type { MenuBarPreferences, NativeMetric } from './menuBar'
 
 import { validQuickActions, validQuickInput } from '@t-box/app-contracts'
 import { documentSizes } from './documentSize'
 import { readMenuBar } from './menuBar'
 
-export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, nativeMenu?: boolean, menuPanels?: boolean, input?: { name: string, search: boolean, prefix?: string } }
+export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, nativeMenu?: boolean, menuPanels?: boolean, nativePanel?: NativeMetric[], input?: { name: string, search: boolean, prefix?: string } }
 export const menuLabels = {
   search: '搜索框',
   apps: '应用入口',

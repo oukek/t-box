@@ -32,6 +32,26 @@ export function completedPlan(state, key) {
   return state?.completedPlans?.[key]
 }
 
+// A confirmed batch can drop an undispatched iOS build without submitting a
+// new commit. Reconstruct the approved plan first to reject any other changes.
+export function skipPendingIos(state, plan, steps) {
+  if (!state?.pushed || !state.approved || state.complete || !state.ios || plan.ios !== undefined ||
+    state.runs?.ios || state.progress?.['build-ios'] || !steps.length ||
+    steps.some((step) => step.kind === 'ios' || !state.runs?.[step.key]?.done)) {
+    throw new Error('只能在其他构建已核准、iOS 尚未派发时，移除计划中的 ios 并跳过该项')
+  }
+  const previousPlanKey = statePlanKey(state)
+  if (planKey({ ...plan, ios: state.ios }) !== previousPlanKey) {
+    throw new Error('跳过 iOS 时不能同时改变其他发布项、版本或说明')
+  }
+  const { ios, ...remaining } = state
+  return {
+    ...remaining,
+    planKey: planKey(plan),
+    skippedIos: { ...ios, previousPlanKey, skippedAt: new Date().toISOString() },
+  }
+}
+
 // Only literal top-level fields count. Nested actions also contain IDs.
 export function manifestVersions(source, id) {
   const file = ts.createSourceFile('manifest.ts', source, ts.ScriptTarget.Latest)

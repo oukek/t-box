@@ -78,7 +78,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     panel.dismiss = { [weak self] in self?.hide() }
     panel.escape = { [weak self] in
       guard let self else { return }
-      if self.results.clipboard != nil || self.inputs.request != nil || self.plugins.session != nil || self.application.request != nil { self.replaceInput("") }
+      if self.results.nativePreview != nil || self.results.clipboard != nil || self.inputs.request != nil || self.plugins.session != nil || self.application.request != nil { self.replaceInput("") }
       else { self.hide() }
     }
     panel.queueEdit = { [weak self] event in
@@ -193,7 +193,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     plugins.library.reservedKeyword = { [weak self] keyword in
       guard let self else { return false }
-      return ClipboardHistory.term(keyword) != nil || CaptureShortcut.reserved(keyword)
+      return ClipboardHistory.term(keyword) != nil || CaptureShortcut.reserved(keyword) || MacTool.reserved(keyword)
         || LauncherRequest.resolve(keyword + " ", in: self.workspace) != nil
     }
     plugins.manager.test = { [weak self] id in self?.activatePlugin(id) }
@@ -246,7 +246,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     // Dock progress and unread updates do not change search terms.
     guard catalogRevision != revision || workspace.count != rows.count || !zip(workspace, rows).allSatisfy({ item, row in
       item.id == row.id && item.title == row.title && item.icon == row.artwork && item.pinned == row.pinned &&
-        item.input == row.input && item.previewId == row.previewId
+        item.input == row.input && item.previewId == (MacTool(command: row.id)?.showsPreview == true ? row.id : row.previewId)
     }) else { return }
     catalogRevision = revision
     results.invalidateIcons()
@@ -257,6 +257,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     let searchable = Set(rows.compactMap { row in row.input?.search == true ? row.id.split(separator: ":").dropFirst().first : nil })
     workspace = rows.map { row in
+      if let tool = MacTool(command: row.id) {
+        return LauncherItem(id: tool.id, title: tool.info.title, subtitle: "方舟 · Mac 工具",
+          target: .workspace(tool.id), aliases: tool.info.aliases, pinned: row.pinned,
+          previewId: tool.showsPreview ? tool.id : nil)
+      }
       let subtitle: String
       if let prefix = row.input?.prefix { subtitle = "输入 " + prefix + " 即时预览" }
       else if row.id.hasPrefix("app:"), row.input?.panel == true { subtitle = "方舟应用 · 可带入文字" }
@@ -369,6 +374,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     results.application = nil
     clipboard.endSearch()
     results.clipboard = nil
+    results.nativePreview = nil
     results.previewing = false
     if panel.isVisible { panel.orderOut(nil) }
     if editor.hasMarkedText() { input.abortEditing() }
@@ -403,10 +409,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     clipboard.endSearch()
     results.clipboard = nil
-    let reserved = CaptureShortcut.reserved(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    let keyword = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let reserved = CaptureShortcut.reserved(keyword) || MacTool.reserved(keyword)
     let match = composing || reserved ? nil : LauncherRequest.resolve(text, in: workspace)
     if case .unique(let request) = match,
        let source = workspace.first(where: { $0.id == request.id })?.input, source.panel == true {
+      results.nativePreview = nil
       results.previewing = false
       plugins.cancel()
       if inputs.request != nil { inputs.cancel() }
@@ -437,6 +445,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       return
     }
     if !composing, !reserved, plugins.handle(text, window: panel, cancelIfUnmatched: false) {
+      results.nativePreview = nil
       results.previewing = false
       application.cancel()
       results.application = nil
@@ -479,6 +488,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
   private func clearPreview() {
     results.previewing = false
+    results.nativePreview = nil
     application.cancel()
     results.application = nil
     plugins.cancel()
@@ -492,6 +502,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       return
     }
     results.previewing = true
+    if let tool = MacTool(command: item.id), tool.showsPreview, id == tool.id {
+      application.cancel()
+      plugins.cancel()
+      results.application = nil
+      if results.nativePreview != tool { results.nativePreview = tool }
+      return
+    }
+    results.nativePreview = nil
     switch item.target {
     case .workspace:
       plugins.cancel()

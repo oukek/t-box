@@ -17,18 +17,20 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   private weak var chrome: WindowChrome?
   let panels = QuickPanels()
   private let keys = GlobalKeys()
-  private let menu = QuickMenuState()
+  private let macTools: MacToolsHub
+  private lazy var menu = QuickMenuState(performance: macTools.performance)
   private var commands: [QuickRow] = []
   private var revision = 0
   private let launcher = LauncherController()
   private let capture = CaptureController()
   private let popover = NSPopover()
   private var status: NSStatusItem?
-  private let statusDisplay = MenuStatusDisplay()
+  private lazy var statusDisplay = MenuStatusDisplay(performance: macTools.performance)
   private var scope = ""
   private var missingEntryPoint = false
 
-  init(_ shell: WKWebView) {
+  init(_ shell: WKWebView, macTools tools: MacToolsHub? = nil) {
+    macTools = tools ?? MacToolsHub()
     self.shell = shell
     super.init()
     panels.event = { [weak self] id, token in self?.deliver(id, token: token) }
@@ -52,6 +54,12 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     }
     launcher.plugins.manager.shortcuts = { [weak self] in self?.select("configure-shortcuts") }
     launcher.choose = { [weak self] id in self?.select(id) }
+    launcher.results.performance = macTools.performance
+    launcher.results.openTool = { [weak self] destination in self?.select(destination.id) }
+    macTools.performance.trimLocal = { [weak self] in
+      self?.launcher.results.invalidateIcons()
+      self?.shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark-memory-pressure'))")
+    }
     capture.write = { [weak self] data, type in self?.launcher.clipboard.writeCapture(data, as: type) ?? false }
     capture.recoveryChanged = { [weak self] pending in
       self?.launcher.nativeTools = CaptureShortcut.items(recoverable: pending)
@@ -100,6 +108,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     capture.reset()
     missingEntryPoint = false
     launcher.reset()
+    macTools.reset()
     _ = keys.sync([:])
     popover.close()
     menu.end()
@@ -178,6 +187,11 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     let transient = [launcher.windowID, popover.contentViewController?.view.window.map { CGWindowID(max(0, $0.windowNumber)) }]
       .compactMap { $0 }.filter { $0 != 0 }
     popover.close()
+    if let tool = MacTool(command: id), !scope.isEmpty {
+      launcher.hide()
+      macTools.show(tool)
+      return
+    }
     if let tool = CaptureShortcut(rawValue: id), !scope.isEmpty {
       launcher.hide()
       capture.transientWindows = Set(transient)
@@ -236,6 +250,11 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
       if data["surface"] as? String == "menu" { menu.select(menu.selected, force: true) }
       else { launcher.refreshApplicationPanel() }
+    case "macTools":
+      guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
+      select(MacTool.monitor.id)
+      replyHandler(true, nil)
+      return
     case "captureSettings":
       guard !scope.isEmpty, data["scope"] as? String == scope, CaptureShortcut.supported else {
         replyHandler(false, nil)
@@ -245,7 +264,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       return
     case "commands":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(nil, "快捷中心尚未同步"); return }
-      replyHandler([["id": "launcher", "title": "方舟快速启动", "defaultKey": "Ctrl+Cmd+Space", "menuPanels": true]] + CaptureShortcut.commands + launcher.plugins.commands, nil)
+      replyHandler([["id": "launcher", "title": "方舟快速启动", "defaultKey": "Ctrl+Cmd+Space", "menuPanels": true]] + MacTool.commands + CaptureShortcut.commands + launcher.plugins.commands, nil)
       return
     case "sync":
       guard let next = data["scope"] as? String, UUID(uuidString: next) != nil,
@@ -262,6 +281,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
         panels.owner = owner
         launcher.plugins.select(owner: owner)
         launcher.clipboard.select(owner: owner)
+        macTools.select(owner: owner)
         capture.select(owner: owner)
         shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:commands-changed'))")
       }

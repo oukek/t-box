@@ -3,10 +3,53 @@ import test from 'node:test'
 import { readReceipt, waitForWorkflow, workflowReceipt } from './local-release-github.mjs'
 import { executeGraph, nodeDone, releaseGraph } from './local-release-graph.mjs'
 import { assertNewIosBuild, iosBuildHistory, iosReleaseStep } from './local-release-ios.mjs'
-import { loadPlan, planKey } from './local-release-plan.mjs'
+import { loadPlan, planKey, skipPendingIos } from './local-release-plan.mjs'
 
 const ios = { version: '1.0.0', buildNumber: 2, upload: true }
 const step = iosReleaseStep(ios, '1.0.0')
+
+test('skip only an undispatched iOS build and resume already approved candidates without another build', async () => {
+  const plan = { branch: 'main', ui: '1.8.0', macosCore: '1.5.0', deployApi: true, applications: { todo: '1.4.0' }, notes: '本批更新' }
+  const targets = [{ id: 'todo', receipt: 'app-receipt' }]
+  const steps = [{ key: 'api', kind: 'api' }, { key: 'ui', kind: 'ui' }, { key: 'todo', kind: 'app', id: 'todo', inputs: { application: '待办事项 (todo)' } }]
+  const runs = Object.fromEntries(steps.map((s) => [s.key, { done: true }]))
+  const state = {
+    approved: true,
+    pushed: true,
+    planKey: planKey({ ...plan, ios }),
+    runs,
+    targets,
+    ui: { receipt: 'ui-receipt' },
+    ios,
+    iosBuilds: { '1.0.0': 1 },
+  }
+  const remaining = skipPendingIos(state, plan, steps)
+  assert.equal(remaining.planKey, planKey(plan))
+  assert.equal(remaining.skippedIos.previousPlanKey, state.planKey)
+  assert.equal(remaining.skippedIos.buildNumber, ios.buildNumber)
+  assert.equal(remaining.ios, undefined)
+  assert.equal(state.ios, ios)
+  assert.deepEqual(iosBuildHistory(remaining), state.iosBuilds)
+  const graph = releaseGraph({ plan, steps, targets })
+  const executed = []
+  await executeGraph(graph, graph.filter((n) => nodeDone(n, remaining)).map((n) => n.id), async (n) => executed.push(n.id), () => {})
+  assert.deepEqual(executed, ['publish-ui', 'publish-todo'])
+  for (const extra of [
+    { approved: false },
+    { pushed: false },
+    { complete: true },
+    { runs: {} },
+    { runs: { ...runs, ios: { dispatched: true } } },
+    { progress: { 'build-ios': { status: 'running' } } },
+  ]) {
+    assert.throws(() => skipPendingIos({ ...state, ...extra }, plan, steps))
+  }
+  for (const extra of [{ ios }, { notes: '另一个版本' }, { macosCore: '1.6.0' }, { applications: {} }, { deployApi: false }, { branch: 'dev' }]) {
+    assert.throws(() => skipPendingIos(state, { ...plan, ...extra }, steps))
+  }
+  assert.throws(() => skipPendingIos(state, plan, []))
+  assert.throws(() => skipPendingIos(state, plan, [...steps, step]))
+})
 
 test('iOS plan validates explicit version, build number and upload intent', async () => {
   assert.equal(iosReleaseStep(undefined, '1.0.0'), null)

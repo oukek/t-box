@@ -6,11 +6,12 @@ import { adminClient, httpsUrl, publishApp, publishUi, systemTarget, targetEntry
 import { command, waitForWorkflow, workflowReceipt } from './local-release-github.mjs'
 import { executeGraph, nodeDone, releaseGraph } from './local-release-graph.mjs'
 import { assertNewIosBuild, iosBuildHistory } from './local-release-ios.mjs'
-import { appInputsChanged, completedPlan, loadPlan, planKey, releaseState, root, statePath, statePlanKey, versionPattern } from './local-release-plan.mjs'
+import { appInputsChanged, completedPlan, loadPlan, planKey, releaseState, root, skipPendingIos, statePath, statePlanKey, versionPattern } from './local-release-plan.mjs'
 
 process.chdir(root)
 const args = process.argv.slice(2)
 const resume = args.includes('--resume')
+const skipIos = args.includes('--skip-ios')
 const git = (...args) => command('git', args)
 const report = (event) => process.send?.(event)
 let currentNode = 'prepare'
@@ -64,14 +65,20 @@ async function ask(message, details) {
 }
 
 async function run() {
-  if (args.some((arg) => !['--resume', '--revise', '--plan', '--retry', '--help'].includes(arg)) || (args.includes('--retry') && !resume)) {
+  const validArgs = ['--resume', '--revise', '--plan', '--retry', '--skip-ios', '--help']
+  if (args.some((arg) => !validArgs.includes(arg)) || (args.includes('--retry') && !resume) ||
+    (skipIos && (!resume || args.includes('--retry') || args.includes('--revise')))) {
     throw new Error('参数无效，使用 pnpm release --help')
   }
   if (args.includes('--help')) {
-    console.info('pnpm release [--plan | --resume [--retry] | --revise]；配置见根目录「更新与发布清单.md」')
+    console.info('pnpm release [--plan] [--resume [--retry | --skip-ios] | --revise]；配置见根目录「更新与发布清单.md」')
     return
   }
   const { plan, steps, targets } = await loadPlan()
+  const reduced = skipIos ? skipPendingIos(releaseState(), plan, steps) : null
+  if (reduced) {
+    console.info('本批跳过未派发的 iOS 构建，不打包、不上传。')
+  }
   for (const n of releaseGraph({ plan, steps, targets }).filter((n) => n.step)) {
     console.info(n.label + ' ← ' + n.deps.join('、'))
   }
@@ -80,7 +87,7 @@ async function run() {
   if (args.includes('--plan')) {
     return
   }
-  let state = releaseState()
+  let state = reduced ?? releaseState()
   const key = planKey(plan)
   if (completedPlan(state, key)) {
     throw new Error('此计划已完成，请更新 release-plan.json 后再开始新一批发布')
@@ -122,6 +129,9 @@ async function run() {
     if (resume) {
       if (!state || state.complete || statePlanKey(state) !== key || state.repo !== repo || state.api !== api || state.web !== web) {
         throw new Error('续跑需要同一计划和发布环境下的未完成记录')
+      }
+      if (skipIos) {
+        save()
       }
     } else {
       const reused = {}

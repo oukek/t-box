@@ -66,7 +66,7 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     preview: (appId, input) => previewFor(appId)?.render(input),
   })
   const pins = computed(() => prefs.value.pins ?? [
-    ...rows.value.filter((row) => row.nativeMenu && !!row.defaultKey).map((row) => row.id),
+    ...rows.value.filter((row) => row.nativeMenu && (!!row.defaultKey || row.nativePanel)).map((row) => row.id),
     ...rows.value.filter((row) => row.action).map((row) => row.id),
     ...rows.value.filter((row) => row.appId && !row.action).slice(0, 5).map((row) => row.id),
   ])
@@ -80,7 +80,7 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
   }
   window.addEventListener('ark:day-changed', dayChanged)
   const hasMenuPanels = computed(() => nativeCommands.value.some((row) => row.id === 'launcher' && row.menuPanels === true))
-  const menuCatalog = computed(() => menuBarCatalog(panelSources.value))
+  const menuCatalog = computed(() => menuBarCatalog(panelSources.value, nativeCommands.value))
   const payload = computed(() => {
     const keys: Record<string, string> = {}
     const menu = { ...prefs.value.menu }
@@ -197,6 +197,19 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
   function refreshStartup() {
     if (settings.value) {
       void loginItem()
+    }
+  }
+  async function openMacTools() {
+    const current = scope.value
+    try {
+      const opened = await bridge?.postMessage<boolean>({ method: 'macTools', scope: current })
+      if (opened && current === scope.value) {
+        settings.value = false
+      }
+    } catch {
+      if (current === scope.value) {
+        notice.value = '暂时无法打开 Mac 工具，请稍后再试'
+      }
     }
   }
   async function captureSettings() {
@@ -453,5 +466,5 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     window.removeEventListener('ark:quick-close', onClose)
     window.removeEventListener('ark:quick-settings', configure)
   })
-  return { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, bind }
+  return { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, bind }
 }
