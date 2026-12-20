@@ -8,5 +8,5 @@
     "security": { "capabilities": ["main"] }
   },
   "plugins": { "updater": { "pubkey": "", "requireSignedVersion": true } },
-  "bundle": { "active": true, "targets": ["app"], "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }, "icon": ["icons/icon.icns"] }
+  "bundle": { "active": true, "targets": ["app"], "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-", "entitlements": "Entitlements.plist" }, "icon": ["icons/icon.icns"] }
 }

@@ -68,18 +68,30 @@ final class LauncherPlugins {
   var items: [LauncherItem] {
     available.map { item in
       let dev = development(for: item)
+      let id = dev?.launchID ?? item.id
       return LauncherItem(id: dev?.launchID ?? item.shortcutID, title: item.manifest.name,
                           subtitle: (dev == nil ? "插件 · " : "开发模式 · ") + item.manifest.keyword,
-                          target: .plugin(dev?.launchID ?? item.id), aliases: item.manifest.keywords)
+                          target: .plugin(id), aliases: item.manifest.keywords,
+                          previewId: item.previewOnSelect ? id : nil)
     }
   }
 
-  func handle(_ text: String, window: NSWindow) -> Bool {
+  // Selection may follow a fuzzy match. Never send unscoped search text to a plugin.
+  func preview(_ id: String, window: NSWindow) -> Bool {
+    guard let plugin = availablePlugin(id), plugin.previewOnSelect,
+      let word = plugin.manifest.keywords.first(where: { library.reservedKeyword?($0) != true }) else {
+      cancel()
+      return false
+    }
+    return handle(word + " ", window: window)
+  }
+
+  func handle(_ text: String, window: NSWindow, cancelIfUnmatched: Bool = true) -> Bool {
     let parts = text.drop(while: \.isWhitespace).split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isWhitespace)
     guard parts.count == 2, let plugin = available.first(where: { plugin in
       plugin.manifest.keywords.contains { $0.caseInsensitiveCompare(String(parts[0])) == .orderedSame }
     }) else {
-      cancel()
+      if cancelIfUnmatched { cancel() }
       return false
     }
     if current == text { return true }

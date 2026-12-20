@@ -28,6 +28,7 @@ export function panelFields(node: SearchPanelNode, fields: Record<string, string
 
 /** One session per search surface. A ticket can only execute actions from its own rendered view. */
 export function createPanelSession(options: {
+  surface?: 'menu' | 'search'
   current(source: PanelSource): boolean
   invalidate(): void
   saveFailed?(): void
@@ -60,8 +61,9 @@ export function createPanelSession(options: {
     controller = new AbortController()
     const signal = controller.signal
     const current = () => !signal.aborted && options.current(next)
-    const request = { query, action, fields }
+    const request = { query, action, fields, ...(options.surface && { surface: options.surface }) }
     let panel: unknown
+    let refresh: Promise<void> | undefined
     let accepted: ActivePanel['accepted']
     if (next.provider) {
       // An explicit acceptance may finish after the input changes. It still needs
@@ -80,7 +82,8 @@ export function createPanelSession(options: {
       if (stop) {
         signal.addEventListener('abort', stop, { once: true })
       }
-      const result = await next.provider.render({ ...request, signal, storage, memory })
+      const result = await next.provider.render({ ...request, signal, storage, memory, api: next.api?.(signal, current) })
+      refresh = result.refresh
       panel = result.panel
       const accept = result.accepted
       if (accept) {
@@ -101,6 +104,13 @@ export function createPanelSession(options: {
     }
     const presentation = { ticket: createApplicationRequestId(), name: next.name, panel }
     active = { ...presentation, source: next, query, accepted, busy: false }
+    if (refresh) {
+      void refresh.then(() => {
+        if (current() && active?.ticket === presentation.ticket && !active.busy) {
+          options.invalidate()
+        }
+      }).catch(() => { /* A cancelled background read must not replace a usable local view. */ })
+    }
     return presentation
   }
   async function invoke(ticket: string, id: string, fields: unknown, nativeCopy = false) {
@@ -113,8 +123,25 @@ export function createPanelSession(options: {
     current.busy = true
     try {
       if (action.type === 'callback') {
-        const updated = await render(current.source, current.query, id, fields)
-        return updated ? { type: 'render' as const, updated } : undefined
+        const pending = render(current.source, current.query, id, fields)
+        const attempt = controller
+        try {
+          const updated = await pending
+          if (updated) {
+            return { type: 'render' as const, updated }
+          }
+          if (attempt && controller === attempt && options.current(current.source)) {
+            throw new DOMException('面板未能更新', 'InvalidStateError')
+          }
+          return
+        } catch (cause) {
+          // Keep the visible ticket retryable only if the failed request still
+          // belongs to this exact selection. Never restore a superseded ticket.
+          if (attempt && controller === attempt && options.current(current.source)) {
+            active = current
+          }
+          throw cause
+        }
       }
       if (action.type === 'copy' && !nativeCopy) {
         await options.copy(action.value)
@@ -126,6 +153,14 @@ export function createPanelSession(options: {
       if (action.type === 'fill') {
         // Do not leave the old expression in the field while a sibling window
         // holds the device-store lock. The user's very next key edits the answer.
+        if (options.surface === 'menu') {
+          await completion
+          if (current !== active || !options.current(current.source)) {
+            return
+          }
+          const updated = await render(current.source, action.value)
+          return updated && { type: 'render' as const, updated }
+        }
         const text = replacePanelQuery(current.source, action.value)
         cancel()
         void completion?.catch(() => {

@@ -6,11 +6,13 @@ import { reminderHostAction } from '@t-box/device-reminders/bridge'
 import { validateSyncArguments } from '@t-box/device-reminders/deviceReminders'
 import { parseTimeParams, timeClientInteractions, timeManifest } from '@t-box/time-contracts'
 import { defineAsyncComponent } from 'vue'
+import { timePanel } from './searchPanel'
 
 export function createTimeShellModule(load: () => Promise<{ default: Component }>, ports: { invoke(tool: string, args: unknown): Promise<unknown>, cancel(): void }): ClientApplicationModule {
   return {
     contractVersion: APPLICATION_CONTRACT_VERSION,
     manifest: timeManifest,
+    searchPanel: timePanel,
     component: defineAsyncComponent(load),
     navigation: 'feature',
     installation: { kind: 'system' },

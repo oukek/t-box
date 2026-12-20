@@ -24,7 +24,7 @@ struct ApplicationPanelContent: Decodable {
     let ids = Set(list.map(\.id))
     var remaining = 100
     var fields = [String: String]()
-    guard view.kind != .html, list.count <= 32, list.count == ids.count,
+    guard view.kind != .html, list.count <= 64, list.count == ids.count,
       list.allSatisfy({ !$0.id.isEmpty && $0.id.count <= 64 && !$0.title.isEmpty && $0.title.count <= 48 }),
       primary.map(ids.contains) ?? true, alternate.map(ids.contains) ?? true,
       view.validate(remaining: &remaining, fields: &fields, actions: ids) else { return nil }
@@ -135,7 +135,7 @@ final class ApplicationPanel: ObservableObject {
     if implicit {
       load()
     } else {
-      // SDK panels run inside their own application, only after an explicit keyword.
+      // Skip transient selections while navigating or editing a keyword.
       pending = Task { [weak self] in
         try? await Task.sleep(nanoseconds: 100_000_000)
         guard !Task.isCancelled, self?.generation == current else { return }
@@ -224,6 +224,9 @@ final class ApplicationPanel: ObservableObject {
       let response = value as? [String: Any]
       switch response?["type"] as? String {
       case "render":
+        // A menu has no query field. Its fill action returns a fresh panel
+        // instead of moving text into the launcher's editor.
+        self.filling = false
         self.loading = true
         self.receive(response?["updated"])
       case "fill":
@@ -243,12 +246,13 @@ final class ApplicationPanel: ObservableObject {
 @available(macOS 12, *)
 struct ApplicationPanelView: View {
   @ObservedObject var session: ApplicationPanel
+  var previewing = false
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       if let content = session.content {
         ScrollViewReader { scroll in
           ScrollView {
-            PanelLayout(node: content.view, fields: $session.fields, busy: session.busy, selected: session.selected,
+            PanelLayout(node: content.view, fields: $session.fields, busy: session.busy, selected: previewing ? nil : session.selected,
               copyIDs: Set((content.actions ?? []).filter { $0.type == .copy }.map(\.id)),
               invoke: session.invoke, submit: { session.submit() })
               .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,7 +260,7 @@ struct ApplicationPanelView: View {
                 Color.clear.preference(key: PanelHeight.self, value: proxy.size.height)
               })
           }.onPreferenceChange(PanelHeight.self) { session.measure($0) }
-            .onChange(of: session.selected) { id in if let id { scroll.scrollTo(id) } }
+            .onChange(of: session.selected) { id in if !previewing, let id { scroll.scrollTo(id) } }
         }.disabled(session.busy)
       } else if session.busy {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)

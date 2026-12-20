@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { PlatformService } from './service.js'
+import { registerCaptureTranslation } from '@t-box/images-server'
 import { registerLedger } from '@t-box/ledger-server'
 import { momentsRoutes } from '@t-box/moments-server'
 import { collectorRoutes } from '@t-box/shop-tools-server'
@@ -20,6 +21,7 @@ export function registerPlatform(app: FastifyInstance, p: PlatformService) {
   const principal = (req: FastifyRequest) =>
     p.identity.authenticate(bearer(req.headers.authorization))
   registerPush(app, p.notifications, principal)
+  registerCaptureTranslation(app, p.translation, principal)
   app.get<{ Querystring: { filter?: string, cursor?: string } }>('/api/v1/notifications', async (req, reply) => {
     if ((req.query.filter !== undefined && !['all', 'unread'].includes(req.query.filter)) || (req.query.cursor !== undefined && typeof req.query.cursor !== 'string')) {
       throw ErrorCode.INVALID_ARGUMENTS('通知筛选或分页参数不正确')

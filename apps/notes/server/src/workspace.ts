@@ -8,6 +8,7 @@ import {
 import { fingerprint } from '@t-box/server-foundation/persistence/operations'
 import { MoreThan } from 'typeorm'
 import { Entry, Owner, Receipt } from './entities.js'
+import { notePreview } from './preview.js'
 
 export class NotesService {
   constructor(private readonly source: DataSource) {}
@@ -117,6 +118,9 @@ export class NotesService {
           if (r.method === 'list') {
             if (args.version !== undefined && args.version !== owner.version) {
               throw NotesError.NOTES_CONFLICT()
+            }
+            if (args.preview === 'titles' || args.preview === 'read') {
+              return notePreview(db, subject, args, owner.version)
             }
             const cursor = typeof args.cursor === 'string' ? args.cursor : ''
             if (!cursor && args.knownVersion === owner.version) {

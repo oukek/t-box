@@ -3,17 +3,22 @@ import type { AppWindow } from '../windows/windowWorkspace'
 import { Modal } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
+import DocumentPanelSettings from './DocumentPanelSettings.vue'
+import MenuBarSettings from './MenuBarSettings.vue'
 import { chord, formatKey, menuLabels, menuOptions, visibleEntry } from './model'
-import { bridge, panel } from './panel'
+import { bridge, quickPanels } from './panel'
 import QuickSurface from './QuickSurface.vue'
 import { useQuickCenter } from './useQuickCenter'
 import { useWindowChrome } from './useWindowChrome'
 
 const props = defineProps<{ topbar?: HTMLElement | null, windows: AppWindow[], launch: (id: string) => void }>()
 useWindowChrome(() => props.topbar)
-const { prefs, pins, ordered, settings, tab, notice, failures, startup, checking, loginItem, bind } = useQuickCenter(() => props.windows, props.launch)
-const tabs = ['通用', '弹窗内容', '全局快捷键'] as const
+const { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, bind } = useQuickCenter(() => props.windows, props.launch)
+const sizing = ref('')
+const documentRow = computed(() => documents.value.find((row) => row.id === sizing.value))
+const tabs = computed(() => (['通用', '菜单栏', '弹窗内容', '全局快捷键'] as const).filter((name) => name !== '菜单栏' || hasMenuPanels.value))
 const hasLauncher = computed(() => ordered.value.some((row) => row.id === 'launcher'))
+const hasCapture = computed(() => ordered.value.some((row) => row.id === 'capture' && row.nativeMenu))
 async function showPlugins() {
   try {
     await bridge?.postMessage({ method: 'plugins' })
@@ -34,6 +39,7 @@ watch(tab, () => {
   recording.value = ''
 })
 watch(settings, () => {
+  sizing.value = ''
   recording.value = ''
 })
 watch(recording, (id, _, cleanup) => {
@@ -87,7 +93,7 @@ function move(id: string, step: number) {
 
 <template>
   <QuickSurface
-    v-if="panel"
+    v-for="panel in quickPanels"
     :key="panel.key"
     :window-key="panel.key"
   />
@@ -96,7 +102,7 @@ function move(id: string, step: number) {
     title="菜单栏与快捷键"
     @close="settings = false"
   >
-    <div class="quick-settings">
+    <div v-if="settings" class="quick-settings">
       <nav aria-label="快捷中心设置">
         <button
           v-for="name in tabs"
@@ -109,7 +115,7 @@ function move(id: string, step: number) {
         <div v-if="hasLauncher" class="quick-launcher-settings">
           <div>
             <strong>快速启动</strong>
-            <p>搜索本机和方舟应用，输入触发词和空格使用插件。</p>
+            <p>输入应用或插件名预览，搜索“方舟”打开主窗口。</p>
           </div>
           <div>
             <button class="button" @click="tab = '全局快捷键'">
@@ -118,8 +124,37 @@ function move(id: string, step: number) {
             <button class="button" @click="showPlugins">管理插件</button>
           </div>
         </div>
-        <label><FormControl v-model="prefs.enabled" type="checkbox" /> 显示方舟菜单栏图标</label>
-        <p>隐藏图标后，仍可通过方舟菜单打开设置，应用和操作的全局快捷键继续生效。</p>
+        <div v-if="hasCapture" class="quick-launcher-settings">
+          <div>
+            <strong>截图与录屏</strong>
+            <p>框选后回车复制图片，按 G 录制 MP4。截图取字在本机处理，翻译仅发送你确认的文字。</p>
+          </div>
+          <div>
+            <button class="button" @click="tab = '全局快捷键'">
+              {{ failures.includes('capture') ? '快捷键冲突，重新设置' : formatKey(prefs.keys.capture) || '设置快捷键' }}
+            </button>
+            <button class="button" @click="captureSettings">截图与录屏设置</button>
+          </div>
+        </div>
+        <div
+          v-for="row in documents"
+          :key="row.id"
+          class="quick-launcher-settings"
+        >
+          <div>
+            <strong>{{ row.title }}</strong>
+            <p>{{ row.size ? row.size.width + ' × ' + row.size.height + ' 点' : '记住上次的窗口大小和位置' }}</p>
+          </div>
+          <div>
+            <button class="button" @click="tab = '全局快捷键'">
+              {{ failures.includes(row.id) ? '快捷键冲突，重新设置' : formatKey(prefs.keys[row.id]) || '设置快捷键' }}
+            </button>
+            <button class="button" @click="sizing = row.id">窗口大小</button>
+          </div>
+        </div>
+        <label><FormControl v-model="prefs.enabled" type="checkbox" /> 在 macOS 菜单栏显示方舟</label>
+        <label><FormControl v-model="prefs.dockVisible" type="checkbox" /> 在 macOS 的 Dock 中显示方舟</label>
+        <p>默认从菜单栏或全局快捷键唤起。也可以在“应用程序”中再次打开方舟。</p>
         <label>
           <FormControl
             type="checkbox"
@@ -136,6 +171,11 @@ function move(id: string, step: number) {
           @click="bridge?.postMessage({ method: 'approval' })"
         >前往系统设置允许登录项</button>
       </template>
+      <MenuBarSettings
+        v-else-if="tab === '菜单栏'"
+        v-model="prefs.menuBar"
+        :catalog="menuCatalog"
+      />
       <template v-else-if="tab === '弹窗内容'">
         <div class="quick-options">
           <label v-for="(label, key) in menuLabels" :key="key">
@@ -147,7 +187,7 @@ function move(id: string, step: number) {
       </template>
       <p v-else>方舟运行时，快捷键在其他软件中也可用。点击录入后按下组合键，Esc 取消。</p>
       <div
-        v-for="row in tab === '通用' ? [] : rows"
+        v-for="row in tab === '通用' || tab === '菜单栏' ? [] : rows"
         :key="row.id"
         class="quick-row"
       >
@@ -178,6 +218,13 @@ function move(id: string, step: number) {
       </div>
     </div>
   </Modal>
+  <DocumentPanelSettings
+    v-if="settings && documentRow"
+    :key="documentRow.id"
+    v-bind="documentRow"
+    @change="setSize(sizing, $event)"
+    @close="sizing = ''"
+  />
   <Modal
     :open="!!notice"
     title="快捷中心"

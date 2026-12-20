@@ -1,0 +1,233 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "方舟画板图形规范 v1",
+  "description": "结构检查。节点唯一性、端点引用、树结构与泳道数由 validateDiagram 复核。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "type",
+    "title",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "type": {
+      "enum": [
+        "flow",
+        "mind",
+        "org",
+        "state",
+        "architecture",
+        "swimlane",
+        "network",
+        "sequence",
+        "er",
+        "timeline"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "\\S",
+      "not": {
+        "pattern": "[\\u0000-\\u0008\\u000a-\\u001f]"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": {
+        "$ref": "#/definitions/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/definitions/edge"
+      }
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,48}$",
+      "not": {
+        "enum": [
+          "constructor",
+          "__proto__",
+          "prototype"
+        ]
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "\\S",
+          "not": {
+            "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]"
+          }
+        },
+        "shape": {
+          "enum": [
+            "step",
+            "decision",
+            "start",
+            "end",
+            "data",
+            "note"
+          ]
+        },
+        "lane": {
+          "type": "string",
+          "maxLength": 24,
+          "minLength": 1,
+          "pattern": "\\S",
+          "not": {
+            "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]"
+          }
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/definitions/id"
+        },
+        "to": {
+          "$ref": "#/definitions/id"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 40,
+          "not": {
+            "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "swimlane"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "lane"
+              ],
+              "properties": {
+                "lane": {
+                  "type": "string",
+                  "maxLength": 24,
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "not": {
+                    "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sequence"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "maxItems": 12
+          },
+          "edges": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "label"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "not": {
+                    "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "not": {
+              "enum": [
+                "network",
+                "timeline"
+              ]
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "minItems": 2
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "edges": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

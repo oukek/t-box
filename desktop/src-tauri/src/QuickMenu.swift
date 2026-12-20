@@ -9,42 +9,158 @@ struct QuickRow: Identifiable, Decodable {
   let icon: String?
   let iconVariant: String?
   let input: LauncherInput?
+  var previewId: String?
 
-  // Use the manifest presentation hint, independent of application identity.
-  var artwork: String? {
-    guard iconVariant == "calendar" else { return icon }
-    let day = Calendar(identifier: .gregorian).component(.day, from: Date())
-    let svg = """
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-      <rect width="64" height="64" rx="15" fill="white"/>
-      <path d="M0 20V15A15 15 0 0 1 15 0H49A15 15 0 0 1 64 15V20Z" fill="#e8867d"/>
-      <text x="32" y="14" font-size="11" fill="white" text-anchor="middle">日历</text>
-      <text x="32" y="52" font-size="30" font-weight="500" fill="#29364c" text-anchor="middle">\(day)</text>
-    </svg>
-    """
-    return Data(svg.utf8).base64EncodedString()
-  }
+  var artwork: String? { icon }
 }
 
+@available(macOS 12, *)
+@MainActor
 final class QuickMenuState: ObservableObject {
   @Published var rows: [QuickRow] = []
   @Published var options: [String: Bool] = [:]
+  @Published var presentation: MenuPresentation = .empty
+  @Published private(set) var selected: String?
   var searchable: Bool { options["search"] != false && !rows.isEmpty }
   var show: Bool { options["show"] != false }
   var quit: Bool { options["quit"] != false }
   @Published var query = ""
   var choose: ((String) -> Void)?
+  let session = ApplicationPanel()
+  private var visible = false
+  private var roomForPanel = true
+  static func canSplit(_ width: CGFloat) -> Bool { width >= 640 }
+
+  func configure(_ value: MenuPresentation) {
+    guard presentation != value else { return }
+    let previous = presentation
+    presentation = value
+    guard visible else { return }
+    if previous.selected != value.selected || !value.panels.contains(where: { $0.id == selected }) {
+      select(value.selected)
+    }
+  }
+
+  func begin(availableWidth: CGFloat? = nil) {
+    if let availableWidth { roomForPanel = Self.canSplit(availableWidth) }
+    visible = true
+    query = ""
+    select(presentation.selected)
+  }
+
+  func end() {
+    visible = false
+    selected = nil
+    session.cancel()
+  }
+
+  func select(_ id: String?, force: Bool = false) {
+    guard visible, roomForPanel, let entry = presentation.panels.first(where: { $0.id == id }) else {
+      selected = nil
+      session.cancel()
+      return
+    }
+    selected = entry.id
+    session.present(LauncherRequest(id: "app:" + entry.appId, term: "", search: false,
+      symbolic: false, panelId: entry.id), name: entry.name, implicit: true, force: force)
+  }
+
+  func reload() {
+    guard visible, let selected, !session.busy else { return }
+    // Manual reload discards app-local caches. Automatic refresh keeps the
+    // background read that just completed in this panel's own session.
+    session.cancel()
+    select(selected)
+  }
+
+  func activate(_ row: QuickRow) {
+    if row.id.hasPrefix("app:"), let entry = presentation.panels.first(where: { "app:" + $0.appId == row.id }),
+       entry.id != selected {
+      select(entry.id)
+    } else { choose?(row.id) }
+  }
 }
 
+@available(macOS 12, *)
+@MainActor
+enum QuickMenuPopover {
+  static func available(in visibleFrame: NSRect) -> NSSize {
+    // Reserve space for the arrow, the popover border and the Dock.
+    NSSize(width: max(1, visibleFrame.width - 48), height: max(1, visibleFrame.height - 60))
+  }
+
+  static func show(_ popover: NSPopover, anchoredTo button: NSStatusBarButton, state: QuickMenuState) {
+    let visible = button.window?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+    let room = visible.map(available(in:)) ?? NSSize(width: 810, height: 510)
+    state.begin(availableWidth: room.width)
+    let host = NSHostingController(rootView: QuickMenu(state: state, available: room))
+    // AppKit chooses an anchor using the controller's initial size. Letting
+    // SwiftUI grow the view after show() can put the header above the menu bar.
+    let fit = host.view.fittingSize
+    let size = NSSize(width: min(room.width, ceil(fit.width)), height: min(room.height, ceil(fit.height)))
+    host.view.setFrameSize(size)
+    host.preferredContentSize = size
+    popover.contentViewController = host
+    popover.contentSize = size
+    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    host.view.window?.makeKey()
+  }
+}
+
+@available(macOS 12, *)
 struct QuickMenu: View {
   @ObservedObject var state: QuickMenuState
+  var available = CGSize(width: 900, height: 600)
   private var results: [QuickRow] {
     let query = state.searchable ? state.query.trimmingCharacters(in: .whitespaces) : ""
     return state.rows.filter { query.isEmpty ? $0.pinned : $0.title.localizedCaseInsensitiveContains(query) }
   }
+  private var split: Bool { !state.presentation.panels.isEmpty && QuickMenuState.canSplit(available.width) }
+  private var selected: MenuPresentation.Entry? {
+    state.presentation.panels.first { $0.id == state.selected }
+  }
+
   var body: some View {
+    HStack(spacing: 0) {
+      sidebar.frame(width: split ? min(300, 0.38 * available.width) : min(324, available.width))
+      if split {
+        Divider().padding(.vertical, 15)
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: 8) {
+            ScrollViewReader { proxy in
+              ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                  ForEach(state.presentation.panels) { entry in
+                    Button { state.select(entry.id) } label: {
+                      Text(verbatim: entry.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .foregroundColor(entry.id == state.selected ? LauncherStyle.accent : .secondary)
+                        .background(LauncherStyle.accent.opacity(entry.id == state.selected ? 0.14 : 0))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }.id(entry.id).accessibilityLabel("切换到" + entry.name)
+                  }
+                }
+              }.onChange(of: state.selected) { id in if let id { proxy.scrollTo(id) } }
+                .onAppear { if let id = state.selected { proxy.scrollTo(id) } }
+            }
+            if let selected {
+              Button { state.reload() } label: { Image(systemName: "arrow.clockwise") }
+                .help("刷新面板")
+              Button { state.choose?("app:" + selected.appId) } label: { Image(systemName: "arrow.up.right.square") }
+                .help("打开" + selected.name)
+            }
+          }.padding(.horizontal, 16).padding(.vertical, 12)
+          Divider().padding(.horizontal, 16)
+          ApplicationPanelView(session: state.session, previewing: true)
+        }.frame(width: min(510, available.width - min(300, 0.38 * available.width) - 2))
+      }
+    }.frame(height: split ? min(510, available.height) : nil)
+      .buttonStyle(.plain)
+  }
+
+  private var sidebar: some View {
     VStack(alignment: .leading, spacing: 12) {
-      HStack {
+      HStack(spacing: 13) {
         Text("方舟").font(.headline)
         Spacer()
         Button { state.choose?("launcher") } label: {
@@ -60,19 +176,22 @@ struct QuickMenu: View {
           Image(systemName: "magnifyingglass").foregroundColor(.secondary)
           TextField("搜索应用或操作", text: $state.query, onCommit: {
             if let first = results.first { state.choose?(first.id) }
-          }).textFieldStyle(PlainTextFieldStyle())
-        }.padding(9).background(Color.primary.opacity(0.06)).cornerRadius(8)
+          }).textFieldStyle(.plain)
+        }.padding(9).background(Color.primary.opacity(0.055)).cornerRadius(9)
       }
       if !results.isEmpty || (state.searchable && !state.query.isEmpty) {
         ScrollView {
           LazyVStack(spacing: 2) {
             if results.isEmpty { Text("没有匹配的入口").foregroundColor(.secondary).padding() }
             ForEach(results) { row in
-              QuickMenuButton(row: row) { state.choose?(row.id) }
+              QuickMenuButton(row: row, active: split && row.id == "app:" + (selected?.appId ?? "")) {
+                if split { state.activate(row) } else { state.choose?(row.id) }
+              }
             }
           }
-        }.frame(height: min(320, CGFloat(max(1, results.count)) * 42))
+        }.frame(height: split ? nil : min(320, max(100, available.height - 145), CGFloat(max(1, results.count)) * 42))
       }
+      if split { Spacer(minLength: 0) }
       if state.show || state.quit {
         Divider()
         HStack {
@@ -81,12 +200,14 @@ struct QuickMenu: View {
           if state.quit { Button("退出方舟") { state.choose?("quit") }.foregroundColor(.secondary) }
         }
       }
-    }.buttonStyle(PlainButtonStyle()).padding(16).frame(width: 324)
+    }.padding(16)
   }
 }
 
+@available(macOS 12, *)
 private struct QuickMenuButton: View {
   let row: QuickRow
+  let active: Bool
   let run: () -> Void
   @State private var hover = false
   var body: some View {
@@ -95,7 +216,7 @@ private struct QuickMenuButton: View {
         if let icon = row.artwork, let data = Data(base64Encoded: icon), let image = NSImage(data: data) {
           Image(nsImage: image).resizable().scaledToFit().frame(width: 26, height: 26).cornerRadius(6)
         } else {
-          Image(systemName: row.id.hasPrefix("app:") ? "square.grid.2x2" : "bolt.fill")
+          Image(systemName: CaptureShortcut(rawValue: row.id)?.info.icon ?? (row.id.hasPrefix("app:") ? "square.grid.2x2" : "bolt.fill"))
             .frame(width: 26, height: 26).foregroundColor(.accentColor)
         }
         Text(row.title).lineLimit(1)
@@ -103,7 +224,7 @@ private struct QuickMenuButton: View {
         Text(row.detail).font(.caption).foregroundColor(.accentColor)
         Text(row.shortcut).font(.caption).foregroundColor(.secondary)
       }.padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
-        .background(Color.accentColor.opacity(hover ? 0.12 : 0)).cornerRadius(7)
+        .background(LauncherStyle.accent.opacity(active ? 0.16 : hover ? 0.10 : 0)).cornerRadius(7)
     }.onHover { hover = $0 }
   }
 }

@@ -15,8 +15,19 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
   const error = ref('')
   const running = ref(false)
   const revision = ref(0)
-  const match = computed(() => open.value && !composing.value ? matchPanel(query.value, panelSources.value) : undefined)
-  const active = computed(() => !!match.value)
+  const selectedApp = ref('')
+  const entries = computed(() => new Map(panelSources.value.map((source) => [source.appId, source])))
+  const explicit = computed(() => open.value && !composing.value ? matchPanel(query.value, panelSources.value) : undefined)
+  const active = computed(() => !!explicit.value)
+  const match = computed(() => {
+    if (active.value || !open.value || composing.value) {
+      return explicit.value
+    }
+    const source = entries.value.get(selectedApp.value)
+    // Selection is a local empty-argument request, even when the search text is a fuzzy match.
+    return source?.previewOnSelect ? { source, query: '', ambiguous: false as const } : undefined
+  })
+  const previewing = computed(() => !active.value && !!match.value)
   const editing = {
     accepts(value: string) {
       const target = matchPanel(value, panelSources.value)
@@ -24,6 +35,7 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
     },
   }
   const session = createPanelSession({
+    surface: 'search',
     current: currentPanelSource,
     saveFailed() {
       error.value = '已回填，未能在本机保存记录'
@@ -45,10 +57,9 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
       query.value = ''
     }
   }, { flush: 'sync' })
-  const entries = computed(() => new Map(panelSources.value.map((source) => [source.appId, source])))
   function showPanel(appId: string) {
     const source = entries.value.get(appId)
-    if (source) {
+    if (source && !source.selectionOnly) {
       query.value = replacePanelQuery(source, '')
       // Keep the focus inside the original gesture so iOS can show the keyboard.
       focus()
@@ -141,11 +152,11 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
       }
     }
   }
-  function keyDown(event: KeyboardEvent) {
+  function keyDown(event: KeyboardEvent, fromPanel = false) {
     if (event.isComposing || event.keyCode === 229 || composing.value) {
       return true
     }
-    if (!active.value) {
+    if (!active.value && !(previewing.value && fromPanel)) {
       return false
     }
     if (event.key === 'Escape') {
@@ -174,5 +185,5 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
     generation++
     session.clear()
   })
-  return { active, entries, showPanel, editing, presentation, fields, error, running, composing, invoke, keyDown }
+  return { active, previewing, selectedApp, entries, showPanel, editing, presentation, fields, error, running, composing, invoke, keyDown }
 }

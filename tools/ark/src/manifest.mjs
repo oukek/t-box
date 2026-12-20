@@ -6,6 +6,7 @@ const version = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const file = /^[\w-][\w.-]{0,95}$/
 const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
 const keyword = (word) => typeof word === 'string' && !!word && [...word].length <= 24 && !/\s/u.test(word)
+const clipboardTriggers = new Set(['剪贴板', '剪切板', '粘贴板', '复制', '复制历史', '剪贴板历史', '剪切板历史', 'clipboard', 'copy', 'pasteboard'])
 
 export function ensure(check, message) {
   if (!check) {
@@ -17,6 +18,7 @@ export function object(value) {
 }
 export function validateManifest(m) {
   ensure(object(m), 'plugin.json 需要是对象')
+  ensure(m.previewOnSelect === undefined || typeof m.previewOnSelect === 'boolean', 'previewOnSelect 必须为布尔值')
   ensure(typeof m.id === 'string' && /^[a-z][a-z0-9.-]{1,63}$/.test(m.id), '插件 id 为 2 至 64 位，必须以小写字母开头，只用小写字母、数字、点和连字符')
   ensure(typeof m.name === 'string' && m.name.trim() && !/[\r\n]/.test(m.name) && [...m.name].length <= 48, 'name 需要是 1 至 48 个字符的单行名称')
   ensure(m.description === undefined || (typeof m.description === 'string' && [...m.description].length <= 300), 'description 最多 300 个字符')
@@ -30,6 +32,7 @@ export function validateManifest(m) {
   }
   const words = [m.keyword, ...m.aliases ?? []]
   ensure(words.length <= 8 && words.every(keyword) && new Set(words.map((k) => k.toLowerCase())).size === words.length, 'keyword 和 aliases 合计最多 8 个不重复触发词，每个 1 至 24 个字符，不能含空白')
+  ensure(!words.some((word) => clipboardTriggers.has(word.toLowerCase())), '触发词已由方舟内置剪贴板使用，请更换关键词或别名')
   const grants = m.permissions ?? []
   ensure(grants.every((p) => permissions.includes(p)) && new Set(grants).size === grants.length, '存在重复或未知权限，可用 ' + permissions.join('、'))
   const hosts = m.domains ?? []

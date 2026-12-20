@@ -39,10 +39,13 @@ export_plugin!(search);
 | 文本 | `text(value)`、`styled(label, Style::Title)`，还可用 `Body`、`Caption`、`Accent` |
 | 结果和明细 | `result(label, value, Some("copy"))`、`item(label, value, None)`，传 `None` 仅展示 |
 | 表单 | `field("title", "标题", value)`、`button("更新", "update")` |
+| 网格 | `grid(2, [text("周五"), styled_button("1", "day", ButtonStyle::Accent, Some("元旦"), true)])`。1–8 列，1–56 个文字或按钮 |
+| 时钟 | `clock("上海", "Asia/Shanghai", ClockStyle::Title)`。可换为 `ClockStyle::Body`，最多 8 个 |
+| 勾选 | `checked_item("复核", "今天", Some("toggle"), false)`，由回调更新状态 |
 | HTML | `html("")` 读取清单指定的模板，或用 `html(source)`。只可作根节点，页面脚本不可用 |
 | 动作 | `Action::callback`、`Action::close`、`Action::file` 接收 ID 和标题。另有 `copy`、`fill`、`get`、`open`，第三个参数分别是复制内容、回填内容、HTTPS 地址、方舟应用 ID |
 
-每个动作都要用 `.action(...)` 注册，ID 必须唯一。`.primary(id)` 和 `.alternate(id)` 分别指定回车与 Shift+回车。宿主校验字段与动作引用、权限及用量。每个面板限 100 个节点、9 层、12 个字段和 16 个动作，单行最多 8 个子节点。
+每个动作都要用 `.action(...)` 注册，ID 必须唯一。`.primary(id)` 和 `.alternate(id)` 分别指定回车与 Shift+回车。每个面板限 100 个节点、9 层、12 个字段、64 个动作，单行最多 8 个子节点。底部含主次操作最多 16 项，HTML 总共 16 项。在 `plugin.json` 中设 `"previewOnSelect": true` 后，选中插件时以空参数预览。
 
 ## 开发验证
 

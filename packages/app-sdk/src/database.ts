@@ -9,6 +9,7 @@ export type DatabaseMigration = { version: number, collection: string } & (
   { action: 'index' | 'dropIndex', field: string }
 )
 export interface DatabaseOptions { version?: number, migrations?: DatabaseMigration[] }
+export interface DatabasePayload { id: string, data: string | null }
 export interface DatabaseQuery { orderBy?: string, direction?: 'asc' | 'desc', equals?: string | number, limit?: number, offset?: number }
 export type DatabaseWrite = { collection: string } & (
   | { action: 'insert' | 'put', document: DatabaseDocument } |
@@ -74,6 +75,10 @@ export function createDatabase(call: AppTransport['call'], report: (callback: ()
           },
         },
         transaction,
+        /** UTF-8 payloads share the index transaction. null removes a payload. The host never syncs their content automatically. */
+        commit: (writes: DatabaseWrite[], payloads: DatabasePayload[], expectedRevision?: number) =>
+          request<DatabaseInfo>('commit', { writes, payloads, expectedRevision }),
+        payload: (id: string) => request<string | null>('payload', { id }),
         onChange(listener: (event: DatabaseChange) => void) {
           check()
           const receive = (event: DatabaseChange) => {

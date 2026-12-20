@@ -38,18 +38,36 @@ declare namespace Ark {
     kind: 'button'
     text: string
     action: string
+    style?: 'primary' | 'accent' | 'quiet' | 'key'
+    detail?: string
+    marked?: boolean
   }
-  interface Result {
-    kind: 'result' | 'item'
+  interface Grid {
+    kind: 'grid'
+    columns: number
+    children: (Button | Text)[]
+  }
+  interface Clock {
+    kind: 'clock'
+    text: string
+    zone: string
+    style: 'title' | 'body'
+  }
+  interface Value {
     text: string
     value: string
     action?: string
   }
+  interface Item extends Value {
+    kind: 'item'
+    checked?: boolean
+  }
+  type Result = (Value & { kind: 'result' }) | Item
   interface Html {
     kind: 'html'
     text: string
   }
-  type Node = Group | Text | Field | Button | Result
+  type Node = Group | Grid | Clock | Text | Field | Button | Result
   type Child = Node | readonly Node[] | null | undefined | false
   type Action = { id: string, title: string } & (
     | { type: 'copy' | 'fill' | 'open' | 'get', value: string } |
@@ -79,11 +97,15 @@ declare namespace Ark {
     card(...children: Child[]): Group
     list(...children: Child[]): Group
     split(left: Node, right: Node): Group
+    /** Up to 56 text/button cells, 1–8 columns. */
+    grid(columns: number, ...cells: (Text | Button | readonly (Text | Button)[])[]): Grid
+    /** An IANA time zone. The host updates the time without rerunning your plugin. */
+    clock(text: string, zone: string, style?: Clock['style']): Clock
     text(text: string | number, style?: Style): Text
-    button(title: string, action: string): Button
+    button(title: string, action: string, style?: Button['style'], detail?: string, marked?: boolean): Button
     field(id: string, label: string, value?: string): Field
     result(text: string, value: string | number, action?: string): Result
-    item(text: string, value: string | number, action?: string): Result
+    item(text: string, value: string | number, action?: string, checked?: boolean): Item
     /** Empty source selects the template declared in plugin.json. */
     html(source: string): Html
     /** Captured only when the host explicitly enables developer diagnostics. */

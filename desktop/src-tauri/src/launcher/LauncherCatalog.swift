@@ -1,7 +1,16 @@
 import AppKit
 
 struct LauncherItem: Identifiable {
+  static let host = LauncherItem(id: "host:show", title: "打开方舟", subtitle: "方舟主窗口", target: .host,
+                                 aliases: ["方舟", "T方舟", "T Ark", "Ark", "主窗口"], pinned: true)
+
+  @available(macOS 12, *)
+  @MainActor static let clipboard = LauncherItem(id: "host:clipboard", title: "剪贴板历史", subtitle: "内置插件 · 文字与图片",
+    target: .clipboard, aliases: ClipboardHistory.keywords)
+
   enum Target {
+    case host
+    case clipboard
     case workspace(String)
     case draft(String, String)
     case content(String)
@@ -17,6 +26,8 @@ struct LauncherItem: Identifiable {
   let icon: String?
   let pinned: Bool
   let input: LauncherInput?
+  /// An opaque, scoped panel registration or the selected plugin's launch ID.
+  let previewId: String?
   private let terms: [String]
   var applicationID: String? {
     guard id.hasPrefix("action:") || id.hasPrefix("app:") else { return nil }
@@ -24,7 +35,8 @@ struct LauncherItem: Identifiable {
   }
 
   init(id: String, title: String, subtitle: String, target: Target,
-       aliases: [String] = [], icon: String? = nil, pinned: Bool = false, input: LauncherInput? = nil) {
+       aliases: [String] = [], icon: String? = nil, pinned: Bool = false, input: LauncherInput? = nil,
+       previewId: String? = nil) {
     self.id = id
     self.title = title
     self.subtitle = subtitle
@@ -32,6 +44,7 @@ struct LauncherItem: Identifiable {
     self.icon = icon
     self.pinned = pinned
     self.input = input
+    self.previewId = previewId
     var names = [title]
     for alias in aliases where !names.contains(alias) { names.append(alias) }
     let transliterations = names.compactMap { name in
@@ -79,7 +92,14 @@ struct LauncherItem: Identifiable {
       let boost = recent.firstIndex(of: item.id).map { 20 - $0 } ?? 0
       let match = query.isEmpty ? 1 : item.score(query)
       guard match > 0 else { return nil }
-      return (match + boost + (item.pinned ? 2 : 0), index, item)
+      // A same-named local app stays in the list, even if the built-in
+      // preview takes the first slot for an exact match.
+      let preview = item.previewId != nil && match >= 450 ? 56 : 0
+      let tool = CaptureShortcut(rawValue: item.id)
+      let exact = tool.map { ([ $0.info.title ] + $0.info.aliases).contains {
+        Self.fold($0) == Self.fold(text.trimmingCharacters(in: .whitespacesAndNewlines))
+      } } ?? false
+      return (match + preview + boost + (item.pinned ? 2 : 0) + (exact ? 160 : 0), index, item)
     }.sorted { a, b in a.0 == b.0 ? a.1 < b.1 : a.0 > b.0 }
     return ranked.prefix(60).map { $0.2 }
   }
@@ -138,7 +158,7 @@ enum LocalApplications {
     var items: [LauncherItem] = []
     let preferChinese = Locale.preferredLanguages.first?.hasPrefix("zh-Hans") == true
     func append(_ url: URL) {
-      guard let id = identifier(at: url), seen.insert(id).inserted else { return }
+      guard let id = identifier(at: url), id != Bundle.main.bundleIdentifier, seen.insert(id).inserted else { return }
       let display = fm.displayName(atPath: url.path)
       let normal = display.lowercased().hasSuffix(".app") ? String(display.dropLast(4)) : display
       let name = url.deletingPathExtension().lastPathComponent
@@ -158,5 +178,15 @@ enum LocalApplications {
       }
     }
     return items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+  }
+}
+
+extension CaptureShortcut {
+  static func items(recoverable: Bool) -> [LauncherItem] {
+    guard supported else { return [] }
+    return allCases.filter { $0 != .recover || recoverable }.map { tool in
+      LauncherItem(id: tool.rawValue, title: tool.info.title, subtitle: "方舟 · 截图与录屏",
+        target: .workspace(tool.rawValue), aliases: tool.info.aliases)
+    }
   }
 }

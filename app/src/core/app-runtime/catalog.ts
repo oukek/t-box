@@ -1,7 +1,7 @@
 import type { ApplicationMarketSettings, LifecycleAction, MarketEntry } from '@t-box/app-contracts'
 import type { DeepReadonly } from 'vue'
 import { SdkErrorCode } from '@t-box/app-sdk'
-import { reactive, watch } from 'vue'
+import { watch } from 'vue'
 import {
   applicationModules,
   syncCatalogModules,
@@ -9,34 +9,45 @@ import {
 import { ErrorCode } from '../../error-codes'
 import { request } from '../network'
 import { identity } from '../session'
+import { appCatalog, policyKey } from './catalogState'
 import { localApplications, mergeLocalEntries, refreshLocalApplications } from './localApplications'
 import { readLocalCatalog, saveLocalCatalog } from './localLaunch'
 import { clearApplicationBindings } from './resourceBindings'
 import { prefetchReleases, prepareRelease } from './resources'
 
-const policyKey = 'tbox.host.market-policy.v1'
-function cachedPolicy(): Partial<ApplicationMarketSettings> {
-  try {
-    return JSON.parse(localStorage.getItem(policyKey) || '{}') ?? {}
-  } catch {
-    return {}
-  }
-}
-const cached = cachedPolicy()
-export const appCatalog = reactive({
-  assistantPolicyReady: typeof cached.assistantHiddenIos === 'boolean' && typeof cached.assistantHiddenWeb === 'boolean',
-  marketHidden: cached.hidden === true,
-  assistantHiddenIos: cached.assistantHiddenIos === true,
-  assistantHiddenWeb: cached.assistantHiddenWeb === true,
-  entries: [] as MarketEntry[],
-  loading: false,
-  error: '',
-  revision: 0,
-  verifiedAccount: undefined as string | undefined,
-  stale: false,
-})
+export { appCatalog } from './catalogState'
 let generation = 0
 let catalogUser: string | undefined
+// A fresh profile can open a document link before its first market response.
+// The provisional bundled entry cannot access a signed-in database. Join only
+// that in-flight lookup. Guests, cached installations and offline starts stay local.
+export async function settleInitialInstallation(appId: string) {
+  const user = identity.user?.id
+  const token = identity.token
+  const provisional = () => {
+    const entry = appCatalog.entries.find((item) => item.release.appId === appId)
+    return !entry || entry.localOnly === true
+  }
+  if (!user || !navigator.onLine || !appCatalog.loading || appCatalog.verifiedAccount === user || !provisional()) {
+    return
+  }
+  const sameSession = () => identity.user?.id === user && identity.token === token
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(finish, 2500)
+    const stop = watch(() => !sameSession() || !appCatalog.loading || !provisional(), finish)
+    window.addEventListener('offline', finish, { once: true })
+    function finish() {
+      clearTimeout(timer)
+      window.removeEventListener('offline', finish)
+      stop()
+      resolve()
+    }
+  })
+  if (!sameSession()) {
+    throw SdkErrorCode.SESSION_CHANGED()
+  }
+}
+
 export async function refreshCatalog(options: { silent?: boolean } = {}) {
   void refreshLocalApplications()
   const epoch = ++generation

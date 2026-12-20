@@ -1,4 +1,5 @@
-import type { DeviceCapability, SearchPanel, SearchPanelRequest } from '@t-box/app-contracts'
+import type { DeviceCapability, PanelMenu, SearchPanel, SearchPanelRequest } from '@t-box/app-contracts'
+import type { AppClient } from '@t-box/app-sdk'
 import type {
   ApplicationClientInteraction,
   ApplicationContractVersion,
@@ -14,13 +15,24 @@ export interface QuickPreview {
   render(input: string): { detail?: string, copy?: string }
 }
 
-/** A bundled provider may run before its window opens. Dynamic SDK panels get explicit, named queries only. */
+export type ShellPanelApi = Pick<AppClient['api'], 'request' | 'invoke'>
+
+/** A bundled provider may run before its window opens. Remote manifests cannot appoint providers. */
 export interface ShellSearchPanel {
+  /** Explicit opt-in. This also exposes the panel before a window opens. */
+  menu?: PanelMenu
+  /** Show a local empty-query panel on selection, before the app has a window. */
+  previewOnSelect?: boolean
+  /** Leave keyword + arguments to the existing quick action / content search. */
+  selectionOnly?: boolean
+  /** Request a scoped API channel only for verified, authorized online installations. */
+  usesApi?: boolean
   prefix?: string
   /** A bounded expression pattern from trusted, compiled code only. */
   pattern?: string
   render(request: SearchPanelRequest & {
     signal: AbortSignal
+    api?: ShellPanelApi
     memory: Map<string, string>
     storage?: {
       get(key: string): Promise<unknown>
@@ -29,12 +41,18 @@ export interface ShellSearchPanel {
     }
   }): Promise<{
     panel: SearchPanel
+    /** A local first frame may be followed by a single refresh of this still-current session. */
+    refresh?: Promise<void>
     accepted?(action: string): Promise<void>
   }>
 }
 
 export interface ClientApplicationModule {
+  /** Trusted independent document surface. Native key and size hints cannot be supplied by a catalog release. */
+  quickDocument?: { action: string, defaultKey?: string, width: number, height: number }
   searchPanel?: ShellSearchPanel
+  quickPreview?: QuickPreview
+  quickArtwork?(date: Date, variant: ApplicationManifest['iconVariant']): string | undefined
   /** Build-time trusted declarations, never supplied by model output or a remote manifest. */
   sdk?: {
     restPrefixes?: readonly string[]

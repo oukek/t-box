@@ -28,6 +28,7 @@ on:
           - '电商助手 (shop-tools)'
           - '时间 (time)'
           - '待办事项 (todo)'
+          - '画板 (whiteboard)'
         # END GENERATED APPLICATIONS
         # eslint-enable yaml/plain-scalar
 

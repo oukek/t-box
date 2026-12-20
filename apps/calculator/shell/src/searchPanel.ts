@@ -2,6 +2,7 @@ import type { SearchPanel, SearchPanelAction, SearchPanelNode } from '@t-box/app
 import type { ShellSearchPanel } from '@t-box/app-shell-sdk'
 import type { CalculationInput, CalculationResult } from '@t-box/calculator-contracts'
 import { calculate, calculationHistory, historyKey, historyLimit, historyRecord, latestAnswer } from '@t-box/calculator-contracts'
+import { keypad, keypadInput } from './keypad'
 
 // Shared by JS and NSRegularExpression. Each branch consumes a disjoint token.
 // Plain numbers, phone numbers, dates, URLs, file names and ordinary names stay searchable.
@@ -17,9 +18,17 @@ function button(action: string, text: string): SearchPanelNode {
 }
 
 export const calculatorPanel: ShellSearchPanel = {
+  previewOnSelect: true,
+  menu: {},
   prefix: '=',
   pattern: formula,
-  async render({ query, action, storage, memory }) {
+  async render({ query: text, action, storage, memory, surface }) {
+    // Menus have no expression field. History and Continue must feed the same
+    // keypad as buttons, including when the host refreshes without a query.
+    const input = surface === 'menu' ? '' : text
+    if (surface === 'menu' && text && !action) {
+      memory.set('keypad', text)
+    }
     const records = calculationHistory(await storage?.get(historyKey).catch(() => []))
     const formulas = records.filter(({ input }) => ['basic', 'scientific'].includes(input.kind) && input.values.expression)
     if (action === 'clear') {
@@ -43,6 +52,10 @@ export const calculatorPanel: ShellSearchPanel = {
       memory.clear()
       records.length = formulas.length = 0
     }
+    if (input) {
+      memory.delete('keypad')
+    }
+    const query = input || keypadInput(memory, action)
     const angle = memory.get('angle') === 'rad' ? 'rad' : 'deg'
     const ans = memory.get('ans') ?? latestAnswer(records)
     const request: CalculationInput = { kind: 'scientific', values: { expression: query, angle, ans } }
@@ -52,17 +65,48 @@ export const calculatorPanel: ShellSearchPanel = {
         result = calculate(request)
       } catch { /* Incomplete text stays editable and never becomes a history record. */ }
     }
+    const value = result?.items[0]?.value
+    const answer = value?.startsWith('-') ? '(' + value + ')' : value
+    async function confirm() {
+      if (!result || !value || !answer || query === memory.get('confirmed')) {
+        return
+      }
+      // A fill can return before the device-store lock is released. Make ANS
+      // usable immediately and allow a failed write to be explicitly retried.
+      memory.set('confirmed', answer)
+      memory.set('ans', value)
+      const record = historyRecord(request, result)
+      try {
+        await storage?.prepend(historyKey, record, historyLimit)
+      } catch (error) {
+        if (memory.get('confirmed') === answer) {
+          memory.delete('confirmed')
+        }
+        throw error
+      }
+      if (storage) {
+        formulas.unshift(record)
+      }
+    }
+    if (action === 'key-equals' && answer) {
+      await confirm()
+      memory.set('keypad', answer)
+    }
     const children: SearchPanelNode[] = []
     const actions: SearchPanelAction[] = []
     const panel: SearchPanel = { view: { kind: 'column', children }, actions }
-    const value = result?.items[0]?.value
     if (value) {
       children.push({ kind: 'result', text: angle === 'rad' ? label(query) + ' · RAD' : label(query), value, action: 'copy' })
       panel.primary = 'copy'
       panel.alternate = 'continue'
-      actions.push({ id: 'copy', type: 'copy', title: '复制结果', value }, { id: 'continue', type: 'fill', title: '继续计算', value: value.startsWith('-') ? '(' + value + ')' : value })
+      actions.push({ id: 'copy', type: 'copy', title: '复制结果', value }, { id: 'continue', type: 'fill', title: '继续计算', value: answer! })
+    } else if (!input) {
+      children.push({ kind: 'result', text: action === 'key-equals' && query ? '请检查算式' : '快捷计算', value: label(query) || '0' })
     } else {
-      children.push({ kind: 'text', style: 'caption', text: query ? '请检查数字、运算符或括号' : '输入算式，或从历史中选择一条继续编辑' })
+      children.push({ kind: 'text', style: 'caption', text: '请检查数字、运算符或括号' })
+    }
+    if (!input && action !== 'more') {
+      children.push(keypad(actions))
     }
     const controls: SearchPanelNode[] = []
     if (value) {
@@ -111,12 +155,9 @@ export const calculatorPanel: ShellSearchPanel = {
           memory.set('ans', previous?.ans ?? '0')
           memory.delete('confirmed')
         } else if (result && value && (id === 'copy' || id === 'continue')) {
-          // Copying the just-confirmed answer without editing it is not a second calculation.
-          const record = query !== memory.get('confirmed')
-          memory.set('confirmed', value.startsWith('-') ? '(' + value + ')' : value)
-          memory.set('ans', value)
-          if (record) {
-            await storage?.prepend(historyKey, historyRecord(request, result), historyLimit)
+          // A copy immediately after pressing = is still the same calculation.
+          if (action !== 'key-equals') {
+            await confirm()
           }
         }
       },

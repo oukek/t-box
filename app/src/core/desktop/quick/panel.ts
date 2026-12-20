@@ -14,9 +14,21 @@ export function macQuickBridge(host: QuickHost) {
     : undefined
 }
 export const bridge = typeof window === 'undefined' ? undefined : macQuickBridge(window)
-export const panel = ref<{ key: string, appId: string, action: string, title: string, params: Record<string, string>, revision: number, focused: boolean, fallback: boolean }>()
+export interface QuickPanelState {
+  key: string
+  appId: string
+  action: string
+  title: string
+  params: Record<string, string>
+  revision: number
+  focused: boolean
+  fallback: boolean
+  closing?: boolean
+  document?: { width: number, height: number, remember: boolean }
+}
+export const quickPanels = ref<QuickPanelState[]>([])
 export function panelFor(key: string) {
-  return panel.value?.key === key ? panel.value : undefined
+  return quickPanels.value.find((item) => item.key === key)
 }
 export function requestPanelClose(key: string) {
   if (panelFor(key)) {

@@ -18,14 +18,24 @@ fn build_compositor() {
         "src/QuickMenu.swift",
         "src/QuickCenter.swift",
         "src/windows/WindowChrome.swift",
+        "src/windows/QuickPanels.swift",
         "src/windows/WindowMaterial.swift",
+        "src/windows/PanelDragArea.swift",
         "src/launcher/LauncherCatalog.swift",
+        "src/launcher/ClipboardHistory.swift",
+        "src/launcher/ClipboardStore.swift",
+        "src/launcher/ClipboardView.swift",
+        "src/launcher/CaptureShortcuts.swift",
         "src/launcher/LauncherInputs.swift",
         "src/launcher/PanelLayout.swift",
+        "src/launcher/PanelWidgets.swift",
         "src/launcher/ApplicationPanel.swift",
+        "src/launcher/MenuPresentation.swift",
         "src/launcher/LauncherResults.swift",
         "src/launcher/LauncherStyle.swift",
         "src/launcher/LauncherController.swift",
+        "src/launcher/LauncherSurface.swift",
+        "src/launcher/SearchFieldEditor.swift",
         "src/launcher/plugins/LauncherPlugins.swift",
         "src/launcher/plugins/PluginDevelopment.swift",
         "src/launcher/plugins/PluginDevelopmentView.swift",
@@ -44,6 +54,26 @@ fn build_compositor() {
     for file in sources {
         println!("cargo:rerun-if-changed={file}");
     }
+    // The native capture editor is built only into the macOS executable.
+    let mut capture = Vec::new();
+    for module in [
+        "Screen",
+        "Editor",
+        "Interface",
+        "Services",
+        "Scroll",
+        "Recording",
+    ] {
+        let dir = format!("src/capture/{module}");
+        println!("cargo:rerun-if-changed={dir}");
+        for entry in std::fs::read_dir(&dir).expect("read capture module") {
+            let file = entry.expect("read capture source").path();
+            if file.extension().and_then(|s| s.to_str()) == Some("swift") {
+                capture.push(file);
+            }
+        }
+    }
+    capture.sort();
     let sdk = Command::new("xcrun")
         .args(["--sdk", "macosx", "--show-sdk-path"])
         .output()
@@ -56,10 +86,12 @@ fn build_compositor() {
             "-emit-library",
             "-static",
             "-O",
+            "-j4",
             "-target",
         ])
         .arg(format!("{arch}-apple-macos11.0"))
         .args(sources)
+        .args(capture)
         .arg("-o")
         .arg(out.join("libark_views.a"))
         .status()
@@ -70,9 +102,28 @@ fn build_compositor() {
     println!("cargo:rustc-link-search=native=/usr/lib/swift");
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     println!("cargo:rustc-link-lib=static=ark_views");
-    for framework in ["WebKit", "SwiftUI", "Carbon", "ServiceManagement"] {
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
+    for framework in [
+        "WebKit",
+        "SwiftUI",
+        "Carbon",
+        "ServiceManagement",
+        "ImageIO",
+        "CoreImage",
+        "CoreMedia",
+        "CoreVideo",
+        "AVFoundation",
+        "AVFAudio",
+        "AudioToolbox",
+        "VideoToolbox",
+        "Vision",
+        "CoreGraphics",
+        "CoreText",
+    ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
+    println!("cargo:rustc-link-lib=sqlite3");
+    println!("cargo:rustc-link-lib=framework=Security");
     println!("cargo:rustc-link-lib=framework=QuartzCore");
     println!("cargo:rustc-link-lib=framework=AuthenticationServices");
 }
@@ -113,6 +164,7 @@ fn main() {
             "apply_system",
             "desktop_transfer",
             "system_ready",
+            "bundled_applications",
             "inspect_package",
             "prepare_package",
             "open_package",

@@ -48,3 +48,12 @@ test('hidden assets that Android silently drops cannot produce an apparently suc
   await f.put('apps/math/web/dist/.vite/manifest.json', '{}')
   await assert.rejects(bundleNativeApplications(f.root), /reserved native/)
 })
+
+test('the macOS shell can enumerate packaged apps before login or a network connection', async () => {
+  const tauri = new URL('../desktop/src-tauri/', import.meta.url)
+  const manifest = await readFile(new URL('build.rs', tauri), 'utf8')
+  const capability = JSON.parse(await readFile(new URL('capabilities/main.json', tauri), 'utf8'))
+  assert.ok(manifest.includes('"bundled_applications"'))
+  assert.deepEqual(capability.windows, ['main'])
+  assert.ok(capability.permissions.includes('allow-bundled-applications'))
+})

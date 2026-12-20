@@ -1,7 +1,12 @@
 import type { ApplicationManifest } from '@t-box/app-contracts'
-import { validQuickActions, validQuickInput } from '@t-box/app-contracts'
+import type { DocumentSize } from './documentSize'
+import type { MenuBarPreferences } from './menuBar'
 
-export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, input?: { name: string, search: boolean, prefix?: string } }
+import { validQuickActions, validQuickInput } from '@t-box/app-contracts'
+import { documentSizes } from './documentSize'
+import { readMenuBar } from './menuBar'
+
+export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, nativeMenu?: boolean, menuPanels?: boolean, input?: { name: string, search: boolean, prefix?: string } }
 export const menuLabels = {
   search: '搜索框',
   apps: '应用入口',
@@ -21,9 +26,9 @@ export function menuOptions(saved?: Partial<MenuOptions>): MenuOptions {
   return options
 }
 export function visibleEntry(row: Entry, menu: MenuOptions) {
-  return !!row.appId && (row.action ? menu.actions : menu.apps)
+  return !!row.nativeMenu || (!!row.appId && (row.action ? menu.actions : menu.apps))
 }
-export interface Preferences { enabled: boolean, menu: MenuOptions, pins?: string[], unbound?: string[], keys: Record<string, string> }
+export interface Preferences { sizes?: Record<string, DocumentSize>, menuBar?: MenuBarPreferences, enabled: boolean, dockVisible?: boolean, menu: MenuOptions, pins?: string[], unbound?: string[], keys: Record<string, string> }
 export function entries(apps: readonly ApplicationManifest[], signedIn: boolean, grants: (id: string) => readonly string[] = () => []) {
   const rows: Entry[] = [{ id: 'menu', title: '打开快捷中心' }, { id: 'toggle', title: '显示或隐藏方舟' }]
   for (const app of apps) {
@@ -76,7 +81,8 @@ export function readPreferences(raw: string | null): Preferences {
     const unbound = Array.isArray(data.unbound)
       ? data.unbound.filter((id: unknown) => typeof id === 'string' && id.length <= 128 && !keys[id]).slice(0, 64)
       : []
-    return { ...(unbound.length && { unbound }), menu: menuOptions(data.menu), enabled: data.enabled !== false, pins: Array.isArray(data.pins) ? [...new Set<string>(data.pins.filter((id: unknown) => typeof id === 'string'))] : undefined, keys }
+    const sizes = documentSizes(data.sizes)
+    return { ...(sizes && { sizes }), ...(data.menuBar && { menuBar: readMenuBar(data.menuBar) }), ...(data.dockVisible === true && { dockVisible: true }), ...(unbound.length && { unbound }), menu: menuOptions(data.menu), enabled: data.enabled !== false, pins: Array.isArray(data.pins) ? [...new Set<string>(data.pins.filter((id: unknown) => typeof id === 'string'))] : undefined, keys }
   } catch {
     return { menu: menuOptions(), enabled: true, keys: {} }
   }

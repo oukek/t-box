@@ -26,7 +26,7 @@ export function runtimeRequests(
     const controller = new AbortController()
     active.set(r.id, controller)
     try {
-      if (JSON.stringify(r.args).length > applicationPayloadLimit(r.method)) {
+      if (JSON.stringify(r.args).length > applicationPayloadLimit(r.method, r.args)) {
         throw ErrorCode.INTERNAL_APPLICATION_REQUEST_TOO_LARGE()
       }
       // Only storage calls wait for legacy data. The page can mount and connect immediately.

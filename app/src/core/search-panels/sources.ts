@@ -1,4 +1,4 @@
-import type { ShellSearchPanel } from '@t-box/app-shell-sdk'
+import type { ShellPanelApi, ShellSearchPanel } from '@t-box/app-shell-sdk'
 import type { PanelEntry } from './match'
 import { createApplicationRequestId } from '@t-box/app-contracts'
 import { computed } from 'vue'
@@ -7,6 +7,7 @@ import { appCatalog } from '../app-runtime/catalog'
 import { applicationPlatform, hostCompatible, isDiscoverable } from '../app-runtime/entryPoints'
 import { applicationStorage } from '../app-runtime/keyValueStore'
 import { identity } from '../session'
+import { panelApi } from './api'
 import { matchPanel } from './match'
 import { registeredPanel } from './registry'
 
@@ -14,6 +15,7 @@ export interface PanelSource extends PanelEntry {
   binding?: string
   provider?: ShellSearchPanel
   registration?: ReturnType<typeof registeredPanel>
+  api?(signal: AbortSignal, current: () => boolean): ShellPanelApi
   storage?(check: () => void): ReturnType<typeof applicationStorage>
 }
 
@@ -45,12 +47,18 @@ export const panelSources = computed<(PanelSource & { panelId: string })[]>((pre
     }
     const canStore = provider && localBinding?.storage && release.permissions.includes('storage') &&
       (entry.localOnly || appCatalog.stale || installation.grants.includes('storage'))
+    const canConnect = provider?.usesApi && owner && appCatalog.verifiedAccount === owner && !appCatalog.stale &&
+      !entry.localOnly && !!localBinding?.subject && release.permissions.every((grant) => installation.grants.includes(grant))
+    const expected = canConnect ? { releaseId, generation: installation.generation, subject: localBinding.subject } : undefined
     sources.push({
       appId,
       name: release.manifest.name,
-      binding: JSON.stringify([owner, releaseId, installation.generation, localBinding?.subject, !!canStore]),
+      binding: JSON.stringify([owner, releaseId, installation.generation, localBinding?.subject, !!canStore, !!expected]),
+      api: expected ? (signal, current) => panelApi(appId, expected, signal, current) : undefined,
       provider,
       registration,
+      previewOnSelect: provider?.previewOnSelect ?? registration?.previewOnSelect,
+      selectionOnly: provider?.selectionOnly,
       prefix: provider?.prefix,
       pattern: provider?.pattern,
       storage: canStore ? (check) => applicationStorage(appId, owner, localBinding.subject, module?.sdk?.legacyStorageKeys, check) : undefined,

@@ -11,6 +11,8 @@ import {
   shift,
   stepAt,
   stepOccurs,
+  toggleCompletion,
+  toggleStepCompletion,
 } from '@t-box/todo-contracts'
 import { AppIcon, Modal, SheetSelect } from '@t-box/ui-kit'
 import ContentSkeleton from '@t-box/ui-kit/ContentSkeleton.vue'
@@ -358,24 +360,7 @@ async function change(x: Item, fn: (x: Item) => void) {
   return saved
 }
 function toggleStep(x: Item, id: string, day = currentDay.value) {
-  return change(x, (v) => {
-    const s = v.steps.find((s) => s.id === id)!
-    if (s.repeat) {
-      s.completions ||= {}
-      if (s.completions[day]) {
-        delete s.completions[day]
-      } else if (!x.paused && !x.done && stepOccurs(x, s, day)) {
-        s.completions[day] = instant()
-      }
-      return
-    }
-    s.done = s.done ? '' : instant()
-    if (v.kind === 'period') {
-      v.done = v.steps.every((s) => s.done) ? instant() : ''
-    } else if (!s.done) {
-      v.done = ''
-    }
-  })
+  return change(x, (draft) => toggleStepCompletion(draft, id, day))
 }
 function planInstanceSteps(plan: Item, day: string) {
   if (plan.done || plan.paused || (plan.date && day < plan.date) || (plan.end && day > plan.end)) {
@@ -427,14 +412,7 @@ const collectionPeriods = computed(() => {
   return result
 })
 function toggle(x: Item) {
-  return change(x, (v) => {
-    v.done = v.done ? '' : instant()
-    if (v.kind === 'period') {
-      for (const s of v.steps) {
-        s.done = v.done
-      }
-    }
-  })
+  return change(x, toggleCompletion)
 }
 function showLine(l: Line) {
   if (l.item.kind === 'task') {

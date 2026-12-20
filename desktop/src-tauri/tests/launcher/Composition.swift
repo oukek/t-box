@@ -19,10 +19,9 @@ func testSearchComposition(_ library: PluginLibrary) async throws {
   defer { launcher.reset() }
   guard let panel = NSApp.windows.first(where: { $0.isVisible && $0.title == "方舟快速启动" }),
         let editor = panel.firstResponder as? NSTextView,
-        let field = editor.delegate as? NSTextField,
-        let host = panel.contentView?.subviews.compactMap({ $0 as? NSHostingView<LauncherResultsView> }).first
+        let field = editor.delegate as? NSTextField
   else { fatalError("Search field is not ready") }
-  let results = host.rootView.results
+  let results = launcher.results
   func compose(_ text: String) {
     let all = NSRange(location: 0, length: editor.string.utf16.count)
     editor.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0), replacementRange: all)
@@ -49,6 +48,27 @@ func testSearchComposition(_ library: PluginLibrary) async throws {
       pattern: "^[0-9+*()（）-]+$"))
   launcher.update([notes, math])
   func insert(_ text: String) { editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+  // macOS Chinese IMEs can commit a pair AND move the caret back themselves.
+  insert("（）")
+  editor.moveLeft(nil)
+  try await Task.sleep(nanoseconds: 25_000_000)
+  precondition(editor.string == "（）" && editor.selectedRange().location == 1)
+  insert("3")
+  precondition(editor.string == "（3）")
+  editor.setSelectedRange(NSRange(location: 0, length: editor.string.utf16.count))
+  insert("5+")
+  insert("（）")
+  try await Task.sleep(nanoseconds: 25_000_000)
+  precondition(editor.string == "5+（）" && editor.selectedRange().location == 3)
+  editor.moveLeft(nil)
+  precondition(editor.selectedRange().location == 2)
+  editor.setSelectedRange(NSRange(location: 0, length: editor.string.utf16.count))
+  insert("1+")
+  insert("()")
+  insert("2")
+  precondition(editor.string == "1+(2)")
+  editor.setSelectedRange(NSRange(location: 0, length: editor.string.utf16.count))
+  editor.deleteBackward(nil)
   insert("（")
   precondition(editor.string == "（）" && editor.selectedRange().location == 1)
   insert("(")
@@ -66,5 +86,22 @@ func testSearchComposition(_ library: PluginLibrary) async throws {
   insert("备忘录 ")
   insert("（")
   precondition(editor.string == "备忘录 （")
+  if CaptureShortcut.supported {
+    let duplicate = QuickRow(id: "app:unrelated", title: "截图", detail: "", shortcut: "", pinned: true,
+      icon: nil, iconVariant: nil, input: nil, previewId: "competing")
+    launcher.nativeTools = CaptureShortcut.items(recoverable: false)
+    launcher.update([duplicate])
+    editor.setSelectedRange(NSRange(location: 0, length: editor.string.utf16.count))
+    insert("截图")
+    precondition(results.selected == CaptureShortcut.screenshot.rawValue)
+    var launched = false
+    launcher.choose = { id in
+      precondition(id == "capture" && !panel.isVisible && launcher.windowID > 0)
+      launched = true
+    }
+    precondition(launcher.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+    precondition(launched)
+    print("Screenshot beats a same-named app and dispatches only after hiding the launcher")
+  }
   print("IME composition, confirmed dispatch, dismissal and scoped Chinese/Western paired edits passed")
 }

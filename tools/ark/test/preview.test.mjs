@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { validateManifest } from '../src/manifest.mjs'
 import { allowedURL, renderHTML, validatePanel } from '../src/panel.mjs'
 import { Simulation } from '../src/preview.mjs'
 import { scenarios } from '../src/scenarios.mjs'
@@ -22,6 +23,45 @@ const base = {
 }
 const run = (_plugin, input) => ({ result: base, trace: { input } })
 const reason = (code) => (error) => error.code === code
+
+test('selection previews require a boolean and cannot claim a private clipboard trigger', () => {
+  const manifest = { id: 'local.example', name: '示例', runtime: 'javascript', entry: 'main.js', version: '1.0.0', keyword: '示例' }
+  for (const previewOnSelect of [true, false, undefined]) {
+    assert.equal(validateManifest({ ...manifest, previewOnSelect }).previewOnSelect, previewOnSelect)
+  }
+  assert.throws(() => validateManifest({ ...manifest, previewOnSelect: 'yes' }), /布尔值/)
+  for (const word of ['复制', '剪贴板', '剪切板', 'ClipBoard', 'COPY']) {
+    assert.throws(() => validateManifest({ ...manifest, aliases: [word] }), /剪贴板/)
+  }
+})
+
+test('a month grid can declare 31 inline actions, but footer, time zone and layout limits still apply', () => {
+  const actions = Array.from({ length: 31 }, (_, i) => ({ type: 'callback', id: 'day-' + i, title: '选择' }))
+  const clock = { kind: 'clock', text: '上海', zone: 'Asia/Shanghai', style: 'title' }
+  const cells = actions.map(({ id }, i) => ({ kind: 'button', action: id, text: String(i + 1), style: 'quiet', detail: '', marked: !i }))
+  const grid = { kind: 'grid', columns: 7, children: cells }
+  const item = { kind: 'item', text: '待办', value: '今天', checked: false }
+  validatePanel({ view: { kind: 'column', children: [clock, grid, item] }, actions })
+  assert.throws(() => validatePanel({ view: clock, actions }), /底部操作/)
+  assert.throws(() => validatePanel({ view: grid, actions: Array.from({ length: 65 }).fill(actions[0]) }), /64/)
+  for (const view of [
+    { ...grid, columns: 0 },
+    { ...grid, columns: 2.5 },
+    { ...grid, columns: 9 },
+    { ...grid, children: [clock] },
+    { ...grid, children: Array.from({ length: 57 }).fill(text) },
+    { ...cells[0], marked: 1 },
+    { ...cells[0], detail: '日'.repeat(25) },
+    { ...cells[0], style: 'html' },
+    { ...item, checked: 1 },
+    { ...item, kind: 'result' },
+    { ...clock, zone: 'Bad/Zone' },
+    { ...clock, style: 'headline' },
+    { kind: 'column', children: Array.from({ length: 9 }).fill(clock) },
+  ]) {
+    assert.throws(() => validatePanel({ view, actions: actions.slice(0, 1) }), /无效的面板节点/)
+  }
+})
 
 test('HTML previews match one-pass native escaping and bound template expansion', () => {
   const raw = '🍎{{name}}/{{missing}}/{{name}}'

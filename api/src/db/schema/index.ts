@@ -7,6 +7,7 @@ import { notesSchema } from '@t-box/notes-server'
 import { shopToolsSchema } from '@t-box/shop-tools-server'
 import { timeSchema } from '@t-box/time-server/schema'
 import { todoSchema } from '@t-box/todo-server'
+import { whiteboardSchema } from '@t-box/whiteboard-server'
 import { aiSchema } from './ai.js'
 import { applicationsSchema } from './applications.js'
 import { billingSchema } from './billing.js'
@@ -25,7 +26,7 @@ export const databaseSchemas: readonly DatabaseSchema[] = [
   aiSchema,
   billingSchema,
   quotaSchema,
-  { ...applicationsSchema, extensions: [...(applicationsSchema.extensions ?? []), ...(momentsSchema.extensions ?? []), ...(notesSchema.extensions ?? []), ...(todoSchema.extensions ?? []), ...(shopToolsSchema.extensions ?? [])] },
+  { ...applicationsSchema, extensions: [...(applicationsSchema.extensions ?? []), ...(momentsSchema.extensions ?? []), ...(notesSchema.extensions ?? []), ...(whiteboardSchema.extensions ?? []), ...(todoSchema.extensions ?? []), ...(shopToolsSchema.extensions ?? [])] },
   resourcesSchema,
   configurationSchema,
   memorySchema,

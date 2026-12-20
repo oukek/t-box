@@ -81,6 +81,8 @@ struct InstalledPlugin: Identifiable, Codable {
   let package: PluginPackage
   var enabled: Bool
   var granted: Set<PluginPermission>
+  var previewOverride: Bool?
+  var previewOnSelect: Bool { previewOverride ?? manifest.previewOnSelect ?? false }
   var id: String { package.id }
   var manifest: PluginManifest { package.manifest }
   var shortcutID: String { "plugin:" + id }
@@ -165,7 +167,8 @@ final class PluginLibrary: ObservableObject {
        !Set(dev.plugin.manifest.keywords.map { $0.lowercased() }).isDisjoint(with: package.manifest.keywords.map { $0.lowercased() }) {
       throw LauncherPluginError.message("触发词与开发中的插件重复，请先停止开发")
     }
-    try save(InstalledPlugin(package: package, enabled: true, granted: package.manifest.grants.intersection(grants)))
+    try save(InstalledPlugin(package: package, enabled: true, granted: package.manifest.grants.intersection(grants),
+                             previewOverride: plugin(package.id)?.previewOverride))
   }
 
   func startDevelopment(_ package: PluginPackage, at folderURL: URL, grants: Set<PluginPermission>) throws {

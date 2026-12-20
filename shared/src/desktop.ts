@@ -16,6 +16,7 @@ import { manifest as shopToolsManifest } from '@t-box/shop-tools-contracts'
 import { timeManifest } from '@t-box/time-contracts/index'
 import { legacyApplicationIcon as timeLegacyIcon } from '@t-box/time-contracts/legacy-icon'
 import { manifest as todoManifest } from '@t-box/todo-contracts'
+import { manifest as whiteboardManifest } from '@t-box/whiteboard-contracts'
 import { calculatorManifest } from './applications/calculator/index.js'
 
 export type DesktopDevice = 'mobile' | 'pc'
@@ -53,6 +54,7 @@ export const systemApplicationManifests: readonly ApplicationManifest[] = [
   momentsManifest,
   notesManifest,
   todoManifest,
+  whiteboardManifest,
   shopToolsManifest,
   calendarManifest,
   timeManifest,

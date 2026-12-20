@@ -144,6 +144,12 @@ importers:
       '@t-box/todo-server':
         specifier: workspace:*
         version: link:../apps/todo/server
+      '@t-box/whiteboard-contracts':
+        specifier: workspace:*
+        version: link:../apps/whiteboard/contracts
+      '@t-box/whiteboard-server':
+        specifier: workspace:*
+        version: link:../apps/whiteboard/server
       ali-oss:
         specifier: 6.23.0
         version: 6.23.0(supports-color@10.2.2)
@@ -286,6 +292,9 @@ importers:
       '@t-box/moments-web':
         specifier: workspace:*
         version: link:../apps/moments/web
+      '@t-box/notes-shell':
+        specifier: workspace:*
+        version: link:../apps/notes/shell
       '@t-box/settings-contracts':
         specifier: workspace:*
         version: link:../apps/settings/contracts
@@ -301,9 +310,15 @@ importers:
       '@t-box/time-shell':
         specifier: workspace:*
         version: link:../apps/time/shell
+      '@t-box/todo-shell':
+        specifier: workspace:*
+        version: link:../apps/todo/shell
       '@t-box/ui-kit':
         specifier: workspace:*
         version: link:../packages/ui-kit
+      '@t-box/whiteboard-shell':
+        specifier: workspace:*
+        version: link:../apps/whiteboard/shell
       '@tauri-apps/api':
         specifier: ^2.12.5
         version: 2.12.5
@@ -1110,6 +1125,22 @@ importers:
         specifier: ~5.9.3
         version: 5.9.3
 
+  apps/notes/shell:
+    dependencies:
+      '@t-box/app-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/app-contracts
+      '@t-box/app-shell-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-shell-sdk
+      '@t-box/notes-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
   apps/notes/web:
     dependencies:
       '@t-box/app-sdk':
@@ -1448,6 +1479,22 @@ importers:
         specifier: ~5.9.3
         version: 5.9.3
 
+  apps/todo/shell:
+    dependencies:
+      '@t-box/app-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/app-contracts
+      '@t-box/app-shell-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-shell-sdk
+      '@t-box/todo-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
   apps/todo/web:
     dependencies:
       '@t-box/app-sdk':
@@ -1462,6 +1509,97 @@ importers:
       '@t-box/ui-kit':
         specifier: workspace:*
         version: link:../../../packages/ui-kit
+      vue:
+        specifier: 3.5.43
+        version: 3.5.43(typescript@5.9.3)
+    devDependencies:
+      '@vitejs/plugin-vue':
+        specifier: 6.0.9
+        version: 6.0.9(vite@8.3.2(@types/node@26.6.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.43(typescript@5.9.3))
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      vite:
+        specifier: 8.3.2
+        version: 8.3.2(@types/node@26.6.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
+      vue-tsc:
+        specifier: ^3.2.5
+        version: 3.3.12(typescript@5.9.3)
+
+  apps/whiteboard/contracts:
+    dependencies:
+      '@t-box/app-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/app-contracts
+      '@t-box/errors':
+        specifier: workspace:*
+        version: link:../../../packages/errors
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
+  apps/whiteboard/server:
+    dependencies:
+      '@t-box/app-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/app-contracts
+      '@t-box/app-server-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-server-sdk
+      '@t-box/server-foundation':
+        specifier: workspace:*
+        version: link:../../../packages/server-foundation
+      '@t-box/whiteboard-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      typeorm:
+        specifier: 1.1.1
+        version: 1.1.1(mysql2@3.24.5(@types/node@24.19.1))(redis@5.12.1)(supports-color@10.2.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.1
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
+  apps/whiteboard/shell:
+    dependencies:
+      '@t-box/app-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/app-contracts
+      '@t-box/app-shell-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-shell-sdk
+      '@t-box/whiteboard-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      vue:
+        specifier: 3.5.43
+        version: 3.5.43(typescript@5.9.3)
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      vue-tsc:
+        specifier: ^3.2.5
+        version: 3.3.12(typescript@5.9.3)
+
+  apps/whiteboard/web:
+    dependencies:
+      '@t-box/app-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-sdk
+      '@t-box/app-web-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-web-sdk
+      '@t-box/ui-kit':
+        specifier: workspace:*
+        version: link:../../../packages/ui-kit
+      '@t-box/whiteboard-contracts':
+        specifier: workspace:*
+        version: link:../contracts
       vue:
         specifier: 3.5.43
         version: 3.5.43(typescript@5.9.3)
@@ -1809,6 +1947,9 @@ importers:
       '@t-box/todo-contracts':
         specifier: workspace:*
         version: link:../apps/todo/contracts
+      '@t-box/whiteboard-contracts':
+        specifier: workspace:*
+        version: link:../apps/whiteboard/contracts
     devDependencies:
       typescript:
         specifier: ~5.9.3
@@ -4139,6 +4280,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}

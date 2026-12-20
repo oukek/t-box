@@ -8,7 +8,7 @@ import { clearCheckoutTicket } from '../features/billing/checkoutLink'
 import { showDefaultLogin } from '../features/identity/loginEntry'
 import { canOpenMarket } from './app-runtime/entryPoints'
 import { parseOpenAppArguments } from './applications'
-import { bridge, panel } from './desktop/quick/panel'
+import { bridge, quickPanels } from './desktop/quick/panel'
 import { hasDevicePermissionCenter, isNativeIos } from './platform'
 import { identity } from './session'
 
@@ -375,8 +375,9 @@ export function setApplicationInteractionsBlocked(blocked: boolean) {
   applicationInteractionsBlocked.value = blocked
 }
 export function isApplicationActive(appId: string, key = appId) {
-  if (panel.value?.focused) {
-    return panel.value.key === key && panel.value.appId === appId
+  const active = quickPanels.value.find((item) => item.focused && !item.closing)
+  if (active) {
+    return active.key === key && active.appId === appId
   }
   return !applicationInteractionsBlocked.value && state.windowKey === key && state.application?.appId === appId && state.screen === 'application'
 }

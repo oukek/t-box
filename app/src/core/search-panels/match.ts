@@ -4,6 +4,8 @@ export interface PanelEntry {
   prefix?: string
   pattern?: string
   keyword?: string
+  previewOnSelect?: boolean
+  selectionOnly?: boolean
 }
 
 const patterns = new WeakMap<PanelEntry, RegExp>()
@@ -30,7 +32,7 @@ export function matchPanel<T extends PanelEntry>(input: string, sources: readonl
   for (const field of ['prefix', 'appId', 'name', 'pattern'] as const) {
     const matches = sources.filter((source) => {
       const keyword = source[field]
-      if (!keyword) {
+      if (!keyword || source.selectionOnly) {
         return false
       }
       if (field === 'pattern') {

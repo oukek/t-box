@@ -610,7 +610,12 @@ fn main() {
     });
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let builder = builder.on_web_content_process_terminate(|webview| {
+    let menu_bar = unsafe {
+        extern "C" { fn ark_has_quick_center() -> bool; }
+        ark_has_quick_center()
+    };
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!menu_bar).on_web_content_process_terminate(|webview| {
         if webview.label() == "main" {
             // The shell process is still alive. Rebuild the shared UI, leaving
             // the application session journal to validate each saved window.
@@ -619,7 +624,7 @@ fn main() {
             }
         }
     });
-    builder
+    let application = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             #[cfg(target_os = "macos")]
             let _ = app.show();
@@ -670,13 +675,18 @@ fn main() {
             // On macOS 14+ keep the desktop responsive while occluded. Throttle still
             // allows WebKit to suspend the shell. Child WKWebViews use separate policies.
             #[cfg(target_os = "macos")]
-            let shell = shell.background_throttling(
+            let shell = shell.visible(!menu_bar).focused(!menu_bar).background_throttling(
                 tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
             );
             let _shell = shell
                 .devtools(true)
                 .initialization_script(initialization)
                 .build()?;
+            #[cfg(target_os = "macos")]
+            unsafe {
+                extern "C" { fn ark_set_workspace_window(window: *mut std::ffi::c_void); }
+                ark_set_workspace_window(_shell.ns_window()?.cast());
+            }
             #[cfg(target_os = "macos")]
             _shell.with_webview(|webview| unsafe {
                 extern "C" { fn ark_attach_compositor(view: *mut std::ffi::c_void); }
@@ -724,8 +734,15 @@ fn main() {
             }
         })
         .build(context)
-        .expect("run T Ark")
-        .run(|app, event| {
+        .expect("run T Ark");
+    // Apply before the event loop starts. A regular activation at launch briefly flashes a Dock icon.
+    #[cfg(target_os = "macos")]
+    let mut application = application;
+    #[cfg(target_os = "macos")]
+    if menu_bar {
+        application.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
+    application.run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
                 if let Some(window) = app.get_webview_window("main") {

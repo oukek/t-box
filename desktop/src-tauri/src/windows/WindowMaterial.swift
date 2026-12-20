@@ -17,8 +17,19 @@ final class WindowMaterial: NSVisualEffectView {
     state = .active
     wantsLayer = true
     if outlined {
-      layer?.cornerRadius = 20
-      layer?.cornerCurve = .continuous
+      // Behind-window blur is composited outside the view's layer. Clip the
+      // material itself as well as the foreground and reuse the mask on resize.
+      let radius: CGFloat = 20
+      let size = NSSize(width: 2 * radius + 2, height: 2 * radius + 2)
+      let mask = NSImage(size: size, flipped: false) { rect in
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        return true
+      }
+      mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+      mask.resizingMode = .stretch
+      maskImage = mask
+      layer?.cornerRadius = radius
       layer?.borderWidth = 1
       layer?.masksToBounds = true
     }

@@ -357,7 +357,7 @@ export function connectApplication(
             const serialized = JSON.stringify(args)
             if (
               !serialized ||
-              serialized.length > applicationPayloadLimit(method)
+              serialized.length > applicationPayloadLimit(method, args)
             ) {
               throw ErrorCode.INTERNAL_INVALID_APPLICATION_REQUEST()
             }

@@ -226,7 +226,7 @@ export function registerApplicationPlatform(
     }
     reply.header('Cache-Control', 'no-store')
     return {
-      data: await withRequestSignal(reply, (signal) => applicationActor.run(a, () => service.invoke(
+      data: await withRequestSignal(reply, (signal) => applicationActor.run({ ...a, clientPlatform: req.headers['x-tbox-client'] === 'ios' ? 'ios' : undefined }, () => service.invoke(
         a.user.id,
         req.params.id,
         b.releaseId,

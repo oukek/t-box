@@ -154,7 +154,7 @@ private struct PluginManagerView: View {
           Label("全局快捷键", systemImage: "keyboard")
         }
       }
-      Text("输入关键词和空格即可运行。正式版按账号安装，开发模式会自动加载当前目录的改动。")
+      Text("开启「选中即预览」后，选中插件就会显示面板。输入关键词和空格可继续传入内容。")
         .font(.callout).foregroundColor(.secondary)
       if library.plugins.isEmpty && library.development == nil {
         VStack(spacing: 10) {
@@ -188,8 +188,18 @@ private struct PluginManagerView: View {
                     do { try library.save(updated) } catch { library.notice = error.localizedDescription }
                   })).toggleStyle(.switch).controlSize(.small).tint(LauncherStyle.accent).disabled(paused)
                 }
-                Text([plugin.manifest.runtime.name, plugin.manifest.description ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                  .lineLimit(2).foregroundColor(.secondary)
+                HStack {
+                  Text([plugin.manifest.runtime.name, plugin.manifest.description ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .lineLimit(2).foregroundColor(.secondary)
+                  Spacer()
+                  Toggle("选中即预览", isOn: Binding(get: { plugin.previewOnSelect }, set: { enabled in
+                    var updated = plugin
+                    updated.previewOverride = enabled
+                    do { try library.save(updated) } catch { library.notice = error.localizedDescription }
+                  })).toggleStyle(.switch).controlSize(.small).tint(LauncherStyle.accent)
+                    .disabled(paused || !plugin.enabled).fixedSize()
+                    .help("只向插件发送空参数，不会传入搜索框中的其他文字。")
+                }
                 HStack {
                   Button { manager.test?(plugin.id) } label: { Label("试运行", systemImage: "play.fill") }
                     .buttonStyle(LauncherButtonStyle(primary: true)).disabled(!plugin.enabled || paused)
@@ -286,6 +296,10 @@ private struct PluginApproval: View {
           }
           if let description = manifest.description { Text(description) }
           Text("触发词  " + manifest.keywords.joined(separator: "、"))
+          if (directory == nil ? existing?.previewOverride : nil) ?? manifest.previewOnSelect ?? false {
+            Text("选中即预览 · 选中此插件时以空参数运行，不会读取搜索词。")
+              .font(.callout).foregroundColor(LauncherStyle.accent)
+          }
           if let apps = manifest.frontmost, !apps.isEmpty {
             Text("前台应用  " + apps.joined(separator: "、"))
           }
@@ -320,7 +334,7 @@ extension PluginPackage {
   static let example = PluginPackage(
     manifest: PluginManifest(id: "ark.demo.words", name: "文字转换", version: "1.0.0", runtime: .javascript,
       entry: "main.js", keyword: "转换", description: "输入「转换 Hello」试试大小写和空格整理。可导出为开发模板。",
-      permissions: [.clipboard]),
+      permissions: [.clipboard], previewOnSelect: true),
     code: Data("""
     export function search(query, context) {
       const text = query || 'Hello Ark'

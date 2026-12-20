@@ -2,6 +2,8 @@
 #import <objc/runtime.h>
 #import <UserNotifications/UserNotifications.h>
 
+extern void ark_show_workspace(void);
+
 // The center holds its delegate weakly. Keep it alive while the host runs.
 @interface ArkNotificationPresenter : NSObject <UNUserNotificationCenterDelegate>
 @end
@@ -22,6 +24,7 @@
         if ([identifier isKindOfClass:NSString.class] && [[NSUUID alloc] initWithUUIDString:identifier] &&
             [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
             [NSUserDefaults.standardUserDefaults setObject:identifier forKey:@"arkPushClick"];
+            ark_show_workspace();
         }
         completion();
         return;
@@ -29,6 +32,7 @@
     NSString *route = request.content.userInfo[@"arkRoute"];
     if (route.length && [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
         [[NSUserDefaults standardUserDefaults] setObject:route forKey:@"arkPendingNotification"];
+        ark_show_workspace();
     }
     completion();
 }

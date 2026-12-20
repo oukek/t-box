@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { ensure, object } from './manifest.mjs'
 
-const groups = ['column', 'row', 'split', 'card', 'list']
-const leaves = ['text', 'field', 'button', 'result', 'item', 'html']
+const groups = ['column', 'row', 'split', 'card', 'list', 'grid']
+const leaves = ['text', 'field', 'button', 'result', 'item', 'html', 'clock']
 const actions = ['callback', 'copy', 'close', 'fill', 'open', 'get', 'file']
 export const grants = new Map([
   ['copy', 'clipboard.write'],
@@ -60,7 +60,7 @@ export function storageOf(obj) {
 export function validatePanel(panel) {
   ensure(object(panel), '返回值必须是面板对象')
   const list = panel.actions ?? []
-  ensure(Array.isArray(list) && list.length <= 16, 'actions 必须是数组且最多 16 项')
+  ensure(Array.isArray(list) && list.length <= 64, 'actions 必须是数组且最多 64 项')
   const ids = new Set()
   for (const a of list) {
     ensure(object(a) && short(a.id, 64) && !ids.has(a.id) && short(a.title, 48) && actions.includes(a.type) &&
@@ -71,12 +71,19 @@ export function validatePanel(panel) {
     ensure(panel[name] == null || ids.has(panel[name]), name + ' 必须引用已声明的动作')
   }
   const fields = Object.create(null)
+  const inline = new Set()
   let count = 0
+  let clocks = 0
   function visit(node, depth, path) {
     const check = (value) => ensure(value, '无效的面板节点 ' + path)
     check(object(node) && ++count <= 100 && depth < 9)
     const { kind, children, text, value, action, id } = node
     check([text, value, action, id, node.style].every((v) => v == null || typeof v === 'string'))
+    check(node.columns == null || Number.isSafeInteger(node.columns))
+    check(node.zone == null || typeof node.zone === 'string')
+    check(node.detail == null || (kind === 'button' && typeof node.detail === 'string' && node.detail.length <= 24))
+    check(node.marked == null || (kind === 'button' && typeof node.marked === 'boolean'))
+    check(node.checked == null || (kind === 'item' && typeof node.checked === 'boolean'))
     check(size(text) <= (kind === 'html' ? 98304 : 8192))
     const items = children ?? []
     check(Array.isArray(items) && (groups.includes(kind) || (leaves.includes(kind) && !items.length)))
@@ -85,8 +92,24 @@ export function validatePanel(panel) {
       fields[id] = value ?? ''
     } else if (kind === 'button') {
       check(!!text && ids.has(action))
+      check(node.style == null || ['primary', 'accent', 'quiet', 'key'].includes(node.style))
+      inline.add(action)
     } else if (kind === 'item' || kind === 'result') {
       check(text != null && value != null && size(value) <= 8192 && (action == null || ids.has(action)))
+      if (action) {
+        inline.add(action)
+      }
+    } else if (kind === 'grid') {
+      check(node.columns >= 1 && node.columns <= 8 && items.length > 0 && items.length <= 56)
+      check(items.every((child) => child?.kind === 'text' || child?.kind === 'button'))
+    } else if (kind === 'clock') {
+      check(++clocks <= 8 && text != null && [...text].length <= 48 && short(node.zone, 80) &&
+        /^[A-Z][\w+./-]*$/i.test(node.zone) && (node.style == null || ['body', 'title'].includes(node.style)))
+      try {
+        check(new Intl.DateTimeFormat('zh-CN', { timeZone: node.zone }).resolvedOptions().timeZone)
+      } catch {
+        check(false)
+      }
     } else if (kind === 'html') {
       check(!depth)
     } else if (kind === 'split') {
@@ -97,6 +120,9 @@ export function validatePanel(panel) {
     items.forEach((child, i) => visit(child, depth + 1, path + '.children.' + i))
   }
   visit(panel.view, 0, 'view')
+  inline.delete(panel.primary ?? list[0]?.id)
+  inline.delete(panel.alternate)
+  ensure(ids.size - inline.size <= 16, '底部操作最多 16 项，请将其他动作放进面板中')
   strings(panel.state ?? {}, 'state')
   if (panel.storage != null) {
     storageOf(panel.storage)

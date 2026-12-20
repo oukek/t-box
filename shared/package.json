@@ -30,7 +30,8 @@
     "@t-box/settings-contracts": "workspace:*",
     "@t-box/shop-tools-contracts": "workspace:*",
     "@t-box/time-contracts": "workspace:*",
-    "@t-box/todo-contracts": "workspace:*"
+    "@t-box/todo-contracts": "workspace:*",
+    "@t-box/whiteboard-contracts": "workspace:*"
   },
   "devDependencies": {
     "typescript": "~5.9.3"

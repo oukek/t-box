@@ -1,0 +1,8 @@
+{
+  "appId": "whiteboard",
+  "package": "@t-box/whiteboard-web",
+  "releasePackage": "@t-box/whiteboard-server",
+  "releaseModule": "server/dist/release.js",
+  "releaseExport": "applicationRelease",
+  "native": { "bundled": true, "guest": true }
+}

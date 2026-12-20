@@ -2,6 +2,7 @@
 import type { SearchPanelAction, SearchPanelNode } from '@t-box/app-contracts'
 import { AppIcon } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
+import PanelClock from './PanelClock.vue'
 
 const props = defineProps<{
   node: SearchPanelNode
@@ -20,6 +21,7 @@ function actionIcon(id: string) {
     v-if="'children' in node"
     class="panel-layout"
     :class="'panel-' + node.kind"
+    :style="node.kind === 'grid' ? { gridTemplateColumns: 'repeat(' + node.columns + ', minmax(0, 1fr))' } : undefined"
   >
     <PanelNode
       v-for="(child, index) in node.children"
@@ -32,6 +34,7 @@ function actionIcon(id: string) {
       @field="(id, value) => emit('field', id, value)"
     />
   </div>
+  <PanelClock v-else-if="node.kind === 'clock'" :node="node" />
   <p v-else-if="node.kind === 'text'" :class="'panel-text ' + (node.style ?? 'body')">{{ node.text }}</p>
   <label v-else-if="node.kind === 'field'" class="panel-field">
     <span>{{ node.text }}</span>
@@ -45,21 +48,35 @@ function actionIcon(id: string) {
     v-else-if="node.kind === 'button'"
     type="button"
     class="panel-button"
+    :class="node.style"
     :disabled="busy"
     @click="emit('action', node.action)"
-  >{{ node.text }}</button>
+  >
+    {{ node.text }}
+    <small v-if="node.detail !== undefined">{{ node.detail }}</small>
+    <i
+      v-if="node.marked"
+      class="panel-dot"
+      aria-label="有标记"
+    />
+  </button>
   <component
     :is="node.action ? 'button' : 'div'"
     v-else
     :type="node.action ? 'button' : undefined"
     :disabled="node.action && busy || undefined"
-    :class="'panel-' + node.kind"
+    :class="['panel-' + node.kind, { 'panel-checked': node.checked === true }]"
+    :aria-pressed="node.action ? node.checked : undefined"
     @click="node.action && emit('action', node.action)"
   >
-    <span>{{ node.text }}</span>
+    <span><i
+      v-if="node.checked !== undefined"
+      class="panel-check"
+      :aria-label="node.checked ? '已完成' : '未完成'"
+    >{{ node.checked ? '✓' : '' }}</i>{{ node.text }}</span>
     <strong>{{ node.value }}</strong>
     <AppIcon
-      v-if="node.action"
+      v-if="node.action && node.checked === undefined"
       :name="actionIcon(node.action)"
       :size="node.kind === 'result' ? 18 : 13"
     />
@@ -80,6 +97,31 @@ function actionIcon(id: string) {
   flex-direction: row;
   flex-wrap: wrap;
   gap: 7px;
+}
+.panel-row {
+  align-items: center;
+}
+.panel-row .panel-text.title {
+  margin-right: auto;
+}
+.panel-grid {
+  display: grid;
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.panel-grid .panel-button {
+  padding: 6px 1px;
+  min-height: 34px;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-grid .panel-text {
+  margin: 0;
+  padding: 4px 0;
 }
 .panel-split > * {
   flex: 1 1 140px;
@@ -134,9 +176,13 @@ function actionIcon(id: string) {
   border-radius: 7px;
 }
 .panel-item span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 .panel-item strong {
   text-align: end;
@@ -162,7 +208,49 @@ function actionIcon(id: string) {
   display: grid;
   gap: 5px;
 }
+.panel-button small {
+  font-size: 10px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+.panel-button:has(small) {
+  padding-block: 2px;
+}
+.panel-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent, #166556);
+}
+.primary .panel-dot {
+  background: white;
+}
+.panel-check {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  margin-right: 9px;
+  border: 1.5px solid currentColor;
+  vertical-align: middle;
+  font: 12px/1 system-ui;
+}
+.panel-checked span {
+  color: var(--muted, #526678);
+  text-decoration: line-through;
+}
+.panel-checked .panel-check {
+  color: white;
+  background: var(--accent, #166556);
+}
 .panel-button {
+  position: relative;
   font: inherit;
   font-size: 13px;
   color: inherit;
@@ -171,11 +259,31 @@ function actionIcon(id: string) {
   border: 1px solid transparent;
   padding: 7px 10px;
 }
+.panel-button.quiet {
+  background: transparent;
+}
+.panel-button.key {
+  font-size: 16px;
+  font-weight: 500;
+}
+.panel-button.accent {
+  color: var(--accent, #166556);
+  background: color-mix(in srgb, var(--accent, #22826e) 11%, transparent);
+  font-weight: 600;
+}
 .panel-layout button {
   cursor: pointer;
 }
 .panel-layout button:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--accent, #22826e) 12%, transparent);
+}
+.panel-layout button.primary {
+  color: white;
+  background: #156b60;
+  font-weight: 600;
+}
+.panel-layout button.primary:hover {
+  background: #105a51;
 }
 .panel-layout button:focus-visible {
   outline: 2px solid var(--accent, #22826e);

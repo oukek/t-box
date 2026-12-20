@@ -17,6 +17,12 @@
 
 使用项目标准 Vite 相对路径构建及模块入口。宿主从包内加载模块、样式与静态文件，支持按文档相对路径 GET 资源和下载。业务请求走 SDK。离线条件和产物服务的 CORS 配置见[本地资源](application-local-resources.md)。
 
+### 首屏与在线权限
+
+子应用挂载可交互页面后立即调用 `ready()`。初始 `context.access` 可能是 `local`，已登录的用户也会先拿到本机权限。需要账号能力时，在页面内异步调用 `client.auth.getSession()`，确认状态为 `signed_in` 且 `subject` 与启动上下文一致，然后调用 `client.runtime.getContext({ online: true })`。只有在线结果的 `access` 为 `online`，且 `appId`、`subject`、`generation` 和 `releaseId` 与当前会话一致时，才用新权限更新入口。实际业务请求仍逐次校验。
+
+不带参数的 `getContext()` 沿用本机优先规则。离线或旧宿主无法核实在线权限时保留本机功能。账号已更换、应用已卸载或只有不同版本的内置回退包时，不得沿用旧账号的在线权限或数据库授权。
+
 ## 本机结构化数据
 
 小型偏好继续使用 `client.storage`。结构化 JSON 文档通过 `client.database` 读写，由宿主使用 IndexedDB 保存。应用声明并获得 `storage` 授权后，检查 `(await client.runtime.getContext()).capabilities.includes('database.request')`。旧宿主、无授权或设备缺少该能力时，明确提示不可用。不要回退到子页面的共享浏览器存储。
@@ -53,6 +59,32 @@ const off = db.onChange(({ version, collections }) => {
 - 同一宿主内已打开该库的窗口在提交后收到库名、版本、修订号和变更集合，需要自行重读。取消订阅、换号及窗口关闭后清理。跨浏览器标签页没有实时通知。个人文档可按集合启用下方的离线同步。
 - 宿主按应用和账号分区。游客独立，登录账号不能借内置回退访问已卸载应用的数据。已知撤权、卸载及换号后旧连接失效，重装保留本地数据，需恢复授权才能读取。掉线期间无法提前获知远端撤权。清理网站数据、删除宿主或设备回收存储可能丢失本地数据。
 - 首版每应用每账号共享 8 MiB 逻辑配额，最多 32 个库，每库 64 个集合，每集合 10,000 条、8 个二级索引。库按快照读写，适合小型结构化数据。用 `db.info()` 查看当前库版本、修订号、逻辑字节和共享上限，应用管理中心可查看汇总。超限返回 `DATABASE_QUOTA`，底层存储不可用返回 `DATABASE_UNAVAILABLE`。附件仍走文件 SDK，账务、共享写入和权限裁决由服务端负责。
+
+### 分开读取目录和正文
+
+较大的可编辑文档可将目录存为结构化记录，正文以独立字符串存放。使用 `db.commit(writes, payloads, expectedRevision?)` 将目录和正文一起提交。列表查询只读目录。打开详情时再调用 `db.payload(id)`，不存在时返回 `null`。
+
+```ts
+const library = await client.database.open('documents')
+const { revision } = await library.collection('index').page({ limit: 1 })
+const id = crypto.randomUUID()
+const payloadId = id + '.1'
+await library.commit(
+  [{ action: 'put', collection: 'index', document: { id, title: '方案', payloadId } }],
+  [{ id: payloadId, data: JSON.stringify({ sections: ['草稿'] }) }],
+  revision,
+)
+const raw = await library.payload(payloadId)
+if (raw !== null) {
+  const document = JSON.parse(raw)
+  // 按应用自己的格式验证正文后展示。
+}
+```
+
+- 每批提供 1 至 32 个正文条目。ID 使用 1 至 128 个 ASCII 字母、数字、下划线、点或短横线，批内不能重复。`data: null` 删除正文。单批正文按 UTF-8 合计不超过 1 MiB。
+- 结构化部分仍遵守 64,000 个 JSON 字符和原有 8 MiB 配额。独立正文每库最多 10,000 条，按应用和账号共用 128 MiB。设备可用空间可能更小。
+- 提交冲突、撤权或容量不足时整笔回滚。重读库修订号和目标记录后再判断是否重试。正文沿用本机存储授权，不会自动出现在账号库或其他设备。需要保留历史的应用应使用稳定的版本 ID，并在清理历史时同时删除不再引用的正文。
+- 文件 SDK 的单文件上限由 `@t-box/app-sdk` 导出的 `APPLICATION_FILE_MAX_BYTES` 提供。导出前可用它预检最终文件大小。
 
 ## 离线同步中心
 
@@ -186,18 +218,18 @@ quickActions: [
 
 Web、iOS、iPadOS 和桌面客户端共用应用内全局搜索。Mac 的系统快捷键还可以打开同一应用提供的原生面板。应用自己定义内容、布局、按钮和回填逻辑，宿主处理输入、焦点、剪贴板、导航和窗口隔离。
 
-应用首屏挂载后先发 `ready()`，再按能力注册。注册生效时，在全局搜索中点击应用旁的「展开面板」，或输入应用名或应用 ID、空格和内容。动态提供者只接收用户明确指定给本应用的内容。示例可参考[单位换算](../apps/converter/web/src/searchPanel.ts)。
+应用首屏挂载后先发 `ready()`，再按能力注册。默认通过「展开面板」或「应用名 / 应用 ID + 空格 + 内容」进入。传入 `{ previewOnSelect: true }` 后，选中应用即在候选旁展示面板。选中预览只会收到空 `query`，包括模糊匹配、上下键切换和其他预览项。仅在用户明确指定应用后才会收到输入内容。示例可参考[单位换算](../apps/converter/web/src/searchPanel.ts)。
 
 ```ts
 import type { SearchPanelRenderer } from '@t-box/app-sdk'
 
-const preview: SearchPanelRenderer = ({ query, action, fields, signal }) => {
+const preview: SearchPanelRenderer = ({ query, action, fields, surface = 'search' }) => {
   const value = action === 'update' ? fields.note ?? '' : query
   return {
     view: {
       kind: 'column',
       children: [
-        { kind: 'field', id: 'note', text: '内容', value },
+        { kind: 'field', id: 'note', text: surface === 'menu' ? '快捷输入' : '内容', value },
         { kind: 'card', children: [{ kind: 'text', style: 'title', text: value || '输入文本' }] },
         { kind: 'row', children: [
           { kind: 'button', text: '更新预览', action: 'update' },
@@ -215,17 +247,37 @@ const preview: SearchPanelRenderer = ({ query, action, fields, signal }) => {
 }
 
 if (connection.context.capabilities.includes('search.registerPanel')) {
-  const unregister = await connection.client.search.registerPanel(preview)
+  const unregister = await connection.client.search.registerPanel(preview, {
+    previewOnSelect: true,
+    menu: {
+      titles: [
+        { id: 'date', label: '日期和星期', format: 'M月d日 EEE' },
+        { id: 'clock', label: '时间', format: 'HH:mm' },
+      ],
+    },
+  })
   // 入口不再可用时调用 await unregister()。
 }
 ```
 
 - 回调可以异步返回。把 `signal` 传给可取消的查询。输入变化、面板关闭、撤权、窗口销毁或切换账号时，宿主取消旧请求。单次等待上限为 2.5 秒。预览过程避免写入业务数据、提交订单或计费。
 - 每个窗口可注册一次，重复注册会失败。多窗口优先选择前台窗口，其次选择最近注册的存活窗口。注册绑定账号、应用、版本和安装代次。应用尚未启动或注册已失效时，保留常规搜索和打开应用入口。
-- 可用 `column`、`row`、`split`、`list`、`card` 组合布局。`text` 支持正文、标题、说明和强调样式。`field` 提交字符串值。`result` 展示重点结果，`item` 展示可选行，两者都可绑定动作。树最多 9 层、100 个节点、12 个字段、32 个动作。应用仅传递数据，不能注入脚本、样式、HTML 或其他应用的组件。
+- 可用 `column`、`row`、`split`、`list`、`card` 组合布局。`text` 支持正文、标题、说明和强调样式。`field` 提交字符串值。`result` 展示重点结果，`item` 展示可选行，两者都可绑定动作。`item.checked` 展示完成状态，点击后由应用提交变更并返回更新后的视图。树最多 9 层、100 个节点、12 个字段、64 个动作。应用仅传递数据，不能注入脚本、样式、HTML 或其他应用的组件。
+- `grid` 的 `columns` 为 1–8，`children` 含 1–56 个 `text` 或 `button`。网格按钮可设 `style` 为 `key`、`quiet`、`accent`、`primary`，`detail` 为不超过 24 个 UTF-16 单元的第二行，`marked` 为圆点标记。`clock` 使用 `text`、IANA 时区 `zone` 和可选 `style: 'body' | 'title'`，每个面板最多 8 个，由宿主更新时间。
 - `primary` 和 `alternate` 分别绑定回车和 Shift+回车。中文输入法组词时，回车用于选择候选字。按钮和快捷键只能触发当前面板声明的动作。`callback` 带回动作 ID 和当前字段，应用重新返回视图。`fill` 将文本放回本应用的搜索输入，`copy` 复制指定文本，`open` 只打开本应用且参数仍需通过应用的导航校验，`close` 收起面板。Mac 上 `open` 可带 `quick: true` 请求相应快捷窗口，无对应入口时打开常规窗口。
-- 需要在应用还没启动时本机处理的内置应用，可在应用自己的 shell 模块提供 `searchPanel`。只有随宿主构建的受信模块可声明隐式匹配规则，动态应用和插件都不能拦截任意搜索文本。参考[计算器面板](../apps/calculator/shell/src/searchPanel.ts)。应用不在宿主维护业务分支。
+- 要在未打开应用时预览，在应用自己的 shell 模块提供 `searchPanel`。预览与已有快捷创建、定向搜索并存时用 `selectionOnly: true`，避免接管带参数的命令。只有随宿主构建的受信模块可声明隐式匹配规则，动态应用和插件都不能拦截任意搜索文本。
+- 可信提供者可以声明 `usesApi: true`。仅当当前账号、安装版本、代次和权限通过验证时，宿主才提供绑定到本应用的 `api.request` 与 `api.invoke`。接口缺失时展示本地内容或提示登录联网。每个面板会话有独立 `memory`。异步刷新可返回 `refresh` Promise，在完成时更新当前会话并重绘。需检查 `signal`，且重绘后不应无条件重复请求。参见[日历](../apps/calendar/shell/src/searchPanel.ts)、[待办事项](../apps/todo/shell/src/index.ts)和[备忘录](../apps/notes/shell/src/index.ts)。
 - 完整类型见[面板契约](../packages/app-contracts/src/search-panel.ts)。Mac 插件使用[插件协议](macos-launcher-plugins.md)，共用上述布局组件，独立管理本地权限。
+
+#### 在 Mac 菜单栏注册标题和面板
+
+- `menu` 省略时仅注册搜索面板，`menu: {}` 允许用户把面板放进菜单栏下拉窗口。`menu.titles` 额外提供可选的菜单栏文字。用户在「设置 → 菜单栏与快捷键 → 菜单栏」选择显示内容和默认面板，应用不能自行占用菜单栏。其他平台继续使用搜索面板。
+- 每个应用最多声明 8 个标题。每项包含唯一的 `id`（1–32 个英文字母、数字、下划线或连字符）、`label`（最多 30 个 UTF-16 单元），以及 `format` 或 `text` 其中一项。`text` 最多 12 个 UTF-16 单元，只用于固定短文字，避免放入隐私数据。用户最多组合 3 项。
+- `format` 最多 24 个字符，可用日期时间标记为 `yyyy`、`M`、`MM`、`d`、`dd`、`EEE`、`HH`、`mm`、`ss`，分隔字符可用「年」「月」「日」、空格、冒号、点、斜杠和短横线。Mac 原生端按当前时区刷新所选格式。显示时间不会每秒调用应用，也不要求打开应用窗口。
+- `surface` 指示本次请求来自 `search` 或 `menu`，兼容旧宿主时按 `search` 处理。菜单初次打开收到空 `query`，不会收到左侧搜索词。菜单中的 `fill` 在本面板重新渲染，不改变全局搜索内容。两个入口的请求、会话内存和动作票据相互独立。关闭菜单、切换面板、移除注册或更换账号后，旧响应和旧票据失效。
+- 动态应用使用上例运行时注册，窗口退出时注销。需要在窗口还未启动时提供功能的内置应用，在自己的 `apps/<应用>/shell` 中导出可信 `searchPanel`，在其上声明同样的 `menu`。已有可信面板的应用优先使用该提供者。原生端只渲染通用节点和执行当前应用声明的动作。
+- 可信模块也可导出 `quickPreview`，为快捷动作参数提供本地预览，或导出 `quickArtwork(date, variant)` 返回按日期生成的 Base64 图标。没有适用样式时应返回 `undefined`，保留用户安装版本的图标。参见[日历扩展](../apps/calendar/shell/src/index.ts)、[时间面板](../apps/time/shell/src/searchPanel.ts)和[面板契约](../packages/app-shell-sdk/src/contracts.ts)。
+- 这些注册属于方舟应用 SDK。独立的本地 JS、Python 和 Rust 插件继续使用快速启动插件协议，不能通过脚本直接操作系统菜单栏或读取屏幕。
 
 #### 本机列表与跨窗口更新
 
@@ -249,6 +301,18 @@ export const quickEntries = {
 - 内容搜索使用 `GET /host/search/:appId`，最多 100 个 UTF-16 代码单元。由应用的 `ApplicationSearchProvider` 在当前账号范围内查询。打开经 `POST /host/search/open` 复核权限与目标。旧服务不支持定向搜索时保留新建入口，不会将内容转发给其他应用。
 - 需要本机预览时，应用的 shell 模块可导出 `QuickPreview`，由 Mac 入口 `app/src/applications/quickPreviews.ts` 静态装配。同步的 `render(input)` 返回可选的 `detail` 和 `copy`。后者表示可由用户选择复制的结果。可选的 `prefix` 用于本地符号触发，如计算器的 `=`。预览函数应保持纯计算，不读写业务数据或发起网络请求。
 - [本地插件](macos-launcher-plugins.md)与应用入口相互独立。插件只能读取自身参数和获准的数据，不能访问宿主的 SDK 会话或应用搜索结果。
+
+### macOS 独立快捷文档窗口
+
+受信任的应用 shell 模块可以将 manifest 中已有的快捷动作注册为文档窗口。以下配置来自[画板的 shell 模块](../apps/whiteboard/shell/src/index.ts)。
+
+```ts
+const quickDocument = { action: 'draw', defaultKey: 'Ctrl+Cmd+B', width: 640, height: 460 }
+```
+
+窗口大小以点计。用户可以修改快捷键、记住各显示器的窗口大小和位置或指定固定打开大小。入口和文档参数由应用注册。用户在方舟桌面点击应用图标仍然走普通应用窗口。全局快捷键仅在 macOS 客户端进程运行时可用。其他平台使用应用内入口。
+
+快捷窗口可能随时关闭。应在每次完成编辑时异步保存，关闭时仅收尾。不要依赖关闭对话框决定是否保存。菜单栏和快速启动可通过应用自身的 `searchPanel` 注册操作和预览，不要让宿主读取应用业务表。
 
 ## 窗口命令与快捷键
 

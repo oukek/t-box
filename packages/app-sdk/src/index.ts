@@ -38,6 +38,7 @@ import { createSystemEvents } from './system.js'
 import { imageDataUrl, processImage, workspaceClient } from './workspace.js'
 
 export { browserDevice } from './browser-device.js'
+export { APPLICATION_FILE_MAX_BYTES }
 
 export type { Command } from './commands.js'
 export type * from './database.js'
@@ -727,7 +728,12 @@ export function createAppClient(transport: AppTransport) {
         interactionListeners.add(listener)
         return () => interactionListeners.delete(listener)
       },
-      getContext: () => call<ApplicationContext>('runtime.context', {}),
+      /**
+       * The initial context may deliberately be offline. Opt in to rechecking this
+       * installation and its grants after the first interactive render.
+       */
+      getContext: (options?: { online?: boolean }) =>
+        call<ApplicationContext>('runtime.context', options?.online === true ? { online: true } : {}),
       async supports(capability: HostMethod) {
         return (
           await call<ApplicationContext>('runtime.context', {})

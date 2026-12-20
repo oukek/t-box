@@ -1,0 +1,272 @@
+.editor {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  background: #fff;
+}
+.doc-bar,
+.inline-tools,
+.context-bar,
+.zoom,
+.corner {
+  display: flex;
+  align-items: center;
+}
+.doc-bar {
+  border-bottom: 1px solid #173f4c16;
+  padding: 7px 13px 7px 10px;
+  gap: 7px;
+  min-height: 53px;
+  flex: none;
+  z-index: 3;
+}
+.doc-name {
+  display: grid;
+  flex: 1;
+  min-width: 32px;
+  text-align: left;
+  gap: 1px;
+}
+.doc-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 19px;
+}
+.doc-name small {
+  font-size: 10.5px;
+  line-height: 14px;
+  color: #6b8387;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-name small.warn {
+  color: #bd4136;
+}
+.inline-tools {
+  gap: 4px;
+}
+.inline-tools i {
+  width: 1px;
+  background: var(--line);
+  height: 17px;
+  margin: 0 6px;
+}
+.inline-tools .btn {
+  margin: 0 3px;
+}
+.inline-tools .add-diagram {
+  color: var(--accent);
+  background: #f2fbf9;
+  border-color: #cfeae5;
+}
+.scene {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.scene .pop {
+  padding: 4px;
+  border: 1px solid #143a431c;
+  border-radius: 12px;
+  background: white;
+  box-shadow:
+    0 3px 14px #122c3812,
+    0 1px 3px #122c3805;
+  position: absolute;
+  z-index: 2;
+}
+.scene .popup-dismiss {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.zoom {
+  left: 14px;
+  bottom: 14px;
+}
+.corner,
+.context-bar {
+  right: 14px;
+  bottom: 14px;
+}
+.zoom button,
+.corner button,
+.context-bar button {
+  height: 30px;
+  min-width: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 550;
+  flex: none;
+}
+.corner button {
+  font-size: 16px;
+}
+.context-bar {
+  max-width: calc(100% - 206px);
+  overflow: auto;
+  scrollbar-width: none;
+}
+.context-bar button {
+  padding: 0 9px;
+}
+.context-bar button:last-child {
+  color: #cb554d;
+}
+.scene .retry {
+  position: absolute;
+  bottom: 66px;
+  right: 13px;
+  color: #b14431;
+  background: #fff7ec;
+}
+.help {
+  display: grid;
+  gap: 15px;
+  line-height: 1.8;
+  color: #446165;
+}
+.help b {
+  color: #173f46;
+}
+.board-menu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+  gap: 6px;
+}
+.board-menu button {
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 13px;
+  padding: 13px 10px;
+  background: #f4f8f8;
+  text-align: left;
+}
+.board-menu .glyph {
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .zoom button:hover,
+  .corner button:hover,
+  .context-bar button:hover,
+  .board-menu button:hover {
+    background: var(--tint);
+    color: var(--accent);
+  }
+}
+@container (max-width:650px) {
+  .doc-bar {
+    padding: 6px;
+    gap: 3px;
+  }
+  .inline-tools {
+    gap: 1px;
+  }
+  .inline-tools .btn {
+    padding-inline: 8px;
+    margin: 0 1px;
+  }
+  .inline-tools i {
+    margin: 0 3px;
+  }
+  .inline-tools .icon-btn {
+    width: 31px;
+  }
+  .doc-name {
+    padding-left: 0;
+  }
+  .context-bar button {
+    padding: 0 6px;
+  }
+}
+@container (max-width:540px) {
+  .inline-tools span,
+  .inline-tools i {
+    display: none;
+  }
+  .doc-bar {
+    min-height: 48px;
+  }
+  .context-bar,
+  .corner,
+  .zoom {
+    bottom: auto;
+    top: 10px;
+  }
+  .zoom {
+    left: 10px;
+  }
+  .context-bar,
+  .corner {
+    right: 10px;
+  }
+  .context-bar {
+    max-width: calc(100% - 180px);
+  }
+  .context-bar span {
+    display: none;
+  }
+  .context-bar button,
+  .zoom button {
+    padding: 0 4px;
+  }
+  .scene .retry {
+    top: 59px;
+    bottom: auto;
+  }
+  .scene .shapes {
+    max-height: calc(100% - 135px);
+    overflow: auto;
+  }
+  .inline-tools .btn,
+  .inline-tools .icon-btn {
+    width: 31px;
+    min-width: 30px;
+    height: 31px;
+  }
+}
+@container (max-width:410px) {
+  .context-bar {
+    max-width: calc(100% - 126px);
+  }
+  .zoom button:last-child {
+    display: none;
+  }
+  .doc-bar > .icon-btn {
+    width: 23px;
+  }
+  .inline-tools button[aria-label='重做']:disabled {
+    display: none;
+  }
+  .inline-tools button {
+    width: 30px;
+  }
+  .doc-name strong {
+    font-size: 13px;
+  }
+}
+@container (max-width:330px) {
+  .inline-tools .icon-btn[aria-label='添加模板'] {
+    display: none;
+  }
+  .inline-tools {
+    gap: 0;
+  }
+  .doc-name strong {
+    font-size: 12px;
+  }
+}

@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../desktop/src-tauri"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 examples="$PWD/../../examples/macos-launcher"
+(cd ../.. && pnpm --filter @t-box/api exec tsx "$PWD/desktop/src-tauri/tests/launcher/menu-fixture.mts" "$work/menu-fixture.json")
 if [[ -n "${ARK_LAUNCHER_PYTHON:-}" ]]; then
   "$ARK_LAUNCHER_PYTHON" -I ../../scripts/macos-tools/build-python-plugin.py \
     "$examples/python-tags" --output "$work/python/plugin"
@@ -18,7 +19,7 @@ cargo build --locked
 cargo test --locked plugin_worker
 xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macos12.0" \
   src/QuickMenu.swift src/launcher/*.swift src/windows/*.swift src/launcher/plugins/*.swift \
-  tests/launcher/Inputs.swift tests/launcher/Composition.swift tests/launcher/Plugins.swift -o "$work/PluginTests"
+  tests/launcher/Inputs.swift tests/launcher/MenuChecks.swift tests/launcher/Clipboard.swift tests/launcher/Composition.swift tests/launcher/Plugins.swift -o "$work/PluginTests"
 worker="${CARGO_TARGET_DIR:-$PWD/target}/debug/tbox-desktop"
 if rustup target list --installed | grep -q '^wasm32-unknown-unknown$'; then
   bash "$examples/rust-count/build.sh" "$work/rust"

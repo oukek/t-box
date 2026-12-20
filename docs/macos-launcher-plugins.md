@@ -162,6 +162,8 @@ export function search(query, context) {
 
 - `id` 由小写英文字母开头，可包含小写英文字母、数字、点和连字符，共 2–64 个字符。`name` 最长 48 个字符，`description` 可选，最长 300 个字符。`version` 使用三段数字，如 `1.0.0`。
 - `keyword` 是主触发词，`aliases` 是别名数组。合计最多 8 个，每个 1–24 个字符，不能包含空白。英文忽略大小写。避免与其他插件或方舟应用入口重名。
+- `previewOnSelect` 可选，布尔值，默认关闭。设为 `true` 后，输入名称或关键词并选中插件，右栏即展示面板。用户可在管理插件中修改「选中即预览」，覆盖项按账号和插件保留，更新包不会重置。选中预览只收到空字符串。要传参，使用「触发词 + 空格 + 内容」。
+- 「剪贴板」「剪切板」「粘贴板」「复制」「复制历史」「剪贴板历史」「剪切板历史」及 `clipboard`、`copy`、`pasteboard` 由宿主保留。插件不能读取、筛选或订阅系统剪贴板历史。`clipboard.write` 只允许用户确认后写入。
 - 可选 `frontmost` 按唤起搜索框时的前台应用限制可用范围，例如 `"frontmost": ["com.apple.TextEdit"]`。最多 12 个 bundle ID。省略或传空数组表示不限制。方舟只做条件匹配，不把前台应用内容交给插件。
 - `runtime` 为 `javascript` 或 `wasm`。`entry` 指向单个 `.js` 或 `.wasm` 文件。`ui` 可选，指向一个 `.html` 文件。文件放在清单同级，使用英文字母、数字、下划线、点和连字符命名。禁止路径、符号链接和外部依赖。
 - `permissions` 仅声明需要的权限。申请 `network.get` 时还须填写 `domains`，例如 `["api.example.com"]`，最多 8 个小写域名，不接受通配符。
@@ -190,6 +192,25 @@ JavaScript 模块导出 `search(query, context)`，可另外导出 `onAction(id,
 - `ark.field(id, label, value)` 生成文本字段。给每个字段唯一 ID，在回调中通过 `context.fields[id]` 读取。需要保留输入时，在新视图中传回字段值。
 - `ark.result(text, value, actionId)` 显示重点结果卡片，`ark.item(text, value, actionId)` 显示左右排列的明细行。省略动作 ID 时只展示内容。要绑定复制等操作，仍需在 `actions` 中声明动作并通过相应权限检查。
 - `ark.button(title, actionId)` 绑定当前返回值中声明的动作。需要读取编辑后的字段时，先用 `callback` 重新计算，再展示新的复制结果。
+- `ark.grid(columns, ...cells)` 使用 1–8 列，接受 1–56 个文字或按钮。网格按钮可写成 `ark.button('1', 'day', 'accent', '元旦', true)`，第三项样式支持 `quiet`、`accent`、`key`、`primary`，再传最多 24 个 UTF-16 单元的第二行和圆点标记。
+- `ark.clock('上海', 'Asia/Shanghai', 'title')` 显示由宿主自动更新的时钟。每个面板最多 8 个，使用 IANA 时区，样式为 `title` 或 `body`。`ark.item('复核', '今天', 'toggle', false)` 增加未完成标记，回调完成后返回 `true` 显示已完成。
+
+例如，在 `plugin.json` 中增加 `"previewOnSelect": true` 后，下面的插件在选中时展示时钟和一项可点击的任务。它只使用本次面板状态，不写入任何应用的待办数据。
+
+```js
+export function search(_query, context) {
+  const before = context.state.done === '1'
+  const done = context.action === 'toggle' ? !before : before
+  return {
+    view: ark.column(
+      ark.clock('上海', 'Asia/Shanghai', 'title'),
+      ark.item('复核清单', '今天', 'toggle', done),
+    ),
+    state: { done: done ? '1' : '0' },
+    actions: [{ id: 'toggle', type: 'callback', title: done ? '撤销完成' : '标记完成' }],
+  }
+}
+```
 
 每个视图最多 100 个节点、9 层、12 个字段，横排最多 8 个子节点。单个普通文本或字段值最多 8 KiB。用 `ark.utf8Length(text)` 检查 JS、TS 和 Python 字符串占用的字节数，Rust 字符串使用 `.len()`。超过显示限制时可改用摘要，保留完整复制内容。
 
@@ -220,7 +241,7 @@ JavaScript 模块导出 `search(query, context)`，可另外导出 `onAction(id,
 
 ### 动作与授权
 
-`actions` 最多 16 项。每项包含唯一的 `id`、`title`、`type`，需要参数时提供字符串 `value`。默认按回车执行第一项。可以在返回对象中用 `primary` 和 `alternate` 指定回车和 Shift+回车对应的动作 ID。两个 ID 都必须存在于本次返回的动作列表。参见[文本工具示例](../examples/macos-launcher/text-kit/main.js)。
+`actions` 最多 64 项。底部操作最多 16 项，包括主次操作及所有未放入原生布局的动作。HTML 根视图仍限 16 项。每项包含唯一的 `id`、`title`、`type`，需要参数时提供字符串 `value`。在左栏选择插件后，回车进入插件，右栏的按钮可以直接点击。进入插件输入后，回车默认执行第一项。可以在返回对象中用 `primary` 和 `alternate` 指定回车和 Shift+回车对应的动作 ID。两个 ID 都必须存在于本次返回的动作列表。参见[文本工具示例](../examples/macos-launcher/text-kit/main.js)。
 
 | type | value 与执行行为 | 所需权限 |
 | --- | --- | --- |

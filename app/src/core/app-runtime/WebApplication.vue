@@ -17,7 +17,7 @@ import { request } from '../network'
 import { identity } from '../session'
 import ApplicationLaunch from './ApplicationLaunch.vue'
 import { connectRuntime, descriptor } from './bridge'
-import { appCatalog, refreshCatalog } from './catalog'
+import { appCatalog, refreshCatalog, settleInitialInstallation } from './catalog'
 import { iframeContainer } from './containers/iframe'
 import { watchFirstContact } from './containers/startup'
 import { checkDevelopmentEntry } from './developmentEntry'
@@ -231,7 +231,7 @@ async function load(retryResources = false, retriedNative = false) {
   measured?.finish('cancelled')
   measured = measureLaunch(props.appId, instance.start())
   const generation = ++epoch
-  initialAccess = launchAccess()
+  initialAccess = undefined
   mountNative = undefined
   frameRevision.value++
   isolated = undefined
@@ -251,6 +251,11 @@ async function load(retryResources = false, retriedNative = false) {
   }
   updateStage('resolving')
   try {
+    await settleInitialInstallation(props.appId)
+    if (generation !== epoch) {
+      return
+    }
+    initialAccess = launchAccess()
     const next = await descriptor(props.appId)
     if (generation !== epoch) {
       return
@@ -364,7 +369,7 @@ async function connected(retriedNative = false) {
       bootstrap?.close()
       return
     }
-    if ((isolated || native) && initialAccess) {
+    if (initialAccess) {
       const current = launchAccess()
       const sameSession = current.user === initialAccess.user && current.token === initialAccess.token
       // Login can replace the provisional device entry while modules are loading.

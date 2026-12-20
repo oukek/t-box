@@ -96,6 +96,25 @@ void ark_export_file(void *host, const char *session, const char *name, const un
     });
 }
 
+// A status item, a quick panel or a plugin window can all precede the desktop in NSApp.windows.
+static __weak NSWindow *workspaceWindow;
+static BOOL pendingWorkspaceOpen;
+void ark_show_workspace(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSWindow *window = workspaceWindow;
+        if (!window) { pendingWorkspaceOpen = YES; return; }
+        pendingWorkspaceOpen = NO;
+        [NSApp unhide:nil];
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        [window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    });
+}
+void ark_set_workspace_window(void *host) {
+    workspaceWindow = (__bridge NSWindow *)host;
+    if (pendingWorkspaceOpen) ark_show_workspace();
+}
+
 @interface ArkServices : NSObject
 @end
 @implementation ArkServices
@@ -119,8 +138,7 @@ void ark_export_file(void *host, const char *session, const char *name, const un
     NSURL *dir = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"cn.tboxos.ark/incoming"];
     [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:nil];
     if (![json writeToURL:[dir URLByAppendingPathComponent:NSUUID.UUID.UUIDString] atomically:YES]) { *error = @"暂存分享失败"; return; }
-    [NSApp activateIgnoringOtherApps:YES];
-    [NSApp.windows.firstObject makeKeyAndOrderFront:nil];
+    ark_show_workspace();
 }
 @end
 void ark_setup_services(void) {

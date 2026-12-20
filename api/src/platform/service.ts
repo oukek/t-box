@@ -1,3 +1,4 @@
+import type { TranslationPort } from '@t-box/images-server'
 import type { LedgerRecognitionPort } from '@t-box/ledger-server'
 import type { DataSource } from 'typeorm'
 import type { ConfigurationService } from '../admin/service.js'
@@ -19,14 +20,17 @@ import { NotesService } from '@t-box/notes-server'
 import { createCreativeModel, ShopCatalog, ShopToolsService } from '@t-box/shop-tools-server'
 import { timeNotifications, TimeService } from '@t-box/time-server'
 import { TodoService } from '@t-box/todo-server'
+import { WhiteboardService } from '@t-box/whiteboard-server'
 import sharp from 'sharp'
 import { createVault, loadEncryptionKey } from '../admin/crypto.js'
 import { ResourceAccessRegistry } from '../agent/access.js'
+import { applicationActor } from '../application-platform/actor-context.js'
 import { ApplicationCatalogMonitor } from '../application-platform/catalog-monitor.js'
 import {
   builtinKinds,
   deployedApplications,
   deploymentIssues,
+  publicationPolicy,
 } from '../application-platform/catalog.js'
 import { HostDownloadConfiguration } from '../application-platform/download-settings.js'
 import { ApplicationPlatform } from '../application-platform/service.js'
@@ -101,6 +105,7 @@ export class PlatformService {
   readonly ledgers: LedgerService
   readonly statistics: StatisticsService
   readonly recognition: LedgerRecognitionPort
+  readonly translation: TranslationPort
   readonly finance: FinanceService
   readonly resources: ResourceService
   readonly conversations: ConversationArchive
@@ -125,7 +130,12 @@ export class PlatformService {
       source,
       deployedApplications,
       builtinKinds,
-      { importWebUpdates: applicationSettings().delivery === 'oss', approvalBeforeFirstRelease: ['moments', 'notes'], shellMigrations: ['ledger', 'calendar', 'time'], deploymentIssues, marketPolicy: new ApplicationMarketPolicy(source, configuration?.cache), downloads: new HostDownloadConfiguration(source, configuration?.cache) },
+      {
+        ...publicationPolicy(applicationSettings().delivery),
+        deploymentIssues,
+        marketPolicy: new ApplicationMarketPolicy(source, configuration?.cache),
+        downloads: new HostDownloadConfiguration(source, configuration?.cache),
+      },
     )
     this.privateFiles = new PrivateApplicationFiles(source, this.applications)
     this.babyDiary = new BabyDiaryService(
@@ -191,14 +201,55 @@ export class PlatformService {
     this.statistics = new StatisticsService(this.access)
     this.finance = new FinanceService(this.access, this.statistics)
     const modelAudit = new ModelCallAudit(source)
+    const checkQuota = async (userId: string) => {
+      const wallet = await this.billing.wallet(userId)
+      if (wallet.mode === 'charge' && Number(wallet.available) <= 0) {
+        throw ErrorCode.QUOTA_INSUFFICIENT()
+      }
+    }
+    const boards = new WhiteboardService(source, (r) => {
+      const actor = applicationActor.getStore()
+      if (!actor || actor.clientPlatform === 'ios' || !configuration || this.applications.subject(actor.user.id, r.appId) !== r.subject) {
+        return
+      }
+      const userId = actor.user.id
+      return {
+        available: async () => {
+          await checkQuota(userId)
+          return !!await configuration.runtime('conversation', { supportsVision: false, peek: true })
+        },
+        limit: () => this.identity.limit('diagram:' + userId, 12),
+        previous: (id) => modelAudit.previousAnalysis(id, userId),
+        record: (id, result) => modelAudit.analysis(id, userId, result, true),
+        text: (operationId, input, signal) => meteredApplicationText(
+          { configuration, billing: this.billing, concurrency: this.providerConcurrency },
+          { userId, appId: r.appId, operationId },
+          input,
+          signal,
+          8192,
+          true,
+        ),
+      }
+    })
+    this.applications.bind('whiteboard', boards.backend())
+    this.applications.search.register(boards.searchProvider())
+    this.translation = {
+      limit: (userId) => this.identity.limit('capture-translation:' + userId, 20),
+      check: checkQuota,
+      previous: (userId, id) => modelAudit.previousAnalysis(id, userId),
+      record: (userId, id, result) => modelAudit.analysis(id, userId, result, true),
+      text: (userId, operationId, input, signal) => meteredApplicationText(
+        { configuration, billing: this.billing, concurrency: this.providerConcurrency },
+        { userId, appId: 'images', operationId },
+        input,
+        signal,
+        8192,
+        true,
+      ),
+    }
     this.recognition = {
       recordAnalysis: (actor, id, result) => modelAudit.analysis(id, actor.user.id, result),
-      check: async (actor) => {
-        const wallet = await this.billing.wallet(actor.user.id)
-        if (wallet.mode === 'charge' && Number(wallet.available) <= 0) {
-          throw ErrorCode.QUOTA_INSUFFICIENT()
-        }
-      },
+      check: (actor) => checkQuota(actor.user.id),
       async normalize(bytes) {
         try {
           const image = sharp(bytes, { limitInputPixels: 40_000_000, animated: false })

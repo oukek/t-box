@@ -62,10 +62,19 @@ try {
   assert.equal(parallel.filter((r) => r.status === 'fulfilled').length, 1)
   const original = await invoke('list', {}) as { rows: { item: typeof item }[] }
   assert.deepEqual(original.rows[0]?.item.blocks, item.blocks)
+  const index = await invoke('list', { preview: 'titles', page: 0 }) as { titles: { id: string }[], more: boolean, version: number }
+  assert.equal(index.titles[0]?.id, item.id)
+  assert.equal(index.more, false)
+  assert.equal(JSON.stringify(index).includes('带帐篷'), false)
+  const read = await invoke('list', { preview: 'read', id: item.id }) as { note: { blocks: { text: string }[] } }
+  assert.equal(read.note.blocks[0]?.text, '带帐篷')
+  await assert.rejects(invoke('list', { preview: 'titles', version: index.version - 1 }), { code: 'NOTES_CONFLICT' })
+  await assert.rejects(invoke('list', { preview: 'titles', page: -1 }), { code: 'NOTES_INVALID' })
   const other = 'b'.repeat(64)
   await api.lifecycle({ ...install, operationId: randomUUID(), subject: other })
   assert.deepEqual((await invoke('list', {}, randomUUID(), other) as { rows: unknown[] }).rows, [])
   await assert.rejects(invoke('save', { item: { ...item, folder: randomUUID() }, revision: 2 }), { code: 'NOTES_INVALID' })
+  assert.deepEqual(await invoke('list', { preview: 'read', id: item.id }, randomUUID(), other), { note: null })
   const purge = { id: item.id, revision: 2 }
   await assert.rejects(invoke('purge', purge), { code: 'NOTES_CONFLICT' })
   await invoke('save', { item: { ...item, deleted: true }, revision: 2 })
@@ -75,6 +84,8 @@ try {
   await assert.rejects(invoke('purge', { ...purge, revision: 3 }), { code: 'NOTES_CONFLICT' })
   await invoke('save', { item: { ...item, deleted: true }, revision: 4 })
   const trashed = await invoke('list', {}) as { version: number }
+  assert.deepEqual(await invoke('list', { preview: 'read', id: item.id }), { note: null })
+  assert.deepEqual((await invoke('list', { preview: 'titles' }) as { titles: unknown[] }).titles, [])
   const deletionKey = randomUUID()
   const remove = () => invoke('purge', { id: item.id, revision: 5 }, deletionKey)
   assert.deepEqual(await remove(), await remove())

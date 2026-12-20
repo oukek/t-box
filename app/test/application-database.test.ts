@@ -2,8 +2,10 @@ import type { MarketEntry } from '@t-box/app-contracts'
 import type { Snapshot } from '../src/core/app-runtime/database/engine'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { applicationPayloadLimit } from '@t-box/app-contracts'
 import { databaseAllowed } from '../src/core/app-runtime/database/access'
 import { execute, parseDatabaseRequest } from '../src/core/app-runtime/database/engine'
+import { applyPayloads, parsePayloads, payloadId, payloadQuota } from '../src/core/app-runtime/database/payloads'
 
 function fixture() {
   let saved: Snapshot = { version: 0, revision: 0, bytes: 0, tables: new Map() }
@@ -63,4 +65,50 @@ test('batch rollback, unsafe keys and malformed JSON never mutate the committed 
   assert.throws(() => run('find', { collection: '__proto__', query: {} }))
   assert.throws(() => run('find', { query: { limit: 101 } }))
   assert.deepEqual(run('find', { query: {} }).result, { rows: [], revision: 1, total: 0 })
+})
+
+test('payload batches are UTF-8 bounded and never relax ordinary database writes', () => {
+  assert.equal(applicationPayloadLimit('database.request', { op: 'commit' }), 2200000)
+  for (const op of ['write', 'payload', 'find', 'open', undefined]) {
+    assert.equal(applicationPayloadLimit('database.request', { op }), 64000)
+  }
+  assert.throws(() => parseDatabaseRequest({ name: 'notes', version: 1, op: 'write', writes: [{ value: 'x'.repeat(64001) }] }))
+  const rows = parsePayloads([{ id: 'v.1', data: '方舟📎' }, { id: 'v.2', data: null }])
+  assert.deepEqual(rows.get('v.1'), { size: 10, data: '方舟📎' })
+  assert.equal(payloadId('version.1-safe'), 'version.1-safe')
+  assert.throws(() => payloadId('other/account'))
+  const item = { id: 'a', data: 'b' }
+  for (const invalid of [
+    null,
+    [],
+    [{}],
+    [item, item],
+    [{ ...item, id: '' }],
+    [{ ...item, data: 1 }],
+    [{ ...item, data: '图'.repeat(350000) }],
+    [{ ...item, data: 'x'.repeat(1024 * 1024) }, { id: 'b', data: '!' }],
+    Array.from({ length: 33 }, (_, i) => ({ id: String(i), data: null })),
+  ]) {
+    assert.throws(() => parsePayloads(invalid), { code: 'INVALID_ARGUMENTS' })
+  }
+})
+
+test('payload quota rejects the whole batch without publishing index sizes or callbacks', () => {
+  const db = { payloads: new Map([['old', 8]]) }
+  const usage = { payloadBytes: payloadQuota }
+  const changed: (string | null)[][] = []
+  const put = (id: string, data: string | null) => changed.push([id, data])
+  const replace = (size: number) => parsePayloads([{ id: 'new', data: 'x'.repeat(size) }, { id: 'old', data: null }])
+  assert.throws(() => applyPayloads(db, usage, replace(9), put), { code: 'DATABASE_QUOTA' })
+  assert.deepEqual([...db.payloads], [['old', 8]])
+  assert.equal(usage.payloadBytes, payloadQuota)
+  assert.equal(changed.length, 0)
+  applyPayloads(db, usage, replace(8), put)
+  assert.deepEqual(changed, [['new', 'xxxxxxxx'], ['old', null]])
+  applyPayloads(db, usage, parsePayloads([{ id: 'new', data: '字' }]), put)
+  assert.equal(usage.payloadBytes, payloadQuota - 5)
+  assert.deepEqual([...db.payloads], [['new', 3]])
+  const full = { payloads: new Map(Array.from({ length: 10000 }, (_, i) => [String(i), 0] as const)) }
+  assert.throws(() => applyPayloads(full, {}, parsePayloads([{ id: 'x', data: '' }]), put), { code: 'DATABASE_QUOTA' })
+  assert.equal(full.payloads.size, 10000)
 })

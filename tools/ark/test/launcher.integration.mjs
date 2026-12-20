@@ -59,6 +59,58 @@ for (const lang of ['js', 'ts', 'python', 'rust']) {
   })
 }
 
+test('JavaScript, TypeScript, Python and Rust emit the same interactive selection widgets', (t) => {
+  for (const lang of ['js', 'ts', 'python', 'rust']) {
+    const folder = project(t, lang)
+    const manifest = join(folder, 'plugin.json')
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest)), previewOnSelect: true }))
+    if (lang === 'rust') {
+      writeFileSync(join(folder, 'src/lib.rs'), `
+        use ark_launcher::prelude::*;
+        fn search(_: &Context) -> Panel {
+            Panel::new(column([
+                clock("上海", "Asia/Shanghai", ClockStyle::Title),
+                grid(2, [text("周五"), styled_button("1", "toggle", ButtonStyle::Accent, Some("元旦"), true)]),
+                checked_item("复核", "今天", Some("toggle"), false),
+            ])).action(Action::callback("toggle", "切换"))
+        }
+        export_plugin!(search);
+      `)
+    } else if (lang === 'python') {
+      writeFileSync(join(folder, 'main.py'), `from sdk import ark
+
+def search(query: str, context: ark.Context) -> ark.Panel:
+    return {
+        "view": ark.column(
+            ark.clock("上海", "Asia/Shanghai", "title"),
+            ark.grid(2, ark.text("周五"), ark.button("1", "toggle", "accent", "元旦", True)),
+            ark.item("复核", "今天", "toggle", False)),
+        "actions": [{"id": "toggle", "type": "callback", "title": "切换"}]
+    }
+`)
+    } else {
+      writeFileSync(join(folder, 'main.' + lang), `
+        /** @returns {Ark.Panel} */
+        export function search()${lang === 'ts' ? ': Ark.Panel' : ''} {
+          return {
+            view: ark.column(
+              ark.clock("上海", "Asia/Shanghai", "title"),
+              ark.grid(2, ark.text("周五"), ark.button("1", "toggle", "accent", "元旦", true)),
+              ark.item("复核", "今天", "toggle", false)),
+            actions: [{id: "toggle", type: "callback", title: "切换"}],
+          }
+        }
+      `)
+    }
+    const { result } = command(['preview', folder])
+    const [clock, grid, item] = result.view.children
+    assert.deepEqual(clock, { kind: 'clock', text: '上海', zone: 'Asia/Shanghai', style: 'title' })
+    assert.equal(grid.columns, 2)
+    assert.deepEqual(grid.children[1], { kind: 'button', text: '1', action: 'toggle', style: 'accent', detail: '元旦', marked: true })
+    assert.deepEqual(item, { kind: 'item', text: '复核', value: '今天', action: 'toggle', checked: false })
+  }
+})
+
 test('file callbacks keep the selected text intact across edits and copies, without touching disk', () => {
   const plugin = readBuilt(join(repo, 'examples/macos-launcher/text-kit'))
   const session = new Simulation(plugin, { permissions: ['file.read', 'clipboard.write'] })

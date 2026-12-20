@@ -12,6 +12,7 @@ export interface Snapshot {
   revision: number
   bytes: number
   tables: Map<string, Collection>
+  payloads?: Map<string, number>
   sync?: Map<string, Outbox>
 }
 export const quota = 8 * 1024 * 1024

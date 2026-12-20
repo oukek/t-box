@@ -19,7 +19,8 @@ export function validPanel(value: unknown): value is SearchPanel {
   const actions = new Set<string>()
   const fields = new Set<string>()
   if (value.actions !== undefined) {
-    if (!Array.isArray(value.actions) || value.actions.length > 32) {
+    // Month navigation, day cells and the selected day’s agenda share the action budget.
+    if (!Array.isArray(value.actions) || value.actions.length > 64) {
       return false
     }
     for (const entry of value.actions) {
@@ -53,12 +54,29 @@ export function validPanel(value: unknown): value is SearchPanel {
   }
   const action = (id: unknown) => typeof id === 'string' && actions.has(id)
   let remaining = 100
+  let clocks = 0
   function node(item: unknown, depth: number): boolean {
     if (!object(item) || depth > 8 || --remaining < 0) {
       return false
     }
     const { kind, children } = item
     switch (kind) {
+      case 'clock':
+        if (!only(item, ['kind', 'text', 'zone', 'style']) || ++clocks > 8 || !text(item.text, 48) ||
+          !text(item.zone, 80) || !/^[A-Z][\w+./-]*$/i.test(item.zone) ||
+          (item.style !== undefined && !['title', 'body'].includes(item.style as string))) {
+          return false
+        }
+        try {
+          return !!new Intl.DateTimeFormat('zh-CN', { timeZone: item.zone }).resolvedOptions().timeZone
+        } catch {
+          return false
+        }
+      case 'grid':
+        return only(item, ['kind', 'columns', 'children']) && typeof item.columns === 'number' &&
+          Number.isInteger(item.columns) && item.columns >= 1 && item.columns <= 8 &&
+          Array.isArray(children) && children.length > 0 && children.length <= 56 &&
+          children.every((child) => (child?.kind === 'button' || child?.kind === 'text') && node(child, depth + 1))
       case 'column':
       case 'split':
       case 'row':
@@ -71,10 +89,14 @@ export function validPanel(value: unknown): value is SearchPanel {
         return only(item, ['kind', 'text', 'style']) && text(item.text) &&
           (item.style === undefined || ['title', 'body', 'accent', 'caption'].includes(item.style as string))
       case 'button':
-        return only(item, ['kind', 'text', 'action']) && text(item.text, 48) && !!item.text.trim() && action(item.action)
+        return only(item, ['kind', 'text', 'action', 'style', 'marked', 'detail']) &&
+          (item.detail === undefined || text(item.detail, 24)) && (item.marked === undefined || typeof item.marked === 'boolean') &&
+          text(item.text, 48) && !!item.text.trim() && action(item.action) &&
+          (item.style === undefined || ['quiet', 'accent', 'primary', 'key'].includes(item.style as string))
       case 'result':
       case 'item':
-        return only(item, ['kind', 'text', 'value', 'action']) && text(item.text) && text(item.value) &&
+        return only(item, ['kind', 'text', 'value', 'action', 'checked']) && text(item.text) && text(item.value) &&
+          (item.checked === undefined || (kind === 'item' && typeof item.checked === 'boolean')) &&
           (item.action === undefined || action(item.action))
       case 'field':
         if (!only(item, ['kind', 'text', 'value', 'id']) || !identifier(item.id) || fields.has(item.id) || fields.size >= 12) {

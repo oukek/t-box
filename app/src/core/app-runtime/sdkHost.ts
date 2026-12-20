@@ -711,17 +711,20 @@ export function createHostTransport(options: HostOptions): AppTransport {
           throw SdkErrorCode.DEVICE_UNSUPPORTED('后台系统通知需下载 App 后使用，网页前台提醒仍可使用')
         }
       }
-      if (!isLocalMethod(method) && !identity.user) {
+      // A local launch never waits for the backend. An explicit revalidation
+      // goes through exactly the same account/version checks as an API call.
+      const local = isLocalMethod(method) && !(method === 'runtime.context' && object(args).online === true)
+      if (!local && !identity.user) {
         throw SdkErrorCode.AUTH_REQUIRED('此功能需要登录并联网后使用', 401)
       }
-      if (!isLocalMethod(method) && !navigator.onLine) {
+      if (!local && !navigator.onLine) {
         throw SdkErrorCode.NETWORK_REQUIRED()
       }
       // Status belongs to the live channel. Avoid re-fetching context and
       // reordering frequent progress updates once the handshake has bound it.
       const context = (method === 'dock.set' || method === 'navigation.setRestorePoint' || method === 'system.observe' || method.startsWith('settings.') || method.startsWith('search.')) && bound
         ? bound
-        : await binding(callOptions.signal, isLocalMethod(method) || method.startsWith('automation.'))
+        : await binding(callOptions.signal, local || method.startsWith('automation.'))
       assertEpoch(started)
       if (!context.capabilities.includes(method)) {
         throw SdkErrorCode.CAPABILITY_UNAVAILABLE(undefined, 403)
@@ -1099,7 +1102,7 @@ export function createHostTransport(options: HostOptions): AppTransport {
         const userId = identity.user?.id
         const allowed = () => !closed && started === epoch && identity.user?.id === userId && canUseDatabase(context)
         value = await database.request(userId, a, requestSignal(callOptions.signal), allowed, canSync(context) ? context.generation : undefined)
-        if (userId && a.op === 'write') {
+        if (userId && (a.op === 'write' || a.op === 'commit')) {
           wakeSync(userId, options.appId, a.name)
         }
       } else if (method.startsWith('storage.')) {

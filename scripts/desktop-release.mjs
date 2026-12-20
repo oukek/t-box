@@ -150,12 +150,12 @@ async function buildCore() {
     await writeFile(profile, Buffer.from(env.APPLE_PUSH_PROFILE_BASE64, 'base64'))
     macOS.files = { 'embedded.provisionprofile': profile }
     macOS.entitlements = path.join(work, 'push.entitlements')
-    await writeFile(macOS.entitlements, `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
+    const entitlements = await readFile(path.join(root, 'desktop/src-tauri/Entitlements.plist'), 'utf8')
+    await writeFile(macOS.entitlements, entitlements.replace('</dict>', `
 <key>com.apple.developer.aps-environment</key><string>production</string>
 <key>com.apple.application-identifier</key><string>${env.APPLE_TEAM_ID}.cn.tboxos.desktop</string>
 <key>com.apple.developer.team-identifier</key><string>${env.APPLE_TEAM_ID}</string>
-</dict></plist>`)
+</dict>`))
   }
   await writeFile(config, JSON.stringify({ productName: 'T方舟', identifier: 'cn.tboxos.desktop', version: r.core, build: { beforeBuildCommand: '', frontendDist: r.ui ? dist : path.join(work, 'embedded') }, plugins: { updater: { pubkey: env.TBOX_CORE_PUBLIC_KEY } }, bundle: { createUpdaterArtifacts: true, resources: { [metadata]: 'desktop-release.json', [bundled + '/']: 'applications/' }, macOS } }))
   for (const arch of architectures) {

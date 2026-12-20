@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "type": "swimlane",
+  "title": "报销审批",
+  "nodes": [
+    { "id": "n1", "label": "提交报销", "lane": "申请人", "shape": "start" },
+    { "id": "n2", "label": "凭证齐全？", "lane": "主管", "shape": "decision" },
+    { "id": "n3", "label": "补齐凭证", "lane": "申请人" },
+    { "id": "n4", "label": "付款并归档", "lane": "财务", "shape": "end" }
+  ],
+  "edges": [
+    { "from": "n1", "to": "n2" },
+    { "from": "n2", "to": "n3", "label": "否" },
+    { "from": "n3", "to": "n2" },
+    { "from": "n2", "to": "n4", "label": "是" }
+  ]
+}

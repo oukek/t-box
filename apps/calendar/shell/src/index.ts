@@ -6,11 +6,16 @@ import { calendarClientInteractions, calendarManifest, parseCalendarParams, quic
 import { reminderHostAction } from '@t-box/device-reminders/bridge'
 import { validateSyncArguments } from '@t-box/device-reminders/deviceReminders'
 import { defineAsyncComponent } from 'vue'
+import { calendarArtwork } from './quickArtwork'
+import { calendarPanel } from './searchPanel'
 
 export function createCalendarShellModule(load: () => Promise<{ default: Component }>, ports: { invoke(tool: string, args: unknown): Promise<unknown>, cancel(): void }): ClientApplicationModule {
   return {
     contractVersion: APPLICATION_CONTRACT_VERSION,
     manifest: calendarManifest,
+    searchPanel: calendarPanel,
+    quickPreview: calendarQuickPreview(),
+    quickArtwork: calendarArtwork,
     component: defineAsyncComponent(load),
     navigation: 'feature',
     installation: { kind: 'system' },

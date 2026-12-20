@@ -4,64 +4,46 @@ import ServiceManagement
 import SwiftUI
 import WebKit
 
-// Keep explicit Quit (including system logout and updater termination) intact.
-// The shortcut belongs to the active window, never to the global hotkey registry.
-@MainActor
-func installWindowCloseShortcut() {
-  guard let menu = NSApp.mainMenu?.items.first?.submenu,
-    let quit = menu.items.first(where: { $0.action == #selector(NSApplication.terminate(_:)) }),
-    !menu.items.contains(where: { $0.action == #selector(NSWindow.performClose(_:)) && $0.keyEquivalent == "q" })
-  else { return }
-  quit.keyEquivalent = ""
-  let close = NSMenuItem(title: "关闭当前窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "q")
-  close.keyEquivalentModifierMask = .command
-  menu.insertItem(close, at: menu.index(of: quit))
-}
-
-// Nonactivating panels can receive keys while another application owns the menu.
-private final class QuickPanel: NSPanel {
-  override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
-      event.charactersIgnoringModifiers?.lowercased() == "q" {
-      if !event.isARepeat { performClose(nil) }
-      return true
-    }
-    return super.performKeyEquivalent(with: event)
-  }
+@_cdecl("ark_has_quick_center")
+public func hasQuickCenter() -> Bool {
+  if #available(macOS 12, *) { return true }
+  return false
 }
 
 @available(macOS 12, *)
 @MainActor
-final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDelegate {
+final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDelegate, NSPopoverDelegate {
   private weak var shell: WKWebView?
   private weak var chrome: WindowChrome?
-  private weak var panelBar: WindowChrome?
+  let panels = QuickPanels()
   private let keys = GlobalKeys()
   private let menu = QuickMenuState()
   private var commands: [QuickRow] = []
   private var revision = 0
   private let launcher = LauncherController()
+  private let capture = CaptureController()
   private let popover = NSPopover()
   private var status: NSStatusItem?
+  private let statusDisplay = MenuStatusDisplay()
   private var scope = ""
-  private var panel: NSPanel?
-  private var panelCommand: String?
-  private(set) var panelID: String?
-  private var token = ""
+  private var missingEntryPoint = false
 
   init(_ shell: WKWebView) {
     self.shell = shell
     super.init()
+    panels.event = { [weak self] id, token in self?.deliver(id, token: token) }
     if let window = shell.window {
       chrome = WindowChrome.install(on: window, content: shell, host: true)
     }
-    if let event = NSAppleEventManager.shared().currentAppleEvent,
-      event.eventID == kAEOpenApplication, event.paramDescriptor(forKeyword: keyAELaunchedAsLogInItem) != nil {
-      shell.window?.orderOut(nil)
-    }
+    // Always provide a native way in while the hidden WebView starts or recovers.
+    enableStatus(true)
     shell.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arkQuick")
     NotificationCenter.default.addObserver(self, selector: #selector(dayChanged),
       name: .NSCalendarDayChanged, object: nil)
+    for name in [NSNotification.Name.NSSystemTimeZoneDidChange, NSNotification.Name.NSSystemClockDidChange] {
+      NotificationCenter.default.addObserver(self, selector: #selector(dayChanged), name: name, object: nil)
+    }
+    popover.delegate = self
     popover.behavior = .transient
     popover.animates = false
     launcher.plugins.onChange = { [weak self] in
@@ -70,6 +52,15 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     }
     launcher.plugins.manager.shortcuts = { [weak self] in self?.select("configure-shortcuts") }
     launcher.choose = { [weak self] id in self?.select(id) }
+    capture.write = { [weak self] data, type in self?.launcher.clipboard.writeCapture(data, as: type) ?? false }
+    capture.recoveryChanged = { [weak self] pending in
+      self?.launcher.nativeTools = CaptureShortcut.items(recoverable: pending)
+    }
+    launcher.clipboard.openImage = { [weak self] data, text in
+      guard let self, !self.scope.isEmpty else { return }
+      self.launcher.hide()
+      self.capture.edit(data, recognize: text)
+    }
     launcher.draft = { [weak self] id, text in self?.deliver(id, input: text) }
     launcher.openContent = { [weak self] in self?.show() }
     launcher.inputs.call = { [weak self] method, id, term, callback in
@@ -90,6 +81,15 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       plugins.target = self
       appMenu.insertItem(plugins, at: min(2, appMenu.numberOfItems))
     }
+    capture.translation = { [weak self] method, id, input, complete in
+      guard let call = self?.launcher.inputs.call else { complete(nil); return }
+      call(method, id, input, complete)
+    }
+    menu.session.call = { [weak self] method, id, term, reply in
+      guard let call = self?.launcher.inputs.call else { reply(nil); return }
+      call("menu" + method.prefix(1).uppercased() + String(method.dropFirst()), id, term, reply)
+    }
+    menu.session.close = { [weak self] _ in self?.popover.close() }
     menu.choose = { [weak self] id in self?.select(id) }
     keys.invoke = { [weak self] id in self?.select(id) }
   }
@@ -97,14 +97,19 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   func reset(reloading: Bool = false) {
     if reloading { chrome?.separate() }
     scope = ""
+    capture.reset()
+    missingEntryPoint = false
     launcher.reset()
     _ = keys.sync([:])
     popover.close()
-    enableStatus(false)
+    menu.end()
+    menu.configure(.empty)
+    enableStatus(true)
+    menu.options = [:]
     menu.rows = []
     commands = []
     menu.query = ""
-    dismiss()
+    panels.dismiss()
   }
 
   private func enableStatus(_ enabled: Bool) {
@@ -114,24 +119,26 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       status = nil
     } else if status == nil {
       let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-      item.button?.image = NSImage(systemSymbolName: "ferry.fill", accessibilityDescription: "方舟快捷中心") ?? NSImage(systemSymbolName: "square.grid.2x2.fill", accessibilityDescription: "方舟快捷中心")
       item.button?.toolTip = "方舟快捷中心"
       item.button?.target = self
       item.button?.action = #selector(toggleMenu)
       status = item
     }
+    statusDisplay.apply(menu.presentation, to: status)
   }
 
   @objc private func dayChanged() {
     guard !scope.isEmpty else { return }
-    menu.objectWillChange.send()
+    statusDisplay.apply(menu.presentation, to: status, force: true)
+    shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:day-changed'))")
+    if popover.isShown { menu.end(); menu.begin() }
     launcher.update(commands, revision: revision)
-    if let panel { panelBar?.icon(icon(for: panel.title)) }
+    panels.refresh(icon)
   }
 
-  private func icon(for title: String) -> NSImage? {
+  private func icon(command: String?, title: String) -> NSImage? {
     commands.first { row in
-      if let panelCommand { return row.id == panelCommand }
+      if let command { return row.id == command }
       return row.id.hasPrefix("action:") && row.title == title
     }?.artwork
       .flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
@@ -150,10 +157,12 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   @objc private func toggleMenu() {
     if popover.isShown { popover.close(); return }
     guard let anchor = status?.button else { return }
-    menu.query = ""
-    popover.contentViewController = NSHostingController(rootView: QuickMenu(state: menu))
-    popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-    popover.contentViewController?.view.window?.makeKey()
+    QuickMenuPopover.show(popover, anchoredTo: anchor, state: menu)
+  }
+
+  func popoverDidClose(_ notification: Notification) {
+    menu.end()
+    popover.contentViewController = nil
   }
 
   func show() {
@@ -166,7 +175,15 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
 
   private func select(_ id: String) {
     if id == "menu" { toggleMenu(); return }
+    let transient = [launcher.windowID, popover.contentViewController?.view.window.map { CGWindowID(max(0, $0.windowNumber)) }]
+      .compactMap { $0 }.filter { $0 != 0 }
     popover.close()
+    if let tool = CaptureShortcut(rawValue: id), !scope.isEmpty {
+      launcher.hide()
+      capture.transientWindows = Set(transient)
+      capture.begin(tool)
+      return
+    }
     switch id {
     case "launcher": toggleLauncher()
     case "plugins": managePlugins()
@@ -178,65 +195,23 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       if let window = shell?.window, window.isKeyWindow { window.orderOut(nil) } else { show() }
     default:
       guard !scope.isEmpty else { return }
+      if id.hasPrefix("action:") && (capture.screenTask != nil || !capture.editors.isEmpty) {
+        NSSound.beep()
+        return
+      }
       if !id.hasPrefix("action:") { show() }
       deliver(id)
     }
   }
 
-  private func deliver(_ id: String, input: String = "") {
+  private func deliver(_ id: String, token: String = "", input: String = "") {
     shell?.callAsyncJavaScript("window.__arkQuick?.(scope,id,token,input)",
       arguments: ["scope": scope, "id": id, "token": token, "input": input], in: nil, in: .page, completionHandler: nil)
   }
 
-  func present(_ view: WKWebView, id: String, title: String, token: String, command: String? = nil) {
-    dismiss()
-    panelCommand = command
-    let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-    let frame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 700)
-    let width = min(490, frame.width - 32), height = min(680, frame.height - 72)
-    let window = QuickPanel(contentRect: NSRect(x: frame.midX-width/2, y: frame.midY-height/2, width: width, height: height),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    window.isReleasedWhenClosed = false
-    window.hidesOnDeactivate = false
-    window.level = .floating
-    window.minSize = NSSize(width: 350, height: 390)
-    window.title = title
-    window.delegate = self
-    view.removeFromSuperview()
-    view.isHidden = false
-    view.frame = window.contentView!.bounds
-    view.autoresizingMask = [.width, .height]
-    window.contentView?.addSubview(view)
-    panelBar = WindowChrome.install(on: window, content: view, icon: icon(for: title))
-    panel = window
-    panelID = id
-    self.token = token
-    window.makeKeyAndOrderFront(nil)
-    window.makeFirstResponder(view)
+  func present(_ view: WKWebView, id: String, title: String, token: String, command: String?, size: NSSize?, remember: Bool) {
+    panels.present(view, id: id, title: title, token: token, command: command, size: size, icon: icon(command: command, title: title), remember: remember)
   }
-
-  func dismiss() {
-    panel?.delegate = nil
-    panel?.close()
-    panel = nil
-    panelID = nil
-    panelCommand = nil
-    token = ""
-  }
-
-  func windowWillClose(_ notification: Notification) {
-    guard let window = notification.object as? NSWindow, window === panel else { return }
-    // Let AppKit close immediately, even when the shell is suspended.
-    deliver("close")
-    window.delegate = nil
-    panel = nil
-    panelID = nil
-    panelCommand = nil
-    token = ""
-  }
-  func windowDidBecomeKey(_ notification: Notification) { deliver("focus") }
-  func windowDidResignKey(_ notification: Notification) { deliver("blur") }
 
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
     replyHandler: @escaping (Any?, String?) -> Void) {
@@ -255,13 +230,22 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       return
     case "panelSaveFailed":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
-      launcher.panelSaveFailed()
+      if data["surface"] as? String == "menu" { menu.session.saveFailed() }
+      else { launcher.panelSaveFailed() }
     case "refreshPanel":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
-      launcher.refreshApplicationPanel()
+      if data["surface"] as? String == "menu" { menu.select(menu.selected, force: true) }
+      else { launcher.refreshApplicationPanel() }
+    case "captureSettings":
+      guard !scope.isEmpty, data["scope"] as? String == scope, CaptureShortcut.supported else {
+        replyHandler(false, nil)
+        return
+      }
+      replyHandler(capture.showPreferences(), nil)
+      return
     case "commands":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(nil, "快捷中心尚未同步"); return }
-      replyHandler([["id": "launcher", "title": "方舟快速启动", "defaultKey": "Ctrl+Cmd+Space"]] + launcher.plugins.commands, nil)
+      replyHandler([["id": "launcher", "title": "方舟快速启动", "defaultKey": "Ctrl+Cmd+Space", "menuPanels": true]] + CaptureShortcut.commands + launcher.plugins.commands, nil)
       return
     case "sync":
       guard let next = data["scope"] as? String, UUID(uuidString: next) != nil,
@@ -274,17 +258,33 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       if scope != next {
         reset()
         scope = next
-        launcher.plugins.select(owner: data["owner"] as? String ?? "guest")
+        let owner = data["owner"] as? String ?? "guest"
+        panels.owner = owner
+        launcher.plugins.select(owner: owner)
+        launcher.clipboard.select(owner: owner)
+        capture.select(owner: owner)
         shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:commands-changed'))")
       }
-      enableStatus(data["enabled"] as? Bool == true)
+      let enabled = data["enabled"] as? Bool == true
+      menu.configure(.decode(data["menuBar"]))
+      enableStatus(enabled)
+      let policy: NSApplication.ActivationPolicy = data["dockVisible"] as? Bool == true ? .regular : .accessory
+      if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
       menu.options = data["menu"] as? [String: Bool] ?? [:]
       menu.rows = decoded
-      commands = decoded + extra
+      commands = (decoded + extra).filter { CaptureShortcut(rawValue: $0.id) == nil }
       revision = data["revision"] as? Int ?? 0
       launcher.update(commands, revision: revision)
       if !menu.searchable { menu.query = "" }
-      replyHandler(keys.sync(values), nil)
+      let failed = keys.sync(values)
+      // The first sync precedes command discovery. Once bindings are final, never strand a
+      // hidden window if the user has disabled the status item and both shortcuts are unavailable.
+      if data["commandsReady"] as? Bool == true {
+        let unavailable = !enabled && !["launcher", "toggle"].contains(where: { values[$0] != nil && !failed.contains($0) })
+        if unavailable && !missingEntryPoint && shell?.window?.isVisible == false { show() }
+        missingEntryPoint = unavailable
+      }
+      replyHandler(failed, nil)
       return
     case "startup":
       if #available(macOS 13, *), Bundle.main.bundleURL.pathExtension == "app" {
@@ -307,24 +307,8 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     case "plugins":
       guard !scope.isEmpty else { replyHandler(nil, "快捷中心尚未同步"); return }
       managePlugins()
-    case "blocked":
-      if panel?.isMiniaturized == true { panel?.deminiaturize(nil) }
-      panel?.makeKeyAndOrderFront(nil)
-      if let panel {
-        let original = panel.title
-        if !original.hasPrefix("请先") {
-          panel.title = "请先关闭当前快捷窗口 · " + original
-          panelBar?.title(panel.title)
-          DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak panel, weak panelBar] in
-            panel?.title = original
-            panelBar?.title()
-          }
-        }
-      }
-      NSSound.beep()
-    case "raise":
-      if panel?.isMiniaturized == true { panel?.deminiaturize(nil) }
-      panel?.makeKeyAndOrderFront(nil)
+    case "raise", "togglePanel", "blocked":
+      panels.raise(token: data["token"] as? String, toggle: method == "togglePanel", blocked: method == "blocked")
     case "reset": reset()
     default: replyHandler(nil, "未知操作"); return
     }

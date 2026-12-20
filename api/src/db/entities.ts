@@ -22,6 +22,7 @@ import { ResourceEntity } from '@t-box/server-foundation/persistence/resource-en
 import { shopToolsEntities } from '@t-box/shop-tools-server'
 import { TimerEntity } from '@t-box/time-server/entity'
 import { todoEntities } from '@t-box/todo-server'
+import { whiteboardEntities } from '@t-box/whiteboard-server'
 import { EntitySchema } from 'typeorm'
 import {
   DesktopAppearanceEntity,
@@ -285,6 +286,7 @@ export const entities = [
   ...babyDiaryEntities,
   ...momentsEntities,
   ...notesEntities,
+  ...whiteboardEntities,
   ...todoEntities,
   ...shopToolsEntities,
   PrivateFileEntity,

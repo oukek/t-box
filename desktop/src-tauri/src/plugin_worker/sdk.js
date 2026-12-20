@@ -51,11 +51,13 @@ Object.freeze((capture) => {
     card: group('card'),
     split: group('split'),
     list: group('list'),
+    grid: (columns, ...children) => ({ ...group('grid')(...children), columns }),
+    clock: (text, zone, style = 'body') => ({ kind: 'clock', text: String(text), zone, style }),
     text: (text, style = 'body') => ({ kind: 'text', text: String(text), style }),
-    button: (title, action) => ({ kind: 'button', text: title, action }),
+    button: (title, action, style, detail, marked) => ({ kind: 'button', text: title, action, style, detail, marked }),
     field: (id, label, value = '') => ({ kind: 'field', id, text: label, value }),
     result: (text, value, action) => ({ kind: 'result', text: String(text), value: String(value), action }),
-    item: (text, value, action) => ({ kind: 'item', text: String(text), value: String(value), action }),
+    item: (text, value, action, checked) => ({ kind: 'item', text: String(text), value: String(value), action, checked }),
     html: (source) => ({ kind: 'html', text: source }),
   })
   return async (plugin, input) => {

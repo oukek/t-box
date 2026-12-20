@@ -22,7 +22,9 @@ concurrency:
 jobs:
   candidate:
     if: ${{ !inputs.expected_sha || inputs.expected_sha == github.sha }}
-    runs-on: macos-15
+    # Compile the macOS 26 glass surface and the pasteboard privacy checks.
+    # The app still selects its compatible surface on older systems at runtime.
+    runs-on: macos-26
     timeout-minutes: 150
     environment: desktop-release
     env:

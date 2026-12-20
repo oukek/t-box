@@ -75,6 +75,8 @@
     "@t-box/time-server": "workspace:*",
     "@t-box/todo-contracts": "workspace:*",
     "@t-box/todo-server": "workspace:*",
+    "@t-box/whiteboard-contracts": "workspace:*",
+    "@t-box/whiteboard-server": "workspace:*",
     "ali-oss": "6.23.0",
     "dotenv": "^17.2.3",
     "fastify": "^5.6.2",

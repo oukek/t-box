@@ -81,3 +81,18 @@ test('only explicitly declared input actions can accept arguments or search cont
   assert.deepEqual(entries([{ ...app, quickInput: declaration }], true).at(-1)?.input, { name: '示例', search: true })
   assert.equal(entries([{ ...app, quickInput: declaration }], false).at(-1)?.input, undefined)
 })
+
+test('native capture tools use the Mac menu without app metadata or shortcut collisions', () => {
+  const screenshot = { id: 'capture', title: '截图', nativeMenu: true, defaultKey: 'Ctrl+Cmd+X' }
+  const commands = [screenshot, { id: 'launcher', title: '快速启动', defaultKey: 'Ctrl+Cmd+Space' }]
+  const prefs = readPreferences(null)
+  fillDefaultKeys(prefs, commands)
+  assert.deepEqual(prefs.keys, { capture: 'Ctrl+Cmd+X', launcher: 'Ctrl+Cmd+Space' })
+  assert.equal(formatKey(prefs.keys.capture), '⌃⌘X')
+  assert.equal(visibleEntry(screenshot, menuOptions({ apps: false, actions: false })), true)
+  for (const state of [{ keys: { menu: 'Ctrl+Cmd+X' } }, { unbound: ['capture'] }]) {
+    const saved = readPreferences(JSON.stringify(state))
+    fillDefaultKeys(saved, commands)
+    assert.equal(saved.keys.capture, undefined)
+  }
+})

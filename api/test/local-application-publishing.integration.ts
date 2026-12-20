@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock } from 'node:test'
 import { AppUserEntity } from '@t-box/server-foundation/persistence/identity-entities'
+import { applicationRelease as whiteboard, WhiteboardService } from '@t-box/whiteboard-server'
 import { createConnection } from 'mysql2/promise'
 import { ApplicationArtifacts } from '../src/application-platform/artifacts.js'
+import { publicationPolicy } from '../src/application-platform/catalog.js'
 import { ApplicationPublishing } from '../src/application-platform/publishing.js'
 import { isDevelopmentRelease } from '../src/application-platform/release-source.js'
 import { ApplicationPlatform } from '../src/application-platform/service.js'
@@ -161,6 +163,49 @@ try {
   assert.equal(seededList.currentReleaseId, seed('1.0.0', 'a').releaseId)
   assert.equal(seededList.releases.find((r) => r.status === 'submitted')?.release.manifest.version, '1.0.1')
   assert.equal(await repo.countBy({ app_id: 'seeded' }), 4)
+
+  // The API package also contains first-party web artifacts. A new board must
+  // remain unpublished until the matching host and the reviewed OSS build ship.
+  const boardId = whiteboard.appId
+  const boardBundle = await artifacts.upload(boardId, { files: [{ path: 'index.html', content: file.toString('base64') }] })
+  const origin = 'https://apps.example.com'
+  const boardSeed: AppRelease = {
+    ...whiteboard,
+    releaseId: whiteboard.releaseId + '-' + boardBundle.digest.slice(0, 20),
+    runtime: { type: 'web', integrity: 'sha256-' + boardBundle.digest, entryUrl: `${origin}/${boardId}/${boardBundle.digest}/` },
+  }
+  const boardHost = () => {
+    const host = new ApplicationPlatform(source, [boardSeed], {}, publicationPolicy('oss'))
+    host.bind(boardId, new WhiteboardService(source).backend())
+    return host
+  }
+  const host = boardHost()
+  assert.deepEqual(await host.publicLocalCatalog(), [])
+  assert.equal(await repo.countBy({ app_id: boardId }), 0, 'bootstrap must leave the first version available for CI')
+  const boardPublishing = new ApplicationPublishing(source, host, artifacts, origin)
+  const { version, name: boardName, description, icon, color } = whiteboard.manifest
+  const candidate = await boardPublishing.save({
+    appId: boardId,
+    kind: whiteboard.kind,
+    version,
+    name: boardName,
+    description,
+    icon,
+    color,
+    runtime: 'web',
+    artifact: boardBundle.digest,
+    releaseNotes: '',
+  }, userId, undefined, {
+    sha256: 'a'.repeat(64),
+    objectUrl: origin + '/board.json',
+    credentialId: randomUUID(),
+    source: { repository: 'test/repo', commit: 'b'.repeat(40), runId: '123' },
+  })
+  assert.equal(candidate.status, 'submitted')
+  assert.deepEqual(await boardHost().publicLocalCatalog(), [], 'a restart must not approve a pending release')
+  await boardPublishing.transition(candidate.releaseId, { action: 'publish', revision: candidate.revision, expectedCurrentReleaseId: null }, userId)
+  assert.deepEqual((await boardHost().publicLocalCatalog()).map((r) => r.releaseId), [candidate.releaseId])
+  assert.equal(await repo.countBy({ app_id: boardId }), 1)
   process.env.NODE_ENV = 'production'
   await assert.rejects(publishing.submitLocalBuild('fixture', '1.2.0', artifact.digest), /仅支持开发环境/)
   console.info('Local publishing passed: preview isolation, concurrent idempotency, trusted capabilities, manual publication, pinned grants, metadata preservation, digest/origin checks and immutable versions.')

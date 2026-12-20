@@ -7,10 +7,13 @@ import { createCalendarShellModule } from '@t-box/calendar-shell'
 import { createConverterShellModule } from '@t-box/converter-shell'
 import { createLedgerShellModule } from '@t-box/ledger-shell'
 import { marketModule } from '@t-box/market-web'
+import { notesSearch } from '@t-box/notes-shell'
 import { profileModule } from '@t-box/settings-web'
 import { APPLICATION_CONTRACT_VERSION } from '@t-box/shared'
 import { createShopToolsShellModule } from '@t-box/shop-tools-shell'
 import { createTimeShellModule } from '@t-box/time-shell'
+import { todoSearch } from '@t-box/todo-shell'
+import { createWhiteboardShellModule } from '@t-box/whiteboard-shell'
 import { defineAsyncComponent, shallowReactive } from 'vue'
 import {
   cancelApplicationInteractions,
@@ -68,6 +71,7 @@ export const applicationModules: ClientApplicationModule[] = shallowReactive<Cli
   createBabyDiaryShellModule(() => import('../core/app-runtime/WebApplication.vue')),
   calculatorModule,
   converterModule,
+  createWhiteboardShellModule(() => import('../core/app-runtime/WebApplication.vue')),
   createShopToolsShellModule(() => import('../core/app-runtime/WebApplication.vue')),
   calendarModule,
   timeModule,
@@ -142,6 +146,8 @@ export async function authorizeResources(
 // A catalog change must not replace the component type of an already running frame.
 const webContainer = defineAsyncComponent(() => import('../core/app-runtime/WebApplication.vue'))
 const trustedCount = applicationModules.length
+// Trusted adapters for optional apps. Their installation, grants and data still come from the catalog.
+const catalogPanels = new Map([notesSearch, todoSearch].map(({ appId, panel }) => [appId as string, panel]))
 
 function catalogModule(release: MarketEntry['release']): ClientApplicationModule {
   return {
@@ -150,6 +156,7 @@ function catalogModule(release: MarketEntry['release']): ClientApplicationModule
     navigation: 'shell',
     installation: { kind: release.kind },
     component: webContainer,
+    searchPanel: catalogPanels.get(release.appId),
     parseParams(value) {
       if (
         !value ||

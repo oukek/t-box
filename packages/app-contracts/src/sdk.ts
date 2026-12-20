@@ -143,17 +143,19 @@ export interface ApplicationBridgeEvent {
 /** JSON attachments have a separate bounded transport budget; ordinary calls remain small. */
 export const APP_HTTP_MAX_BYTES = 15 * 1024 * 1024
 export const APP_INVOKE_MAX_BYTES = 1024 * 1024
-export const applicationPayloadLimit = (method: string) =>
-  method === 'drafts.save'
-    ? 2000000
-    : method === 'api.invoke'
-      ? APP_INVOKE_MAX_BYTES
-      : [
-          'api.request',
-          'files.upload',
-          'files.read',
-          'files.private.upload',
-          'files.private.read',
-        ].includes(method)
-          ? APP_HTTP_MAX_BYTES
-          : 64000
+export const applicationPayloadLimit = (method: string, args?: unknown) =>
+  method === 'database.request' && (args as { op?: string } | null)?.op === 'commit'
+    ? 2200000 // payloads are strings, which can double in size when JSON escaped
+    : method === 'drafts.save'
+      ? 2000000
+      : method === 'api.invoke'
+        ? APP_INVOKE_MAX_BYTES
+        : [
+            'api.request',
+            'files.upload',
+            'files.read',
+            'files.private.upload',
+            'files.private.read',
+          ].includes(method)
+            ? APP_HTTP_MAX_BYTES
+            : 64000

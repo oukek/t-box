@@ -16,6 +16,7 @@ export function createCalculatorShellModule(
     contractVersion: APPLICATION_CONTRACT_VERSION,
     manifest: calculatorManifest,
     searchPanel: calculatorPanel,
+    quickPreview: calculatorQuickPreview(),
     sdk: { legacyStorageKeys: { [historyKey]: (userId) => `tbox.calculator.history.v1:${userId}` } },
     component: defineAsyncComponent(ready),
     prepare: async () => {

@@ -9,7 +9,9 @@ struct PluginTests {
     try await testLauncherInputs()
     testApplicationPanel()
     testWindowChrome()
+    testQuickDocuments()
     let work = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    try await testMenuPanels(work.appendingPathComponent("menu-fixture.json"))
     let worker = URL(fileURLWithPath: CommandLine.arguments[2])
     let examples = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
     let suite = "cn.tboxos.launcher.tests." + UUID().uuidString
@@ -23,6 +25,17 @@ struct PluginTests {
     precondition((try? library.install(sample, grants: [])) == nil)
     library.reservedKeyword = nil
     try library.install(sample, grants: [])
+    var preview = library.plugin(sample.id)!
+    precondition(preview.previewOnSelect)
+    preview.previewOverride = false
+    try library.save(preview)
+    try library.install(sample, grants: [])
+    library.select(owner: "test:A")
+    precondition(library.plugin(sample.id)?.previewOnSelect == false)
+    preview.previewOverride = nil
+    try library.save(preview)
+    try await testClipboard(library, defaults: defaults)
+    library.select(owner: "test:A")
     try await testSearchComposition(library)
     library.select(owner: "test:A")
     try sample.export(to: work.appendingPathComponent("export"))
@@ -130,8 +143,8 @@ struct PluginTests {
   }
 
   @MainActor static func testLayoutLimits() throws {
-    func valid(_ view: [String: Any]) throws -> Bool {
-      let data = try JSONSerialization.data(withJSONObject: ["view": view])
+    func valid(_ view: [String: Any], actions: [[String: String]] = []) throws -> Bool {
+      let data = try JSONSerialization.data(withJSONObject: ["view": view, "actions": actions])
       let output = try JSONDecoder().decode(PluginOutput.self, from: data)
       return (try? output.validatedFields(allowed: [])) != nil
     }
@@ -142,6 +155,16 @@ struct PluginTests {
     let oversized = try valid(["kind": "field", "id": "note", "value": String(repeating: "文", count: 3000)])
     let extra = try valid(["kind": "column", "children": Array(repeating: ["kind": "text"], count: 100)])
     precondition(single && !duplicate && !nested && !oversized && !extra)
+    let actions = (1...31).map { ["id": "day-\($0)", "title": "选择", "type": "callback"] }
+    let cells: [[String: Any]] = actions.map { ["kind": "button", "text": "日期", "action": $0["id"]!, "marked": true, "detail": "元旦"] }
+    let grid: [String: Any] = ["kind": "grid", "columns": 7, "children": cells]
+    let clock = ["kind": "clock", "text": "上海", "zone": "Asia/Shanghai", "style": "title"]
+    let validMonth = try valid(["kind": "column", "children": [grid, clock]], actions: actions)
+    let invalidFooter = try valid(clock, actions: actions)
+    let badClock = try valid(["kind": "clock", "text": "上海", "zone": "Bad/Zone"])
+    let tooMany = try valid(["kind": "column", "children": Array(repeating: clock, count: 9)])
+    let nestedField = try valid(["kind": "grid", "columns": 2, "children": [field]])
+    precondition(validMonth && !invalidFooter && !badClock && !tooMany && !nestedField)
     let template = PluginPage.template("🍎{{name}}/{{missing}}/{{name}}", state: ["name": "<{{missing}}>"])
     precondition(template == "🍎&lt;{{missing}}&gt;//&lt;{{missing}}&gt;")
     precondition(PluginPage.template(String(repeating: "{{q}}", count: 100),
@@ -181,12 +204,12 @@ struct PluginTests {
     precondition(library.plugin(id) == nil && !library.notice.isEmpty)
   }
 
-  @MainActor static func wait(_ condition: () -> Bool) async throws {
+  @MainActor static func wait(file: StaticString = #fileID, line: UInt = #line, _ condition: () -> Bool) async throws {
     for _ in 0..<150 {
       if condition() { return }
       try await Task.sleep(nanoseconds: 30_000_000)
     }
-    fatalError("Timed out waiting for plugin")
+    fatalError("Timed out waiting for plugin", file: file, line: line)
   }
 }
 

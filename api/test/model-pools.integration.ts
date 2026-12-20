@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { billOutputExample, instructions, parseRecognizedBills } from '@t-box/ledger-server/finance/recognition'
 import { createBillRepository } from '@t-box/ledger-server/repository'
+import { diagramSpec } from '@t-box/whiteboard-contracts'
 import sharp from 'sharp'
 import { createVault, hashPassword } from '../src/admin/crypto.js'
 import { DatabaseChatProvider } from '../src/admin/runtime.js'
@@ -146,6 +147,15 @@ const remote = createServer(async (req, res) => {
   assert.equal(req.url, '/v1/chat/completions')
   chatBodies.push(body)
   const id = `fixture-response-${randomUUID()}`
+  if (body.stream === false) {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({
+      id,
+      choices: [{ index: 0, message: { role: 'assistant', content: replyText }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+    }))
+    return
+  }
   res.setHeader('Content-Type', 'text/event-stream')
   for (const chunk of [
     {
@@ -443,6 +453,175 @@ try {
   assert.equal((textLog.output as any).rawResponse.text, responseText)
   assert.ok(JSON.stringify(textLog.input).includes(context.description))
   assert.ok(!JSON.stringify(textLog).includes(apiKey))
+  // Use the same real HTTP, model routing, metering and log paths as the Mac host.
+  const translateUrl = '/api/v1/images/capture-translation'
+  const headers = { 'authorization': 'Bearer ' + login.token, 'x-tbox-client': 'mac', 'idempotency-key': randomUUID() }
+  const before = chatBodies.length
+  const probe = await app.inject({ method: 'GET', url: translateUrl, headers })
+  assert.equal(probe.statusCode, 200, probe.body)
+  assert.equal(probe.json().data.available, true)
+  assert.equal(probe.headers['cache-control'], 'no-store')
+  const payload = { text: '明天十点见。', target: 'en' }
+  const translate = () => app.inject({ method: 'POST', url: translateUrl, headers, payload })
+  const denied = await app.inject({ method: 'POST', url: translateUrl, headers: { ...headers, 'x-tbox-client': 'ios' }, payload })
+  assert.equal(denied.statusCode, 403)
+  assert.equal((await app.inject({ method: 'POST', url: translateUrl, headers, payload: { ...payload, image: 'extra' } })).statusCode, 400)
+  assert.equal(chatBodies.length, before)
+  replyText = '["See you tomorrow at ten."]'
+  const concurrent = await Promise.all([translate(), translate()])
+  assert.ok(concurrent.some((reply) => reply.statusCode === 200), concurrent.map((reply) => reply.body).join(' / '))
+  for (const reply of concurrent) {
+    if (reply.statusCode === 200) {
+      assert.equal(reply.json().data.translation, replyText)
+    } else {
+      assert.equal(reply.json().error.code, 'CAPTURE_TRANSLATION_PENDING')
+    }
+  }
+  assert.equal((await translate()).json().data.translation, replyText)
+  const conflict = await app.inject({ method: 'POST', url: translateUrl, headers, payload: { ...payload, target: 'ja' } })
+  assert.equal(conflict.json().error.code, 'IDEMPOTENCY_CONFLICT')
+  assert.equal(chatBodies.length, before + 1)
+  const translations = (await appLogs.calls({ userId: actor.user.id })).items.filter((call) => call.agentId === 'images')
+  assert.equal(translations.length, 1)
+  const log = await appLogs.call(translations[0]!.callId)
+  assert.equal(log.status, 'succeeded')
+  assert.equal(log.analysisStatus, 'succeeded')
+  assert.equal(log.billingStatus, 'settled')
+  assert.equal((log.output as any).analysis.translation, replyText)
+  assert.equal((log.output as any).analysis.target, 'en')
+  assert.ok(JSON.stringify(log.input).includes(payload.text))
+  assert.ok(!JSON.stringify(log.input).includes('input_image'))
+  assert.ok(!JSON.stringify(log).includes(apiKey))
+  const another = await platform.identity.register({
+    username: 'translate_' + randomUUID().replaceAll('-', ''),
+    password: 'test123',
+    nickname: '翻译额度测试',
+  }, 'model-translation-fixture')
+  users.push(another.user.id)
+  // The same idempotency key must be independent across accounts.
+  const otherHeaders = { ...headers, authorization: 'Bearer ' + another.token }
+  const secondRequest = () => app.inject({ method: 'POST', url: translateUrl, headers: otherHeaders, payload })
+  await billing.setMode(another.user.id, 'charge', randomUUID(), 'fixture')
+  assert.equal(Number((await billing.wallet(another.user.id)).available), 0)
+  const noQuota = await app.inject({ method: 'GET', url: translateUrl, headers: otherHeaders })
+  assert.equal(noQuota.json().error.code, 'QUOTA_INSUFFICIENT')
+  assert.equal((await secondRequest()).json().error.code, 'QUOTA_INSUFFICIENT')
+  assert.equal(chatBodies.length, before + 1)
+  await billing.grant(another.user.id, '100', randomUUID(), '测试赠送', randomUUID())
+  const balanceBefore = (await billing.wallet(another.user.id)).available
+  replyText = 'See you at ten tomorrow.'
+  const paid = await Promise.all([secondRequest(), secondRequest()])
+  assert.ok(paid.some((reply) => reply.statusCode === 200), paid.map((reply) => reply.body).join(' / '))
+  for (const reply of paid) {
+    if (reply.statusCode === 200) {
+      assert.equal(reply.json().data.translation, replyText)
+    } else {
+      assert.equal(reply.json().error.code, 'CAPTURE_TRANSLATION_PENDING')
+    }
+  }
+  const balanceAfter = (await billing.wallet(another.user.id)).available
+  assert.ok(Number(balanceAfter) < Number(balanceBefore), 'a paid translation must debit the test wallet')
+  assert.equal((await secondRequest()).json().data.translation, replyText)
+  assert.equal((await billing.wallet(another.user.id)).available, balanceAfter)
+  assert.equal((await translate()).json().data.translation, '["See you tomorrow at ten."]')
+  assert.equal(chatBodies.length, before + 2)
+  const otherLogs = (await appLogs.calls({ userId: another.user.id })).items
+  assert.equal(otherLogs.length, 1)
+  assert.notEqual(otherLogs[0]!.callId, log.callId)
+  assert.equal(otherLogs[0]!.billingStatus, 'settled')
+  // Simulate the API exiting between the provider's settlement and application analysis.
+  const settledId = otherLogs[0]!.callId
+  const [settledSnapshot] = await source.query('SELECT output_json,finished_at FROM ai_model_calls WHERE id=?', [settledId])
+  try {
+    await source.query('UPDATE ai_model_calls SET output_json=JSON_REMOVE(output_json, \'$.analysis\'), finished_at=UTC_TIMESTAMP(3) WHERE id=?', [settledId])
+    assert.equal((await secondRequest()).json().error.code, 'CAPTURE_TRANSLATION_PENDING')
+    await source.query('UPDATE ai_model_calls SET finished_at=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 1 MINUTE) WHERE id=?', [settledId])
+    assert.equal((await secondRequest()).json().error.code, 'CAPTURE_TRANSLATION_UNCONFIRMED')
+    await source.query('UPDATE ai_model_calls SET status=\'interrupted\' WHERE id=?', [settledId])
+    assert.equal((await secondRequest()).json().error.code, 'CAPTURE_TRANSLATION_UNCONFIRMED')
+    assert.equal((await billing.wallet(another.user.id)).available, balanceAfter)
+    assert.equal(chatBodies.length, before + 2)
+  } finally {
+    await source.query('UPDATE ai_model_calls SET status=\'succeeded\',output_json=?,finished_at=? WHERE id=?', [settledSnapshot.output_json, settledSnapshot.finished_at, settledId])
+  }
+  assert.equal((await secondRequest()).json().data.translation, replyText)
+  replyText = '2'
+  console.info('Capture translation: Mac, preflight, free mode, empty quota, two accounts, single paid debit, replay and audit passed.')
+  // Exercise the real application transport, quota, model selection and audit trail.
+  // Only the OpenAI-compatible endpoint above is substituted.
+  const boardSession = async (account: typeof login) => {
+    await platform.applications.bootstrap(account.user.id)
+    const { installation } = await platform.applications.assertActive(account.user.id, 'whiteboard')
+    const { generation, releaseId } = installation
+    return (method: string, args: object = {}, client = 'web', key: string = randomUUID()) => app.inject({
+      method: 'POST',
+      url: '/api/v1/applications/whiteboard/invoke',
+      headers: { 'authorization': 'Bearer ' + account.token, 'x-tbox-client': client, 'idempotency-key': key },
+      payload: { releaseId, generation, method, arguments: args },
+    })
+  }
+  const noCredit = await platform.identity.register({
+    username: 'board_' + randomUUID().replaceAll('-', ''),
+    password: 'test123',
+    nickname: '画板额度测试',
+  }, 'board-fixture')
+  users.push(noCredit.user.id)
+  await billing.setMode(noCredit.user.id, 'charge', randomUUID(), 'fixture')
+  const freeBoard = await boardSession(login)
+  const paidBoard = await boardSession(another)
+  const emptyBoard = await boardSession(noCredit)
+  const diagramRequest = { type: 'flow', description: '用流程图说明订单退款，条件不符时补充材料再提交' }
+  const diagramResponse = { ...diagramSpec.example, title: '订单退款流程' }
+  const startDiagrams = chatBodies.length
+  assert.equal((await freeBoard('eligibility')).json().data.available, true)
+  assert.equal((await paidBoard('eligibility', {}, 'mac')).json().data.available, true)
+  assert.equal((await paidBoard('eligibility', {}, 'ios')).json().data.available, false)
+  assert.equal((await paidBoard('generate', diagramRequest, 'ios')).json().error.code, 'BOARD_UNAVAILABLE')
+  assert.equal((await emptyBoard('eligibility')).json().data.available, false)
+  assert.equal((await emptyBoard('generate', diagramRequest)).json().error.code, 'QUOTA_INSUFFICIENT')
+  assert.equal((await paidBoard('generate', { ...diagramRequest, board: 'extra' })).statusCode, 400)
+  assert.equal(chatBodies.length, startDiagrams)
+  replyText = JSON.stringify(diagramResponse)
+  const diagramKey = randomUUID()
+  const freeDiagram = await freeBoard('generate', diagramRequest, 'web', diagramKey)
+  assert.equal(freeDiagram.statusCode, 200, freeDiagram.body)
+  assert.deepEqual(freeDiagram.json().data.diagram, diagramResponse)
+  assert.equal(chatBodies.length, startDiagrams + 1)
+  const paidDiagram = () => paidBoard('generate', diagramRequest, 'mac', diagramKey)
+  const duplicate = await Promise.all([paidDiagram(), paidDiagram()])
+  assert.ok(duplicate.some((r) => r.statusCode === 200), duplicate.map((r) => r.body).join(' / '))
+  for (const r of duplicate) {
+    if (r.statusCode === 200) {
+      assert.deepEqual(r.json().data.diagram, diagramResponse)
+    } else {
+      assert.equal(r.json().error.code, 'BOARD_PENDING', r.body)
+    }
+  }
+  const afterBoard = (await billing.wallet(another.user.id)).available
+  assert.ok(Number(afterBoard) < Number(balanceAfter))
+  assert.deepEqual((await paidDiagram()).json().data.diagram, diagramResponse)
+  assert.equal((await paidBoard('generate', { ...diagramRequest, description: '另一张' }, 'mac', diagramKey)).json().error.code, 'BOARD_CONFLICT')
+  assert.equal((await paidBoard('generate', diagramRequest, 'ios', diagramKey)).json().error.code, 'BOARD_UNAVAILABLE')
+  assert.equal((await billing.wallet(another.user.id)).available, afterBoard)
+  assert.equal(chatBodies.length, startDiagrams + 2)
+  const boardLogs = (await appLogs.calls({ userId: another.user.id })).items.filter((c) => c.agentId === 'whiteboard')
+  assert.equal(boardLogs.length, 1)
+  const boardLog = await appLogs.call(boardLogs[0]!.callId)
+  assert.equal(boardLog.billingStatus, 'settled')
+  assert.equal(boardLog.analysisStatus, 'succeeded')
+  assert.deepEqual((boardLog.output as any).analysis.diagram, diagramResponse)
+  assert.ok(JSON.stringify(boardLog.input).includes(diagramRequest.description))
+  assert.ok(!JSON.stringify(boardLog).includes(apiKey))
+  replyText = 'invalid JSON ' + apiKey
+  const invalidKey = randomUUID()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const invalid = await freeBoard('generate', diagramRequest, 'web', invalidKey)
+    assert.equal(invalid.json().error.code, 'BOARD_GENERATION')
+    assert.ok(!invalid.body.includes(apiKey))
+  }
+  assert.equal(chatBodies.length, startDiagrams + 3)
+  replyText = '2'
+  console.info('Whiteboard: Web, Mac, iOS, quota, single paid debit, concurrent replay, invalid result and audit passed.')
   const requestsBeforeReplay = requested.length
   await assert.rejects(meteredApplicationText({ configuration: service, billing, concurrency: limits[0]! }, { userId: actor.user.id, appId: 'ledger', operationId: applicationOperation }, applicationTextInput, new AbortController().signal, 4096))
   assert.equal(requested.length, requestsBeforeReplay, 'duplicate billing operation must not reach the remote provider')

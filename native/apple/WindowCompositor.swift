@@ -173,7 +173,7 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
       },
       receive: { [weak self] id, data, lost in
         #if os(macOS)
-          if lost && self?.quick?.panelID == id { self?.quick?.dismiss() }
+          if lost { self?.quick?.panels.dismiss(id) }
         #endif
         self?.shell?.callAsyncJavaScript(
           "window.__arkDeliver?.(id,body,lost)",
@@ -229,7 +229,7 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
     else { return }
     if command["action"] as? String == "reset" {
       #if os(macOS)
-        quick?.dismiss()
+        quick?.panels.dismiss()
       #endif
       runtime.closeAll()
       documentID = session
@@ -241,7 +241,7 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
     {
       for (id, item) in items {
         #if os(macOS)
-          if quick?.panelID == id { continue }
+          if quick?.panels.contains(id) == true { continue }
         #endif
         (runtime.view(id) as? ApplicationView)?.apply(item, shell: shell)
       }
@@ -252,9 +252,14 @@ final class WindowCompositor: NSObject, WKScriptMessageHandler {
       if let id = command["id"] as? String {
         if command["action"] as? String == "open", let title = command["panel"] as? String,
           let token = command["token"] as? String, let view = runtime.view(id) {
-          quick?.present(view, id: id, title: title, token: token, command: command["panelCommand"] as? String)
-        } else if quick?.panelID == id && command["action"] as? String == "close" {
-          quick?.dismiss()
+          var size: NSSize?
+          if let width = command["panelWidth"] as? CGFloat, let height = command["panelHeight"] as? CGFloat,
+             width.isFinite, height.isFinite, width > 0, height > 0 {
+            size = NSSize(width: width, height: height)
+          }
+          quick?.present(view, id: id, title: title, token: token, command: command["panelCommand"] as? String, size: size, remember: command["panelRemember"] as? Bool ?? true)
+        } else if command["action"] as? String == "close" {
+          quick?.panels.dismiss(id)
         }
       }
     #endif

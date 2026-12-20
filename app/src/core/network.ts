@@ -65,7 +65,7 @@ export async function request<T>(
       ...fetchOptions,
       signal: controller.signal,
       headers: {
-        'X-Tbox-Client': isNativeIos() && (path.startsWith('/notifications') || path === '/auth/accounts/unbind') ? 'ios' : clientKind(),
+        'X-Tbox-Client': isNativeIos() && (path.startsWith('/notifications') || path === '/auth/accounts/unbind' || (path.startsWith('/applications/') && path.endsWith('/invoke'))) ? 'ios' : clientKind(),
         ...(token
           ? { Authorization: `Bearer ${token}` }
           : {}),

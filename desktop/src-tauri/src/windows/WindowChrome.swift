@@ -1,5 +1,22 @@
 import AppKit
 
+// Keep explicit Quit (including system logout and updater termination) intact.
+// The shortcut belongs to the active window, never to the global hotkey registry.
+@MainActor
+func installWindowCloseShortcut(in menu: NSMenu? = nil) {
+  guard let menu = menu ?? NSApp.mainMenu?.items.first?.submenu,
+    let quit = menu.items.first(where: { $0.action == #selector(NSApplication.terminate(_:)) }),
+    !menu.items.contains(where: { $0.action == #selector(NSWindow.performClose(_:)) && $0.keyEquivalent == "q" })
+  else { return }
+  quit.keyEquivalent = ""
+  let close = NSMenuItem(title: "关闭当前窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "q")
+  close.keyEquivalentModifierMask = .command
+  // Respond to Command-Q without adding a visible close row to the app menu.
+  close.isHidden = true
+  close.allowsKeyEquivalentWhenHidden = true
+  menu.insertItem(close, at: menu.index(of: quit))
+}
+
 /// Keep the titled window's native resize, Spaces, accessibility and close
 /// delegate behavior. Only the presentation and the drag surface are ours.
 @available(macOS 12, *)

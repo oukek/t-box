@@ -191,8 +191,15 @@ test('public SDK registration renders an independent conversion panel, handles c
   })
   const messages: string[] = []
   let canceled = false
+  await assert.rejects(client.search.registerPanel(converterPanel, { previewOnSelect: 'false' as unknown as boolean }), /previewOnSelect/)
+  await assert.rejects(client.search.registerPanel(converterPanel, { menu: { titles: [{ id: 'bad', label: 'bad', format: 'HHH' }] } }))
+  assert.equal(registeredPanel(binding), undefined)
+  const titles = [{ id: 'badge', label: '本机单位', text: 'km' }]
   const unregister = await client.search.registerPanel(async (request) => {
     messages.push(request.query)
+    if (request.surface === 'menu') {
+      return { view: { kind: 'text', text: '单位面板' } }
+    }
     if (request.query === 'pending') {
       await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => {
         canceled = true
@@ -206,10 +213,16 @@ test('public SDK registration renders an independent conversion panel, handles c
       return { view: { kind: 'field', id: 'price', text: '值' }, actions: [{ type: 'callback', id: 'ping', title: '提交' }] }
     }
     return converterPanel(request)
-  })
+  }, { previewOnSelect: true, menu: { titles } })
   await assert.rejects(client.search.registerPanel(converterPanel))
   const registration = registeredPanel(binding)!
   assert.ok(registration)
+  assert.equal(registration.previewOnSelect, true)
+  assert.deepEqual(registration.menu, { titles })
+  const menu = createPanelSession({ surface: 'menu', current: () => registeredPanel(binding) === registration, invalidate() {}, async open() {}, async copy() {} })
+  const menuResult = await menu.render({ ...units, registration }, '')
+  assert.deepEqual(menuResult?.panel.view, { kind: 'text', text: '单位面板' })
+  menu.clear()
   assert.equal(registeredPanel({ ...binding, generation: 3 }), undefined)
   assert.equal(registeredPanel({ ...binding, subject: 'account-B' }), undefined)
   assert.equal(registeredPanel({ ...binding, releaseId: 'r2' }), undefined)
@@ -238,7 +251,7 @@ test('public SDK registration renders an independent conversion panel, handles c
   const rendered = await session.invoke(form.ticket, 'ping', { price: '42' })
   assert.ok(rendered?.type === 'render')
   assert.deepEqual(rendered.updated.panel, { view: { kind: 'text', text: '42' } } satisfies SearchPanel)
-  assert.deepEqual(messages, ['pending', '3 km to m', 'fields', 'fields'])
+  assert.deepEqual(messages, ['', 'pending', '3 km to m', 'fields', 'fields'])
   await unregister()
   assert.equal(registeredPanel(binding), undefined)
   assert.equal(await session.render(source, '3 km to m'), undefined)

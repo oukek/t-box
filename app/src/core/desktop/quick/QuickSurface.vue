@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { provide } from 'vue'
+import { computed, provide } from 'vue'
 import ApplicationSurface from '../../app-runtime/ApplicationSurface.vue'
 import { applicationWindowKey } from '../../app-runtime/windowContext'
-import { panel, requestPanelClose } from './panel'
+import { panelFor, requestPanelClose } from './panel'
 
 const props = defineProps<{ windowKey: string }>()
+const panel = computed(() => panelFor(props.windowKey))
 provide(applicationWindowKey, props.windowKey)
 </script>
 
@@ -16,6 +17,9 @@ provide(applicationWindowKey, props.windowKey)
     :data-quick-panel="panel.title"
     :data-quick-command="`action:${panel.appId}:${panel.action}`"
     :data-token="panel.key"
+    :data-panel-width="panel.document?.width"
+    :data-panel-height="panel.document?.height"
+    :data-panel-remember="panel.document?.remember"
   >
     <button
       v-if="panel.fallback"

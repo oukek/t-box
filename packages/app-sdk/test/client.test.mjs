@@ -767,3 +767,28 @@ test('shared operations require the once-only method, independent requests stay 
   assert.ok(f.calls.slice(0, 3).every((x) => x.args.operationId === options.operationId))
   assert.equal(f.calls[0].args.file, file)
 })
+
+test('database commit keeps content and index together and retires payload handles on account change', async () => {
+  const { client, calls, emit } = fixture(async (_, args) => args.op === 'payload' ? 'test' : null)
+  const db = await client.database.open('media')
+  const writes = [{ action: 'put', collection: 'docs', document: { id: 'v1' } }]
+  const payloads = [{ id: 'v1', data: 'test' }, { id: 'v0', data: null }]
+  await db.commit(writes, payloads, 12)
+  assert.equal(calls[1].method, 'database.request')
+  assert.deepEqual(calls[1].args, { op: 'commit', name: 'media', version: 1, writes, payloads, expectedRevision: 12 })
+  assert.equal(await db.payload('v1'), 'test')
+  assert.deepEqual(calls[2].args, { op: 'payload', name: 'media', version: 1, id: 'v1' })
+  emit('auth.changed', { status: 'signed_out', subject: null })
+  await assert.rejects(db.payload('v1'), { code: 'SESSION_CHANGED' })
+  await assert.rejects(db.commit(writes, payloads), { code: 'SESSION_CHANGED' })
+  assert.equal(calls.length, 3)
+  client.dispose()
+})
+
+test('online context verification is explicit and does not change the initial offline handshake', async () => {
+  const { client, calls } = fixture()
+  await client.runtime.getContext()
+  await client.runtime.getContext({ online: true })
+  assert.deepEqual(calls.map(({ method, args }) => [method, args]), [['runtime.context', {}], ['runtime.context', { online: true }]])
+  client.dispose()
+})

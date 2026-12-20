@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import type { ProviderInput, ProviderUsage } from '../chat/provider.js'
+import { utcDate } from '@t-box/server-foundation/persistence/columns'
 import { In, Raw } from 'typeorm'
 import { publicRunError, runErrorDiagnostics } from '../chat/errors.js'
 import { AiModelCallEntity } from '../db/records/models-entities.js'
@@ -132,8 +133,25 @@ export class ModelCallAudit {
     await this.source.getRepository(AiModelCallEntity).createQueryBuilder().update().set({ input_json: () => 'JSON_SET(input_json, \'$.providerRequest\', CAST(:body AS JSON))' }).where({ id, status: 'running' }).setParameter('body', auditPayload(body, [model.apiKey || ''], limit, true)).execute()
   }
 
-  async analysis(id: string, userId: string, analysis: unknown) {
-    await this.source.getRepository(AiModelCallEntity).createQueryBuilder().update().set({ output_json: () => 'JSON_SET(output_json, \'$.analysis\', CAST(:analysis AS JSON))' }).where({ id, user_id: userId }).andWhere('JSON_TYPE(output_json) = \'OBJECT\'').setParameter('analysis', auditPayload(analysis)).execute()
+  async analysis(id: string, userId: string, analysis: unknown, preserveJsonStrings = false) {
+    await this.source.getRepository(AiModelCallEntity).createQueryBuilder().update().set({ output_json: () => 'JSON_SET(output_json, \'$.analysis\', CAST(:analysis AS JSON))' }).where({ id, user_id: userId }).andWhere('JSON_TYPE(output_json) = \'OBJECT\'').setParameter('analysis', auditPayload(analysis, [], undefined, preserveJsonStrings)).execute()
+  }
+
+  /** A replay can read its own application result, never provider credentials or raw output. */
+  async previousAnalysis(id: string, userId: string) {
+    const row = await this.source.getRepository(AiModelCallEntity).findOne({
+      select: { status: true, output_json: true, finished_at: true },
+      where: { id, user_id: userId },
+    })
+    if (!row) {
+      return
+    }
+    const output = row.output_json ? JSON.parse(row.output_json) as { analysis?: unknown } | null : null
+    return {
+      status: row.status,
+      analysis: output?.analysis,
+      finishedAt: row.finished_at ? utcDate(row.finished_at).getTime() : undefined,
+    }
   }
 
   async running(id: string) {

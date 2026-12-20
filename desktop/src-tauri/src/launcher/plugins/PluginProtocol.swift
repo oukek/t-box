@@ -44,6 +44,7 @@ struct PluginManifest: Codable, Equatable {
   var permissions: [PluginPermission]?
   var domains: [String]?
   var ui: String?
+  var previewOnSelect: Bool?
 
   var keywords: [String] { [keyword] + (aliases ?? []) }
   var grants: Set<PluginPermission> { Set(permissions ?? []) }
@@ -125,10 +126,11 @@ struct PluginOutput: Decodable {
     let ids = Set(list.map(\.id))
     var fields = [String: String]()
     var remaining = 100
-    guard list.count <= 16, ids.count == list.count,
+    guard list.count <= 64, ids.count == list.count,
       primary.map(ids.contains) ?? true, alternate.map(ids.contains) ?? true,
       list.allSatisfy({ !$0.id.isEmpty && $0.id.count <= 64 && !$0.title.isEmpty && $0.title.count <= 48 }),
-      view.validate(remaining: &remaining, fields: &fields, actions: ids)
+      view.validate(remaining: &remaining, fields: &fields, actions: ids),
+      ids.subtracting(view.buttonIDs).union([primary ?? list.first?.id, alternate].compactMap { $0 }).count <= 16
     else { throw LauncherPluginError.message("插件返回的界面或按钮格式不正确") }
     if storage != nil && !allowed.contains(.storage) { throw LauncherPluginError.message("此插件未获本地存储权限") }
     return fields

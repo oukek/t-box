@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 @MainActor
 func testLauncherInputs() async throws {
@@ -58,6 +59,7 @@ func testLauncherInputs() async throws {
 @MainActor
 private final class WindowActionProbe: NSWindow {
   var actions = [String]()
+  override func performClose(_ sender: Any?) { actions.append("close") }
   override func performDrag(with event: NSEvent) { actions.append("drag") }
   override func zoom(_ sender: Any?) { actions.append("zoom") }
 }
@@ -68,6 +70,19 @@ func testWindowChrome() {
   let window = WindowActionProbe(contentRect: NSRect(x: 60, y: 90, width: 960, height: 600),
     styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
   window.isReleasedWhenClosed = false
+  let menu = NSMenu()
+  let quit = menu.addItem(withTitle: "退出方舟", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+  installWindowCloseShortcut(in: menu)
+  installWindowCloseShortcut(in: menu)
+  precondition(menu.items.count == 2 && quit.keyEquivalent.isEmpty && !quit.isHidden)
+  let hidden = menu.items.first!
+  precondition(hidden.isHidden && hidden.allowsKeyEquivalentWhenHidden && hidden.keyEquivalent == "q")
+  hidden.target = window
+  let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+     timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "q",
+     charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)!
+  precondition(menu.performKeyEquivalent(with: shortcut) && window.actions == ["close"])
+  window.actions.removeAll()
   let root = window.contentView!
   root.addSubview(shell)
   let chrome = WindowChrome.install(on: window, content: shell, host: true)
@@ -100,6 +115,21 @@ func testWindowChrome() {
   root.layoutSubtreeIfNeeded()
   precondition(root.bounds.height - shell.frame.height == 42 && hit(120) === chrome)
   let material = WindowMaterial(.popover, outlined: true)
+  precondition(material.maskImage != nil && material.layer?.masksToBounds == true)
+  let drag = PanelDragArea(frame: NSRect(x: 0, y: 0, width: 780, height: 66))
+  root.addSubview(drag)
+  window.actions.removeAll()
+  drag.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+  precondition(window.actions == ["drag"])
+  var position = LauncherPlacement()
+  let screen = NSRect(x: 120, y: 0, width: 1000, height: 720)
+  let moved = NSRect(x: 212, y: 127, width: 792, height: 492)
+  position.remember(moved, on: screen)
+  precondition(position.frame(for: moved.size, on: screen) == moved)
+  precondition(position.frame(for: NSSize(width: 792, height: 200), on: screen).maxY == moved.maxY)
+  let second = NSRect(x: -1280, y: 0, width: 1280, height: 720)
+  precondition(position.frame(for: moved.size, on: second).midX == second.midX)
   material.apply(reduceTransparency: true, increaseContrast: true)
   precondition(material.subviews.first?.isHidden == false)
   material.apply(reduceTransparency: false, increaseContrast: false)
@@ -205,4 +235,49 @@ func testApplicationPanel() {
   precondition(session.content == nil && !session.error.isEmpty)
   session.cancel()
   print("Application panel tickets, copy acknowledgment, history editing, delayed replies and HTML rejection passed")
+}
+
+@MainActor
+func testQuickDocuments() {
+  let panels = QuickPanels()
+  panels.owner = UUID().uuidString
+  let document = WKWebView()
+  let input = WKWebView()
+  let command = "action:qa:draw"
+  let token = UUID().uuidString
+  let quick = UUID().uuidString
+  var events = [(String, String)]()
+  panels.event = { events.append(($0, $1)) }
+  let size = NSSize(width: 557, height: 427)
+  func open(_ id: String, remember: Bool = true) {
+    panels.present(document, id: id, title: "测试文档", token: token, command: command,
+                   size: size, icon: nil, remember: remember)
+  }
+  open("doc")
+  guard let original = document.window else { preconditionFailure("missing document panel") }
+  let name = original.frameAutosaveName
+  defer { NSWindow.removeFrame(usingName: name) }
+  precondition(!name.isEmpty && original.isVisible && original.styleMask.contains(.fullSizeContentView))
+  original.setFrame(NSRect(origin: original.frame.origin, size: NSSize(width: 611, height: 458)), display: true)
+  let remembered = original.frame.size
+  panels.present(input, id: "input", title: "测试输入", token: quick, command: nil, size: nil, icon: nil)
+  precondition(panels.contains("doc") && panels.contains("input"))
+  precondition(document.window !== input.window && input.window?.isVisible == true)
+  original.orderOut(nil)
+  panels.raise(token: "other")
+  precondition(!original.isVisible)
+  panels.raise(token: token)
+  precondition(original.isVisible)
+  original.performClose(nil)
+  precondition(events.contains { $0.0 == "close" && $0.1 == token })
+  precondition(!panels.contains("doc") && panels.contains("input"))
+  for id in ["second", "third"] {
+    open(id)
+    precondition(document.window?.frame.size == remembered, "restoring a document changed its height")
+    panels.dismiss(id)
+  }
+  open("fixed", remember: false)
+  precondition(document.window?.frame.size == size && document.window?.frameAutosaveName == "")
+  panels.dismiss()
+  precondition(!panels.contains("input") && !panels.contains("fixed"))
 }

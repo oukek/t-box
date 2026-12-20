@@ -3,6 +3,7 @@ import SwiftUI
 @available(macOS 12, *)
 struct PluginView: View {
   @ObservedObject var session: PluginSession
+  var previewing = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -69,8 +70,8 @@ struct PluginView: View {
               } label: {
                 HStack(spacing: 5) {
                   Text(action.title)
-                  if session.primaryID == action.id { Image(systemName: "return") }
-                  else if session.output?.alternate == action.id { Text("⇧↵") }
+                  if !previewing && session.primaryID == action.id { Image(systemName: "return") }
+                  else if !previewing && session.output?.alternate == action.id { Text("⇧↵") }
                 }.padding(.horizontal, 10).frame(height: 30)
                   .background(LauncherStyle.accent.opacity(session.primaryID == action.id ? 0.19 : 0.08))
                   .cornerRadius(7)

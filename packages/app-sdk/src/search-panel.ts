@@ -1,6 +1,6 @@
-import type { SearchPanel, SearchPanelRequest } from '@t-box/app-contracts'
+import type { PanelMenu, SearchPanel, SearchPanelRequest } from '@t-box/app-contracts'
 import type { AppTransport } from './index.js'
-import { createApplicationRequestId } from '@t-box/app-contracts'
+import { createApplicationRequestId, validPanelMenu } from '@t-box/app-contracts'
 import { SdkErrorCode } from './error-codes.js'
 
 export type SearchPanelRenderer = (request: SearchPanelRequest & { signal: AbortSignal }) => SearchPanel | Promise<SearchPanel>
@@ -15,14 +15,20 @@ export function createSearchPanels(call: AppTransport['call']) {
     }
     pending.clear()
   }
-  async function registerPanel(render: SearchPanelRenderer) {
+  async function registerPanel(render: SearchPanelRenderer, options?: { previewOnSelect?: boolean, menu?: PanelMenu }) {
+    if (options?.menu !== undefined && !validPanelMenu(options.menu)) {
+      throw SdkErrorCode.INVALID_ARGUMENTS('菜单栏展示项无效')
+    }
+    if (options?.previewOnSelect !== undefined && typeof options.previewOnSelect !== 'boolean') {
+      throw SdkErrorCode.INVALID_ARGUMENTS('previewOnSelect 必须为布尔值')
+    }
     if (registration || typeof render !== 'function') {
       throw SdkErrorCode.INVALID_ARGUMENTS('每个窗口只能注册一个搜索面板')
     }
     const item = { id: createApplicationRequestId(), render }
     registration = item
     try {
-      await call('search.registerPanel', { registrationId: item.id })
+      await call('search.registerPanel', { registrationId: item.id, ...(options?.menu && { menu: options.menu }), ...(options?.previewOnSelect && { previewOnSelect: true }) })
     } catch (error) {
       if (registration === item) {
         clear()
@@ -57,7 +63,7 @@ export function createSearchPanels(call: AppTransport['call']) {
     const { query, action, fields } = message
     void Promise.resolve().then(() => {
       if (!controller.signal.aborted) {
-        return item.render({ query, action, fields, signal: controller.signal })
+        return item.render({ query, action, fields, ...(message.surface && { surface: message.surface }), signal: controller.signal })
       }
     }).then(async (panel) => {
       if (!controller.signal.aborted) {

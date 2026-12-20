@@ -21,6 +21,7 @@ import { createNotesModule } from '@t-box/notes-server'
 import { createShopToolsModule } from '@t-box/shop-tools-server'
 import { createTimeModule, timeAccessAdapter } from '@t-box/time-server/module'
 import { createTodoModule } from '@t-box/todo-server'
+import { createWhiteboardModule } from '@t-box/whiteboard-server'
 import { ErrorCode } from '../error-codes.js'
 
 export function createApplicationResourceAdapters(
@@ -108,6 +109,7 @@ export function createApplicationModules(options: {
     createMomentsModule(),
     createNotesModule(),
     createTodoModule(),
+    createWhiteboardModule(),
     createShopToolsModule(),
     createCalendarModule(options.platform?.calendar),
     createTimeModule(options.platform?.time),

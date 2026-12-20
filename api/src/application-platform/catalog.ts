@@ -10,9 +10,21 @@ import { systemApplicationManifests } from '@t-box/shared'
 import { applicationRelease as shopToolsRelease } from '@t-box/shop-tools-server'
 import { timeRelease } from '@t-box/time-server'
 import { applicationRelease as todoRelease } from '@t-box/todo-server'
+import { applicationRelease as whiteboardRelease } from '@t-box/whiteboard-server'
 import { resolveWebDeployment } from './deployment.js'
 
 export const deploymentIssues: Record<string, string> = {}
+// On OSS, let the reviewed build claim the first version after the new host
+// is live. A bootstrap artifact alone must not publish the board early.
+export function publicationPolicy(delivery: string) {
+  const importWebUpdates = delivery === 'oss'
+  return {
+    importWebUpdates,
+    approvalBeforeFirstRelease: ['moments', 'notes', ...(importWebUpdates ? [whiteboardRelease.appId] : [])],
+    shellMigrations: ['ledger', 'calendar', 'time'],
+  }
+}
+
 const webRelease = (release: AppRelease) => {
   try {
     return resolveWebDeployment(release)
@@ -33,10 +45,11 @@ export const builtinKinds: Readonly<Record<string, AppRelease['kind']>> = {
   'converter': 'system',
   'calendar': 'system',
   'time': 'system',
+  'whiteboard': 'system',
   'profile': 'system',
   'market': 'system',
 }
-const webReleases: Record<string, AppRelease> = { 'moments': momentsRelease, 'notes': notesRelease, 'todo': todoRelease, 'shop-tools': shopToolsRelease, 'baby-diary': babyDiaryRelease, 'converter': converterRelease, 'calculator': calculatorRelease, 'ledger': ledgerRelease, 'calendar': calendarRelease, 'time': timeRelease }
+const webReleases: Record<string, AppRelease> = { 'moments': momentsRelease, 'notes': notesRelease, 'todo': todoRelease, 'shop-tools': shopToolsRelease, 'baby-diary': babyDiaryRelease, 'converter': converterRelease, 'calculator': calculatorRelease, 'ledger': ledgerRelease, 'calendar': calendarRelease, 'time': timeRelease, 'whiteboard': whiteboardRelease }
 /** Build-time composition of trusted deployments. Legacy apps remain shell modules until migrated. */
 export const deployedApplications: readonly AppRelease[] =
   systemApplicationManifests.map((manifest) =>

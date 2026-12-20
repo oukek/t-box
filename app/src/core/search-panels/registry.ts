@@ -1,10 +1,12 @@
-import type { ApplicationContext, SearchPanelRequest } from '@t-box/app-contracts'
-import { createApplicationRequestId } from '@t-box/app-contracts'
+import type { ApplicationContext, PanelMenu, SearchPanelRequest } from '@t-box/app-contracts'
+import { createApplicationRequestId, validPanelMenu } from '@t-box/app-contracts'
 import { SdkErrorCode } from '@t-box/app-sdk'
 import { shallowReactive } from 'vue'
 
 type Binding = Pick<ApplicationContext, 'appId' | 'releaseId' | 'generation' | 'subject'>
 interface Registration extends Binding {
+  menu?: PanelMenu
+  previewOnSelect: boolean
   active(): boolean
   render(request: SearchPanelRequest, signal: AbortSignal): Promise<unknown>
 }
@@ -49,7 +51,10 @@ export function createPanelScope(key: string, active: () => boolean, send: (name
       }
       return
     }
-    if (method !== 'search.registerPanel' || Object.keys(args).length !== 1 || current) {
+    if (method !== 'search.registerPanel' || current ||
+      Object.keys(args).some((key) => key !== 'registrationId' && key !== 'previewOnSelect' && key !== 'menu') ||
+      (args.menu !== undefined && !validPanelMenu(args.menu)) ||
+      (args.previewOnSelect !== undefined && typeof args.previewOnSelect !== 'boolean')) {
       throw SdkErrorCode.INVALID_ARGUMENTS('每个窗口只能注册一个搜索面板')
     }
     token = registrationId
@@ -59,6 +64,8 @@ export function createPanelScope(key: string, active: () => boolean, send: (name
       generation,
       releaseId,
       subject,
+      menu: args.menu,
+      previewOnSelect: args.previewOnSelect === true,
       active,
       render(message, signal) {
         if (signal.aborted || current !== entry || registrations.get(key) !== entry || waiting.size >= 4) {

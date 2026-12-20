@@ -1,66 +1,6 @@
 import AppKit
 import SwiftUI
 
-// AppKit may change only the marked range while a Chinese IME is composing.
-// The regular field delegate does not see every one of those edits.
-private final class SearchFieldEditor: NSTextView {
-  var compositionChanged: (() -> Void)?
-  private(set) var marking = false
-  var acceptsPair: ((String) -> Bool)?
-
-  override func insertText(_ text: Any, replacementRange: NSRange) {
-    let key = (text as? NSAttributedString)?.string ?? text as? String ?? ""
-    let value = string as NSString
-    let range = replacementRange.location != NSNotFound ? replacementRange : hasMarkedText() ? markedRange() : selectedRange()
-    guard !marking, ["(", "（", "()", "（）", ")", "）"].contains(key), range.location != NSNotFound,
-          NSMaxRange(range) <= value.length else {
-      super.insertText(text, replacementRange: replacementRange)
-      return
-    }
-    if [")", "）"].contains(key) {
-      if range.length == 0, range.location < value.length, acceptsPair?(string) == true,
-         [")", "）"].contains(value.substring(with: NSRange(location: range.location, length: 1))) {
-        setSelectedRange(NSRange(location: range.location + 1, length: 0))
-      } else { super.insertText(text, replacementRange: replacementRange) }
-      return
-    }
-    let full = key.hasPrefix("（")
-    let inside = hasMarkedText() ? "" : value.substring(with: range)
-    let pair = (full ? "（" : "(") + inside + (full ? "）" : ")")
-    guard acceptsPair?(value.replacingCharacters(in: range, with: pair)) == true else {
-      super.insertText(text, replacementRange: replacementRange)
-      return
-    }
-    super.insertText(pair, replacementRange: range)
-    setSelectedRange(NSRange(location: range.location + 1, length: inside.utf16.count))
-  }
-
-  override func deleteBackward(_ sender: Any?) {
-    let range = selectedRange()
-    let value = string as NSString
-    if !hasMarkedText(), range.length == 0, range.location > 0, range.location < value.length,
-       ["(", "（"].contains(value.substring(with: NSRange(location: range.location - 1, length: 1))),
-       [")", "）"].contains(value.substring(with: NSRange(location: range.location, length: 1))),
-       acceptsPair?(string) == true {
-      setSelectedRange(NSRange(location: range.location - 1, length: 2))
-    }
-    super.deleteBackward(sender)
-  }
-
-  override func setMarkedText(_ text: Any, selectedRange: NSRange, replacementRange: NSRange) {
-    marking = true
-    super.setMarkedText(text, selectedRange: selectedRange, replacementRange: replacementRange)
-    marking = false
-    compositionChanged?()
-  }
-
-  override func unmarkText() {
-    super.unmarkText()
-    // An input method can replace the marked range in the same turn.
-    DispatchQueue.main.async { [weak self] in self?.compositionChanged?() }
-  }
-}
-
 private final class SearchPanel: NSPanel {
   var dismiss: (() -> Void)?
   var escape: (() -> Void)?
@@ -94,14 +34,18 @@ private final class SearchPanel: NSPanel {
 final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let panel = SearchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
     backing: .buffered, defer: false)
+  var windowID: CGWindowID { CGWindowID(max(0, panel.windowNumber)) }
   private let input = NSTextField()
   private let editor = SearchFieldEditor()
-  private let results = LauncherResults()
+  let results = LauncherResults()
+  let clipboard: ClipboardHistory
+  private var placement = LauncherPlacement()
   let plugins: LauncherPlugins
   let inputs = LauncherInputs()
   private let application = ApplicationPanel()
   private var catalogRevision = -1
   var openContent: (() -> Void)?
+  var nativeTools = [LauncherItem]()
   var draft: ((String, String) -> Void)?
   private var workspace: [LauncherItem] = []
   private var local: [LauncherItem] = []
@@ -110,15 +54,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
   private var lastScan = Date.distantPast
   private let metadata = NSMetadataQuery()
   private var refreshAfterScan = false
-  private var maximumHeight: CGFloat = 456
+  private static let panelHeight: CGFloat = 552
+  private var maximumHeight = LauncherController.panelHeight
   private var opening = false
   private var selectedByUser = false
   private var generation = 0
   var choose: ((String) -> Void)?
 
-  init(worker: URL? = Bundle.main.executableURL, library: PluginLibrary? = nil) {
+  init(worker: URL? = Bundle.main.executableURL, library: PluginLibrary? = nil, clipboard: ClipboardHistory? = nil) {
+    self.clipboard = clipboard ?? ClipboardHistory()
     plugins = LauncherPlugins(runner: PluginRunner(executable: worker), library: library ?? PluginLibrary())
     super.init()
+    self.clipboard.close = { [weak self] in self?.hide() }
     panel.title = "方舟快速启动"
     panel.isReleasedWhenClosed = false
     panel.level = .floating
@@ -131,11 +78,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     panel.dismiss = { [weak self] in self?.hide() }
     panel.escape = { [weak self] in
       guard let self else { return }
-      if self.inputs.request != nil || self.plugins.session != nil || self.application.request != nil { self.replaceInput("") }
+      if self.results.clipboard != nil || self.inputs.request != nil || self.plugins.session != nil || self.application.request != nil { self.replaceInput("") }
       else { self.hide() }
     }
     panel.queueEdit = { [weak self] event in
-      guard let self, self.panel.firstResponder === self.editor, self.application.request != nil else { return false }
+      guard let self, !self.results.previewing, self.panel.firstResponder === self.editor, self.application.request != nil else { return false }
       return self.application.queueEdit(submit: [36, 76].contains(event.keyCode)) { [weak self] in
         guard let self, self.panel.isVisible, self.panel.firstResponder === self.editor else { return }
         self.panel.sendEvent(event)
@@ -143,6 +90,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     panel.submit = { [weak self] event in
       guard let self, self.panel.firstResponder === self.editor else { return false }
+      if let history = self.results.clipboard {
+        if !event.isARepeat { history.copy() }
+        return true
+      }
+      if self.results.previewing {
+        if !event.isARepeat, let id = self.results.selected { self.open(id) }
+        return true
+      }
       let alternate = event.modifierFlags.contains(.shift)
       if let plugin = self.plugins.session {
         if !event.isARepeat { plugin.submit(alternate: alternate) }
@@ -160,15 +115,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     application.resize = { [weak self] in self?.fitResults() }
     application.fill = { [weak self] text in
       guard let self, case .unique(let match) = LauncherRequest.resolve(text, in: self.workspace),
-            match.id == self.application.request?.id else { self?.replaceInput(""); return }
+            let registration = self.application.request?.panelId, match.panelId == registration else { self?.replaceInput(""); return }
       self.replaceInput(text, force: true)
     }
     application.close = { [weak self] show in
       self?.hide()
       if show { self?.openContent?() }
     }
-    let surface = WindowMaterial(.popover, outlined: true)
-    panel.contentView = surface
+    let surface = LauncherSurface.install(in: panel)
+    let drag = PanelDragArea()
+    drag.dragged = { [weak self] in
+      guard let self, let screen = self.panel.screen else { return }
+      self.placement.remember(self.panel.frame, on: screen.visibleFrame)
+    }
+    drag.toolTip = "拖动快速启动窗口"
+    let grip = NSImageView(image: NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "拖动窗口")!)
+    grip.contentTintColor = .tertiaryLabelColor
+    grip.symbolConfiguration = .init(pointSize: 14, weight: .medium)
     let glass = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!)
     glass.contentTintColor = LauncherStyle.tint
     glass.symbolConfiguration = .init(pointSize: 21, weight: .regular)
@@ -188,15 +151,25 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       self.refresh()
     }
     let content = NSHostingView(rootView: LauncherResultsView(results: results))
-    for view in [glass, input, content] as [NSView] {
+    for view in [glass, grip] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      drag.addSubview(view)
+    }
+    for view in [drag, input, content] as [NSView] {
       view.translatesAutoresizingMaskIntoConstraints = false
       surface.addSubview(view)
     }
     NSLayoutConstraint.activate([
-      glass.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20),
+      drag.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+      drag.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+      drag.topAnchor.constraint(equalTo: surface.topAnchor),
+      drag.heightAnchor.constraint(equalToConstant: 66),
+      grip.trailingAnchor.constraint(equalTo: drag.trailingAnchor, constant: -22),
+      grip.centerYAnchor.constraint(equalTo: drag.centerYAnchor),
+      glass.leadingAnchor.constraint(equalTo: drag.leadingAnchor, constant: 20),
       glass.centerYAnchor.constraint(equalTo: input.centerYAnchor),
       input.leadingAnchor.constraint(equalTo: glass.trailingAnchor, constant: 12),
-      input.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -20),
+      input.trailingAnchor.constraint(equalTo: grip.leadingAnchor, constant: -14),
       input.centerYAnchor.constraint(equalTo: surface.topAnchor, constant: 33),
       content.topAnchor.constraint(equalTo: surface.topAnchor, constant: 66),
       content.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
@@ -220,7 +193,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     plugins.library.reservedKeyword = { [weak self] keyword in
       guard let self else { return false }
-      return LauncherRequest.resolve(keyword + " ", in: self.workspace) != nil
+      return ClipboardHistory.term(keyword) != nil || CaptureShortcut.reserved(keyword)
+        || LauncherRequest.resolve(keyword + " ", in: self.workspace) != nil
     }
     plugins.manager.test = { [weak self] id in self?.activatePlugin(id) }
     plugins.onFinish = { [weak self] type, value in
@@ -244,6 +218,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       }
     }
     results.open = { [weak self] id in self?.open(id) }
+    results.select = { [weak self] id in self?.select(id) }
     metadata.predicate = NSPredicate(format: "%K == %@", NSMetadataItemContentTypeKey, "com.apple.application-bundle")
     metadata.searchScopes = LocalApplications.roots
     metadata.notificationBatchingInterval = 1
@@ -270,7 +245,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
   func update(_ rows: [QuickRow], revision: Int = 0) {
     // Dock progress and unread updates do not change search terms.
     guard catalogRevision != revision || workspace.count != rows.count || !zip(workspace, rows).allSatisfy({ item, row in
-      item.id == row.id && item.title == row.title && item.icon == row.artwork && item.pinned == row.pinned && item.input == row.input
+      item.id == row.id && item.title == row.title && item.icon == row.artwork && item.pinned == row.pinned &&
+        item.input == row.input && item.previewId == row.previewId
     }) else { return }
     catalogRevision = revision
     results.invalidateIcons()
@@ -283,6 +259,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     workspace = rows.map { row in
       let subtitle: String
       if let prefix = row.input?.prefix { subtitle = "输入 " + prefix + " 即时预览" }
+      else if row.id.hasPrefix("app:"), row.input?.panel == true { subtitle = "方舟应用 · 可带入文字" }
       else if row.input != nil { subtitle = "快捷操作 · 可带入文字" }
       else if row.id.hasPrefix("action:") { subtitle = "快捷操作" }
       else if searchable.contains(row.id.dropFirst(4)) { subtitle = "方舟应用 · 可搜索内容" }
@@ -290,7 +267,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       return LauncherItem(id: row.id, title: row.title,
         subtitle: subtitle,
         target: .workspace(row.id), aliases: [String(row.id.split(separator: ":").dropFirst().first ?? "")],
-        icon: row.artwork, pinned: row.pinned, input: row.input)
+        icon: row.artwork, pinned: row.pinned, input: row.input, previewId: row.previewId)
     }
     if panel.isVisible {
       // Do not reinterpret an in-flight query as a new application or plugin
@@ -339,7 +316,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
   func reset() {
     hide()
+    nativeTools = []
     plugins.select(owner: nil)
+    clipboard.select(owner: nil)
     workspace = []
     recent = []
     results.clear()
@@ -353,10 +332,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     selectedByUser = false
     let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
     guard let frame = screen?.visibleFrame else { return }
-    maximumHeight = min(456, frame.height - 48)
-    let width = min(660, frame.width - 32), height = maximumHeight
-    panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.midY - height / 2,
-                          width: width, height: height), display: false)
+    maximumHeight = min(Self.panelHeight, frame.height - 48)
+    let width = min(792, frame.width - 32), height = maximumHeight
+    panel.setFrame(placement.frame(for: NSSize(width: width, height: height), on: frame), display: false)
     if -lastScan.timeIntervalSinceNow > 30 { scan() }
     refresh()
     panel.makeKeyAndOrderFront(nil)
@@ -382,13 +360,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
   }
 
-  private func hide() {
+  func hide() {
     generation += 1
     opening = false
     plugins.cancel()
     inputs.cancel()
     application.cancel()
     results.application = nil
+    clipboard.endSearch()
+    results.clipboard = nil
+    results.previewing = false
     if panel.isVisible { panel.orderOut(nil) }
     if editor.hasMarkedText() { input.abortEditing() }
     input.stringValue = ""
@@ -406,9 +387,27 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     let composing = panel.firstResponder === editor && (editor.marking || editor.hasMarkedText())
     results.composing = composing
     let text = composing ? editor.string : input.stringValue
-    let match = composing ? nil : LauncherRequest.resolve(text, in: workspace)
+    // This is a native-only provider. Never forward its filters to an SDK renderer,
+    // content search, or a user-installed plugin with a conflicting keyword.
+    if !composing, let term = ClipboardHistory.term(text) {
+      clearPreview()
+      if inputs.request != nil { inputs.cancel(); opening = false }
+      results.inApplication = false
+      results.hint = ""
+      results.message = ""
+      results.replace([], preserve: false)
+      clipboard.search(term, reset: results.clipboard == nil)
+      results.clipboard = clipboard
+      fitResults()
+      return
+    }
+    clipboard.endSearch()
+    results.clipboard = nil
+    let reserved = CaptureShortcut.reserved(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    let match = composing || reserved ? nil : LauncherRequest.resolve(text, in: workspace)
     if case .unique(let request) = match,
        let source = workspace.first(where: { $0.id == request.id })?.input, source.panel == true {
+      results.previewing = false
       plugins.cancel()
       if inputs.request != nil { inputs.cancel() }
       opening = false
@@ -420,13 +419,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       fitResults()
       return
     }
-    if application.request != nil {
-      application.cancel()
-      results.application = nil
-    }
     if case .unique(let request) = match,
        let source = workspace.first(where: { $0.id == request.id }) {
-      plugins.cancel()
+      clearPreview()
       if request != inputs.request { opening = false }
       inputs.present(request, source: source)
       return
@@ -435,26 +430,90 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     results.inApplication = false
     results.hint = ""
     if case .ambiguous(let identifiers) = match {
-      plugins.cancel()
+      clearPreview()
       results.message = "名称重复，请用应用 ID 和空格指定目标（" + identifiers.prefix(3).joined(separator: "、") + "）"
       results.replace([], preserve: false)
       fitResults()
       return
     }
-    if composing { plugins.cancel() }
-    else if plugins.handle(text, window: panel) { return }
-    let items = LauncherItem.search(text, in: workspace + plugins.items + local, recent: recent)
+    if !composing, !reserved, plugins.handle(text, window: panel, cancelIfUnmatched: false) {
+      results.previewing = false
+      application.cancel()
+      results.application = nil
+      results.replace([], preserve: false)
+      fitResults()
+      return
+    }
+    let available = [LauncherItem.host, .clipboard] + workspace + nativeTools + plugins.items
+    var items = LauncherItem.search(text, in: available + local, recent: recent)
+    let matched = items.count
+    if !composing, !text.isEmpty, matched < 5, items.contains(where: { $0.previewId != nil }) {
+      // Keep other previews reachable on a precise query. Don't repeat a
+      // provider just because it also supplies a quick action.
+      var shown = Set(items.compactMap(\.previewId))
+      for item in available where items.count < 6 {
+        if let id = item.previewId, !item.id.hasPrefix("action:"), shown.insert(id).inserted { items.append(item) }
+      }
+    }
     results.message = items.isEmpty && composing ? "确认输入后继续" : items.isEmpty && scanning ? "正在查找本机应用…" : ""
     results.replace(items, preserve: selectedByUser)
-    fitResults()
+    if items.count > matched { results.extraStart = matched }
+    previewSelection(force: force)
+  }
+
+  private func select(_ id: String) {
+    guard !results.composing, let item = results.items.first(where: { $0.id == id }) else { return }
+    let doubleClick = NSApp.currentEvent.map { $0.type == .leftMouseUp && $0.clickCount == 2 } ?? false
+    if doubleClick || (item.previewId == nil && !results.previewing) {
+      open(id)
+      return
+    }
+    if panel.firstResponder !== editor {
+      panel.makeFirstResponder(input)
+      editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+    }
+    selectedByUser = true
+    results.highlight(id)
+    previewSelection()
+  }
+
+  private func clearPreview() {
+    results.previewing = false
+    application.cancel()
+    results.application = nil
+    plugins.cancel()
+  }
+
+  private func previewSelection(force: Bool = false) {
+    defer { fitResults() }
+    guard !results.composing, !results.inApplication, selectedByUser || !input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          let item = results.items.first(where: { $0.id == results.selected }), let id = item.previewId else {
+      clearPreview()
+      return
+    }
+    results.previewing = true
+    switch item.target {
+    case .workspace:
+      plugins.cancel()
+      results.application = application
+      application.call = inputs.call
+      let request = LauncherRequest(id: item.id, term: "", search: false, symbolic: false, panelId: id)
+      application.present(request, name: item.title, implicit: false, force: force)
+    case .plugin:
+      application.cancel()
+      results.application = nil
+      if !plugins.preview(id, window: panel) { clearPreview() }
+    default: clearPreview()
+    }
   }
 
   private func fitResults() {
     var rect = panel.frame
-    let regular = 120 + CGFloat(max(1, results.items.count)) * 48
-    let height = min(maximumHeight, results.application?.preferredHeight ?? results.plugin.map { $0.output == nil ? 218 : $0.preferredHeight } ?? regular)
+    let regular = 120 + CGFloat(max(1, results.items.count)) * 48 + (results.extraStart == nil ? 0 : 32)
+    let height = (results.previewing || results.clipboard != nil) ? maximumHeight :
+      min(maximumHeight, results.application?.preferredHeight ?? results.plugin.map { $0.output == nil ? 218 : $0.preferredHeight } ?? regular)
     guard rect.height != height else { return }
-    rect.origin.y = rect.maxY - height
+    rect.origin.y = max(panel.screen?.visibleFrame.minY ?? -CGFloat.infinity, rect.maxY - height)
     rect.size.height = height
     panel.setFrame(rect, display: true)
   }
@@ -467,7 +526,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
     guard !textView.hasMarkedText() else { return false }
-    if application.request != nil {
+    if let history = results.clipboard {
+      switch command {
+      case #selector(NSResponder.cancelOperation(_:)): replaceInput("")
+      case #selector(NSResponder.moveUp(_:)): history.move(-1)
+      case #selector(NSResponder.moveDown(_:)): history.move(1)
+      case #selector(NSResponder.insertNewline(_:)): history.copy()
+      default: return false
+      }
+      return true
+    }
+    if !results.previewing, application.request != nil {
       switch command {
       case #selector(NSResponder.cancelOperation(_:)): replaceInput("")
       case #selector(NSResponder.moveUp(_:)): application.move(-1)
@@ -478,7 +547,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
       }
       return true
     }
-    if let session = plugins.session {
+    if !results.previewing, let session = plugins.session {
       if command == #selector(NSResponder.cancelOperation(_:)) { replaceInput(""); return true }
       if command == #selector(NSResponder.insertNewline(_:)) {
         session.submit()
@@ -490,12 +559,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
       selectedByUser = true
       results.move(command == #selector(NSResponder.moveDown(_:)) ? 1 : -1)
+      if inputs.request == nil { previewSelection() }
     case #selector(NSResponder.insertNewline(_:)):
       if !inputs.waitForPreview(), let id = results.selected { open(id) }
     case #selector(NSResponder.insertTab(_:)):
       if inputs.request != nil { return true }
       if let item = results.items.first(where: { $0.id == results.selected }) {
         if case .plugin(let id) = item.target { activatePlugin(id); return true }
+        if case .clipboard = item.target { replaceInput("剪贴板 "); return true }
         if let appID = item.applicationID, item.input != nil || item.id.hasPrefix("app:"),
            let provider = workspace.first(where: { $0.input != nil && $0.applicationID == appID }) {
           let keyword = item.title + " "
@@ -510,7 +581,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         refresh()
       }
     case #selector(NSResponder.cancelOperation(_:)):
-      if inputs.request != nil { replaceInput("") } else { hide() }
+      if inputs.request != nil || results.previewing { replaceInput("") } else { hide() }
     default: return false
     }
     return true
@@ -541,6 +612,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
           self.openContent?()
         }
       }
+    case .clipboard:
+      replaceInput("剪贴板 ")
+    case .host:
+      hide()
+      openContent?()
     case .workspace(let key):
       remember(id)
       hide()

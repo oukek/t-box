@@ -72,7 +72,7 @@ function compositor(handler: Handler) {
       if (command.action === 'open') {
         const slot = slots.get(command.id)
         const panel = slot?.element.closest<HTMLElement>('[data-quick-panel]')
-        send({ ...command, entry: slot?.entry, ...(panel && { panel: panel.dataset.quickPanel, panelCommand: panel.dataset.quickCommand, token: panel.dataset.token }) })
+        send({ ...command, entry: slot?.entry, ...(panel && { panel: panel.dataset.quickPanel, panelCommand: panel.dataset.quickCommand, token: panel.dataset.token, panelWidth: Number(panel.dataset.panelWidth) || undefined, panelHeight: Number(panel.dataset.panelHeight) || undefined, panelRemember: panel.dataset.panelRemember !== 'false' }) })
       } else {
         send(command)
       }

@@ -26,6 +26,9 @@ JavaScript 使用相同的接口。去掉类型标注，改用 `/** @type {Ark.S
 
 ## 布局和数据
 
+- 在 `plugin.json` 中设置 `"previewOnSelect": true`，用户选中插件时右侧会以空查询预览。首次渲染应提供可用的默认内容，写入或打开操作留给用户触发。用户可在「管理插件」里更改此设置。
+- 用 `ark.grid(2, ark.text('周五'), ark.button('1', 'day', 'accent', '元旦', true))` 建立网格。网格支持 1–8 列和 1–56 个文字或按钮，按钮可以显示副标题和圆点。
+- `ark.clock('上海', 'Asia/Shanghai', 'title')` 显示实时钟，最多 8 个。`ark.item('复核', '今天', 'toggle', false)` 显示可勾选的项目，在回调里返回更新后的状态。示例中的 `day` 和 `toggle` 都要注册为动作。
 - 用 `ark.column`、`row`、`card`、`list` 和 `split(left, right)` 组合 `text`、`result`、`item`、`field` 和 `button`。需要 HTML 时把 `ark.html(source)` 放在根节点，传空字符串使用清单中指定的模板。页面脚本不可用。
 - 按钮和可点击结果都引用 `actions` 中的唯一 ID。`primary` 对应回车，`alternate` 对应 Shift+回车。`callback` 会提交当前字段，可从 `context.fields` 读取。复制动作使用上次返回的 `value`，编辑字段后需要先回调计算新值。
 - 每次调用都使用新环境。用返回的 `state` 传递本次查询的临时数据。获授 `storage.local` 后，可在用户操作的回调里返回 `storage` 整体替换偏好。这两个字典的值都必须是字符串。

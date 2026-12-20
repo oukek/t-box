@@ -24,6 +24,18 @@ precondition(search("计算").first == "calc")
 precondition(search("备忘录").first == "notes")
 precondition(search("!!!!").isEmpty)
 precondition(search("no such application").isEmpty)
+if CaptureShortcut.supported {
+  let native = CaptureShortcut.items(recoverable: false)
+  precondition(!native.contains { $0.id == CaptureShortcut.recover.rawValue })
+  precondition(CaptureShortcut.commands.filter { $0["defaultKey"] as? String == "Ctrl+Cmd+X" }.count == 1)
+  for (term, tool) in [("截图", CaptureShortcut.screenshot), ("MP4", .record), ("取色", .color),
+                       ("OCR", .text), ("二维码", .qr), ("长图", .scroll), ("录屏恢复", .recover)] {
+    precondition(CaptureShortcut.reserved(term))
+    let list = CaptureShortcut.items(recoverable: true)
+    precondition(LauncherItem.search(term, in: list, recent: []).first?.id == tool.rawValue)
+  }
+  print("Capture tools, default shortcut, search aliases and conditional recovery entry passed")
+}
 let localized = LauncherItem(id: "local", title: "Calculator", subtitle: "本机应用",
   target: .workspace("local"), aliases: ["计算器"])
 for alias in ["jisuanqi", "jsq", "计算器", "calculator"] {

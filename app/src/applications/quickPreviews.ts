@@ -1,9 +1,11 @@
-import { calculatorQuickPreview } from '@t-box/calculator-shell'
-import { calendarQuickPreview } from '@t-box/calendar-shell'
+import type { ApplicationManifest } from '@t-box/app-contracts'
+import { applicationModules } from './registry'
 
-// Imported exclusively by the desktop quick-center chunk. Installed releases
-// must opt into free text before the adapter is offered.
-const previews = [calculatorQuickPreview(), calendarQuickPreview()]
+// Executable adapters belong to the trusted module. The catalog can only select an installed app.
 export function previewFor(appId: string) {
-  return previews.find((preview) => preview.appId === appId)
+  return applicationModules.find((module) => module.manifest.id === appId)?.quickPreview
+}
+
+export function artworkFor(appId: string, date: Date, variant: ApplicationManifest['iconVariant']) {
+  return applicationModules.find((module) => module.manifest.id === appId)?.quickArtwork?.(date, variant)
 }

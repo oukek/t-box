@@ -18,7 +18,7 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
   const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'silent' })
   try {
     const { createHostTransport } = await server.ssrLoadModule('/src/core/app-runtime/sdkHost.ts')
-    const { appCatalog } = await server.ssrLoadModule('/src/core/app-runtime/catalog.ts')
+    const { appCatalog, settleInitialInstallation } = await server.ssrLoadModule('/src/core/app-runtime/catalog.ts')
     const { setSession, identity, restoreIdentity, restoreLocalIdentity, restoreError } = await server.ssrLoadModule('/src/core/session.ts')
     const { request } = await server.ssrLoadModule('/src/core/network.ts')
     const { restoreSession } = await server.ssrLoadModule('/src/features/identity/identityApi.ts')
@@ -32,7 +32,7 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
         return Response.json({ data: identity.user })
       }
       if (path.includes('/context')) {
-        return new Response(JSON.stringify({ data: { sdkVersion: 1, appId: 'notes', releaseId: 'notes-1', generation: 1, subject, platform: 'web', runtime: 'web', params: {}, permissions: [], capabilities: ['api.invoke'] } }))
+        return new Response(JSON.stringify({ data: { sdkVersion: 1, appId: 'notes', releaseId: 'notes-1', generation: 1, subject, platform: 'web', runtime: 'web', params: {}, permissions: [], capabilities: ['runtime.context', 'api.invoke'] } }))
       }
       if (path.endsWith('/invoke')) {
         return new Response(JSON.stringify({ data: { saved: true } }))
@@ -71,10 +71,17 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
         await assert.rejects(transport.call(method, {}), { code: 'NETWORK_REQUIRED' })
       }
       await assert.rejects(request('/calendar/events', { method: 'POST', body: '{}' }), { code: 'NETWORK_REQUIRED' })
+      await assert.rejects(transport.call('runtime.context', { online: true }), { code: 'NETWORK_REQUIRED' })
       assert.equal(requests, 0)
       online = true
       assert.deepEqual(await transport.call('api.invoke', { method: 'create', arguments: {} }), { saved: true })
       assert.equal(requests, 2, 'reconnection must verify the actual installation before the backend operation')
+      const verified = await transport.call('runtime.context', { online: true })
+      assert.equal(verified.access, 'online')
+      assert.ok(verified.capabilities.includes('api.invoke'))
+      assert.equal(requests, 3)
+      assert.equal((await transport.call('runtime.context', {})).access, 'local')
+      assert.equal(requests, 3, 'ordinary context still supports disconnected startup')
       const events: string[] = []
       const stopEvents = transport.listen((event: { name: string }) => events.push(event.name))
       restoreIdentity({ ...identity.user, nickname: 'Refreshed profile, same account' })
@@ -131,6 +138,7 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
       await guest.call('storage.set', { key: 'history', value: ['guest calculation'] })
       assert.deepEqual(await guest.call('storage.get', { key: 'history' }), ['guest calculation'])
       assert.equal((await guest.call('auth.session', {})).status, 'signed_out')
+      await assert.rejects(guest.call('runtime.context', { online: true }), { code: 'AUTH_REQUIRED' })
       await assert.rejects(guest.call('api.invoke', { method: 'create' }), { code: 'AUTH_REQUIRED' })
       await guest.call('settings.register', batch)
       assert.equal(settings().length, 1)
@@ -150,6 +158,7 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
         assert.equal(await signed.call('storage.get', { key: 'history' }), null, 'guest data cannot silently enter a signed-in account')
         online = true
         await assert.rejects(signed.call('api.invoke', { method: 'create' }), { code: 'APP_UPDATE_REQUIRED' })
+        await assert.rejects(signed.call('runtime.context', { online: true }), { code: 'APP_UPDATE_REQUIRED' })
         assert.equal(requests, beforeGuest)
       } finally {
         signed.close()
@@ -162,9 +171,10 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
     online = false
     const beforeWebGuest = requests
     await loadLocalApplications()
-    assert.deepEqual(localApplications.releases.map((entry: { appId: string }) => entry.appId).sort(), ['calculator', 'calendar', 'converter', 'time'])
+    assert.deepEqual(localApplications.releases.map((entry: { appId: string }) => entry.appId).sort(), ['calculator', 'calendar', 'converter', 'time', 'whiteboard'])
     const { descriptor } = await server.ssrLoadModule('/src/core/app-runtime/bridge.ts')
     const webRuntime = await descriptor('calculator')
+    assert.equal((await descriptor('whiteboard')).localOnly, true, 'the board must open without an account or backend')
     assert.equal(webRuntime.localOnly, true, 'web guests must not call the Capacitor resource plugin')
     assert.equal(requests, beforeWebGuest)
     restoreError('账号验证需要联网')
@@ -177,6 +187,33 @@ test('real host transport boots locally without HTTP, blocks backend work offlin
     } finally {
       pendingAccount.close()
     }
+    online = true
+    appCatalog.loading = true
+    await settleInitialInstallation('whiteboard')
+    setSession({ token: 'first', user: { id: 'alice', username: 'alice', nickname: 'Alice', createdAt: '2026-01-01' } })
+    appCatalog.entries = localEntries('alice')
+    let settled = false
+    const first = settleInitialInstallation('whiteboard').then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    assert.equal(settled, false)
+    appCatalog.entries = appCatalog.entries.map((entry: { localOnly: boolean }) => ({ ...entry, localOnly: false }))
+    await first
+    assert.equal(settled, true)
+    await settleInitialInstallation('whiteboard')
+    appCatalog.entries = localEntries('alice')
+    const lostNetwork = settleInitialInstallation('whiteboard')
+    online = false
+    dom.window.dispatchEvent(new dom.window.Event('offline'))
+    await lostNetwork
+    await settleInitialInstallation('whiteboard')
+    online = true
+    const changed = settleInitialInstallation('whiteboard')
+    setSession(null)
+    await assert.rejects(changed, { code: 'SESSION_CHANGED' })
+    appCatalog.loading = false
+    assert.equal(requests, beforeWebGuest, 'joining the catalog must not issue another request')
   } finally {
     await server.close()
     dom.window.close()
