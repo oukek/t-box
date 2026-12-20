@@ -11,6 +11,8 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
   let photos = MacPhotoSession()
   let protection = MacProtection()
   let trash = MacTrashWatch()
+  let finder: FinderController
+  private var pendingFinderSettings = false
   private let notification = MacReminderPanel()
   @Published private(set) var page = MacTool.monitor
   @Published var library = false
@@ -24,9 +26,15 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
   private var picker: NSOpenPanel?
   private var preferences: MacPreferences?
 
-  init(performance: MacPerformance? = nil) {
+  init(performance: MacPerformance? = nil, finder: FinderController? = nil) {
     self.performance = performance ?? MacPerformance()
+    self.finder = finder ?? FinderController()
     super.init()
+    self.finder.openSettings = { [weak self] in
+      guard let self else { return }
+      if self.preferences == nil { self.pendingFinderSettings = true }
+      else { self.show(.finder) }
+    }
     review.pick = { [weak self] in self?.pickFolders(compare: $0) }
     review.changed = { [weak self] in self?.performance.sample(force: true) }
     protection.alert = { [weak self] event in
@@ -64,6 +72,10 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     review.configure(next)
     protection.configure(next)
     trash.configure(next)
+    if pendingFinderSettings {
+      pendingFinderSettings = false
+      show(.finder)
+    }
   }
 
   @objc private func pauseNotices(_ note: Notification) {
@@ -82,6 +94,7 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
 
   func reset() {
     scope = UUID()
+    if preferences != nil { finder.reset() }
     preferences = nil
     notification.close()
     trash.configure(nil)

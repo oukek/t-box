@@ -2,7 +2,12 @@ import type { PanelSource } from '../src/core/search-panels/sources'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { validPanelMenu } from '@t-box/app-contracts'
+import { JSDOM } from 'jsdom'
+import { createServer } from 'vite'
+import { createSSRApp } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { calculatorPanel } from '../../apps/calculator/shell/src/searchPanel'
 import { calendarArtwork } from '../../apps/calendar/shell/src/quickArtwork'
 import { calendarPanel } from '../../apps/calendar/shell/src/searchPanel'
@@ -86,6 +91,27 @@ test('menu fill keeps the calculator keypad editable and survives preview refres
   const fresh = await session.render(source, '')
   assert.ok(fresh?.panel.actions?.some((action) => action.type === 'copy' && action.value === '19'))
   session.clear()
+})
+
+test('menu settings keep the two traffic rows in a single slot between other titles', async () => {
+  const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), mode: 'desktop', server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'silent' })
+  try {
+    const { default: settings } = await server.ssrLoadModule('/src/core/desktop/quick/MenuBarSettings.vue')
+    const sample = '↑ 11.8 K/s\n↓ 23.6 K/s'
+    const app = { appId: 'sample', name: '示例', panelId: 'one', registration: { menu: { titles: [{ id: 'title', label: '名称', text: '本机' }] } } }
+    const catalog = menuBarCatalog([app], [{
+      id: 'machine:monitor',
+      title: '系统监控',
+      nativePanel: [{ metric: 'network', label: '实时网速', example: sample }, { metric: 'memory', label: '内存', example: '内存 58%' }],
+    }])
+    const modelValue = readMenuBar({ icon: false, titles: ['sample:title', '@monitor:network', '@monitor:memory'] })
+    const html = await renderToString(createSSRApp(settings, { catalog, modelValue }))
+    const fields = Array.from(JSDOM.fragment(html).querySelectorAll('.sample > span'))
+    assert.deepEqual(fields.map((field) => field.textContent), ['本机', sample, '内存 58%'])
+    assert.deepEqual(fields.map((field) => field.classList.contains('stacked')), [false, true, false])
+  } finally {
+    await server.close()
+  }
 })
 
 test('Mac tools expose display-only gauges alongside registered apps and preserve previous choices', () => {

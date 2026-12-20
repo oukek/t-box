@@ -23,6 +23,7 @@ test "$(readlink "$mount/Applications")" = /Applications
 for app in "$mount/T方舟.app" "$work/update/T方舟.app"; do
   test "$(lipo -archs "$app/Contents/MacOS/tbox-desktop")" = "$cpu"
   test -s "$app/Contents/Resources/applications/index.json"
+  test -s "$app/Contents/Resources/FinderNotices.txt"
   codesign --verify --deep --strict "$app"
   /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist" | grep -q .
   /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryUsageDescription' "$app/Contents/Info.plist" | grep -q .
@@ -31,6 +32,17 @@ for app in "$mount/T方舟.app" "$work/update/T方舟.app"; do
   identity="$(codesign -dv --verbose=4 "$app" 2>&1)"
   grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$identity"
   grep -q '^Authority=Developer ID Application:' <<< "$identity"
+  finder="$app/Contents/PlugIns/ArkFinder.appex"
+  test "$(lipo -archs "$finder/Contents/MacOS/ArkFinder")" = "$cpu"
+  codesign --verify --strict "$finder"
+  codesign -dv --verbose=4 "$finder" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
+  codesign -d --entitlements - --xml "$finder" 2>/dev/null >"$work/finder.plist"
+  /usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$work/finder.plist" | grep -qx true
+  for plist in "$work/signed.plist" "$work/finder.plist"; do
+    test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$plist")" = "$APPLE_TEAM_ID.cn.tboxos.desktop.finder"
+  done
+  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$finder/Contents/Info.plist")" = cn.tboxos.desktop.finder
+  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$finder/Contents/Info.plist")" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
   xcrun stapler validate "$app"
   spctl --assess --type execute "$app"
 done

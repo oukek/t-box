@@ -64,6 +64,7 @@ fn build_compositor() {
         "capture/Scroll",
         "capture/Recording",
         "macTools/Core",
+        "macTools/Finder",
         "macTools/Monitor",
         "macTools/Storage",
         "macTools/Applications",
@@ -111,6 +112,7 @@ fn build_compositor() {
     println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
     for framework in [
         "WebKit",
+        "FinderSync",
         "SwiftUI",
         "Carbon",
         "ServiceManagement",

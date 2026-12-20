@@ -58,7 +58,14 @@ async function writeFixture() {
   const calculator = await surface.render(providers[4]!, '12+3')
   const continued = await surface.invoke(calculator!.ticket, 'continue', {})
   surface.clear()
-  await writeFile(process.argv[2]!, JSON.stringify({ presentation, rows, first, next, time, calculator, continued }))
+  const input = { name: '计算器', prefix: calculatorPanel.prefix, pattern: calculatorPanel.pattern, search: false, panel: true, panelId: providers[4]!.panelId }
+  const search = createPanelSession({ surface: 'search', current: () => true, invalidate() {}, async copy() {}, async open() {} })
+  const formulas: Record<string, unknown> = {}
+  for (const expression of ['（）', '（4）', '（4（））', '5+', '5+（）', '3+', '3+（）', '3+（4）', '9+', '9+（）', '9+（（））']) {
+    formulas[expression] = await search.render(providers[4]!, expression)
+  }
+  search.clear()
+  await writeFile(process.argv[2]!, JSON.stringify({ presentation, rows, first, next, time, calculator, continued, input, formulas }))
 }
 
 void writeFixture().catch((cause) => {

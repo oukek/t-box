@@ -74,7 +74,9 @@ final class MenuStatusDisplay {
   private var timer: Timer?
   private weak var item: NSStatusItem?
   private var config: MenuPresentation = .empty
-  private var labels: [(Date, MacSnapshot) -> String] = []
+  private var labels: [(Date, MacSnapshot) -> MenuBarReadout] = []
+  private var rendered: [MenuBarReadout]?
+  private var showsTraffic = false
   private let performance: MacPerformance
   private let observer = UUID()
   private var subscription: AnyCancellable?
@@ -103,23 +105,25 @@ final class MenuStatusDisplay {
     self.item = item
     config = value
     labels = []
+    rendered = nil
     guard item != nil else { return }
     for label in value.titles {
-      if let metric = label.metric { labels.append({ _, snapshot in metric.text(snapshot) }); continue }
-      if let text = label.text { labels.append({ _, _ in text }); continue }
+      if let metric = label.metric { labels.append({ _, snapshot in MenuBarReadout(metric, snapshot) }); continue }
+      if let text = label.text { labels.append({ _, _ in .text(text) }); continue }
       guard let format = label.format else { continue }
       let formatter = DateFormatter()
       formatter.locale = Locale(identifier: "zh_CN")
       formatter.calendar = Calendar(identifier: .gregorian)
       formatter.timeZone = .autoupdatingCurrent
       formatter.dateFormat = format
-      labels.append({ date, _ in formatter.string(from: date) })
+      labels.append({ date, _ in .text(formatter.string(from: date)) })
       // Date-only labels update on the existing macOS day / zone / clock notifications.
       guard format.contains(where: { "Hms".contains($0) }) else { continue }
       let cadence: TimeInterval = format.contains("s") ? 1 : 60
       interval = min(interval ?? cadence, cadence)
     }
     let metrics = Set(value.titles.compactMap(\.metric))
+    showsTraffic = !metrics.isDisjoint(with: [.network, .upload, .download])
     if !metrics.isEmpty {
       performance.listen(observer, .init(gauges: metrics))
       subscription = performance.$snapshot.sink { [weak self] value in
@@ -143,13 +147,27 @@ final class MenuStatusDisplay {
 
   func update(_ date: Date) {
     guard let item, let button = item.button else { return }
-    let text = String(labels.map { $0(date, readings) }.joined(separator: "  ").prefix(100))
+    let fields = labels.map { $0(date, readings) }
+    guard fields != rendered else { return }
+    rendered = fields
+    let text = String(fields.map(\.label).joined(separator: "  ").prefix(100))
+    button.setAccessibilityLabel(["方舟快捷中心", text].joined(separator: " "))
+    if showsTraffic {
+      let image = MenuBarArtwork.image(fields, icon: config.icon ? artwork : nil)
+      let length = image.size.width + 12
+      if item.length != length { item.length = length }
+      if !button.title.isEmpty { button.title = "" }
+      if button.imagePosition != .imageOnly { button.imagePosition = .imageOnly }
+      if button.imageScaling != .scaleNone { button.imageScaling = .scaleNone }
+      button.image = image
+      return
+    }
     let showIcon = config.icon || text.isEmpty
     item.length = text.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+    button.imageScaling = .scaleProportionallyDown
     button.image = showIcon ? artwork : nil
     button.imagePosition = text.isEmpty ? .imageOnly : showIcon ? .imageLeading : .noImage
     button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
     button.title = text.isEmpty ? "" : (showIcon ? " " : "") + text
-    button.setAccessibilityLabel(["方舟快捷中心", text].joined(separator: " "))
   }
 }

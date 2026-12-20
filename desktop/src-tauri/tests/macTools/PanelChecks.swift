@@ -37,7 +37,37 @@ final class DemoSampler: MacSampling {
 }
 
 extension MacToolChecks {
+  @MainActor private static func checkMenuRates() {
+    var snapshot = MacSnapshot()
+    snapshot.traffic = MacTraffic(incoming: 23_600, outgoing: 11_800)
+    guard case .rates(let rows) = MenuBarReadout(.network, snapshot) else {
+      preconditionFailure("Missing menu rates")
+    }
+    precondition(rows.map(\.label) == ["上传 11.8 K/s", "下载 23.6 K/s"])
+    precondition(MenuBarReadout(.download, snapshot).label == "下载 23.6 K/s")
+    precondition(MenuBarReadout(.upload, snapshot).label == "上传 11.8 K/s")
+    precondition(MacGauge.network.display.1 == "↑ 11.8 K/s\n↓ 23.6 K/s")
+    let cases: [(Int64?, String)] = [
+      (nil, "采样中"), (0, "0 B/s"), (999, "999 B/s"), (1_000, "1.0 K/s"), (99_960, "100 K/s"),
+      (999_499, "999 K/s"), (999_500, "1.0 M/s"), (8_300_000_000, "8.3 G/s"), (.max, "9.2 E/s"),
+    ]
+    for metric in [MacGauge.network, .upload, .download] {
+      var sizes = [NSSize]()
+      for (bytes, expected) in cases {
+        snapshot.traffic = bytes.map { MacTraffic(incoming: $0, outgoing: $0) }
+        snapshot.cpu = bytes == nil ? nil : bytes == 0 ? 0 : 100
+        let field = MenuBarReadout(metric, snapshot)
+        precondition(field.label.hasSuffix(expected), field.label)
+        let mixed = MenuBarArtwork.image([.text("09:41"), field, MenuBarReadout(.cpu, snapshot)], icon: nil)
+        precondition(mixed.isTemplate && mixed.size.height <= 22)
+        sizes.append(mixed.size)
+      }
+      precondition(sizes.allSatisfy { $0 == sizes.first }, "A sample moved other menu-bar items")
+    }
+  }
+
   @MainActor static func panel() async throws {
+    checkMenuRates()
     let performance = MacPerformance(sampler: DemoSampler())
     let tool = MacTool.monitor
     let raw: [String: Any] = [
@@ -59,12 +89,25 @@ extension MacToolChecks {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     defer { NSStatusBar.system.removeStatusItem(item) }
     status.apply(presentation, to: item)
-    try await until("Missing network title") { item.button?.title.contains("内存 59%") == true }
-    precondition(performance.active && !performance.needsProcesses && item.button?.title.contains("↓") == true)
+    let reserved = item.length
+    guard let button = item.button, let placeholder = button.image else { preconditionFailure("Missing menu item") }
+    precondition(reserved > 0 && button.imagePosition == .imageOnly && placeholder.isTemplate)
+    try await until("Missing network title") { button.accessibilityLabel()?.contains("内存 59%") == true }
+    precondition(performance.active && !performance.needsProcesses)
+    precondition(button.accessibilityLabel()?.contains("上传 ") == true && button.accessibilityLabel()?.contains("下载 ") == true)
+    precondition(item.length == reserved && button.image?.size == placeholder.size && button.image !== placeholder)
+    let stable = button.image
+    status.update(Date())
+    precondition(button.image === stable, "An unchanged value should reuse the existing artwork")
     status.apply(presentation, to: nil)
     precondition(!performance.active)
     status.apply(presentation, to: item)
-    try await until("Metric title failed to resume") { item.button?.title.contains("内存 59%") == true }
+    try await until("Metric title failed to resume") { button.accessibilityLabel()?.contains("内存 59%") == true }
+    precondition(item.length == reserved)
+    status.apply(.decode(["panels": [], "titles": [["text": "本机"]], "icon": false]), to: item)
+    precondition(item.length == NSStatusItem.variableLength && button.title == "本机" && button.image == nil)
+    status.apply(.empty, to: item)
+    precondition(item.length == NSStatusItem.squareLength && button.title.isEmpty && button.image != nil)
     status.apply(.empty, to: nil)
     let menu = QuickMenuState(performance: performance)
     menu.configure(presentation)
@@ -97,6 +140,9 @@ extension MacToolChecks {
       precondition(LauncherItem.search(term, in: matches, recent: []).first?.id == tool.id)
     }
     precondition(LauncherItem.search("网速", in: matches, recent: []).first?.id == MacTool.network.id)
+    for term in ["ZIP", "压缩", "解压", "压缩图片", "新建文件", "访达右键", "剪切"] {
+      precondition(LauncherItem.search(term, in: matches, recent: []).first?.id == MacTool.finder.id)
+    }
     precondition(MacTool(command: "machine:anything") == nil)
     if let output = ProcessInfo.processInfo.environment["ARK_MAC_TOOLS_PREVIEWS"] {
       let folder = URL(fileURLWithPath: output, isDirectory: true)
@@ -108,9 +154,13 @@ extension MacToolChecks {
         try await render(QuickMenu(state: menu), directory: folder, file: dark ? "menu-dark" : "menu",
           size: CGSize(width: 811, height: 510), dark: dark)
       }
-      let hub = MacToolsHub(performance: performance)
+      let group = try fixture()
+      let board = NSPasteboard.withUniqueName()
+      defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: group) }
+      let finder = FinderController(mailbox: FinderMailbox(root: group), board: board)
+      let hub = MacToolsHub(performance: performance, finder: finder)
       hub.select(owner: "fixture-" + UUID().uuidString)
-      for page in [MacTool.monitor, .clean, .protection, .photos, .duplicates] {
+      for page in [MacTool.monitor, .clean, .protection, .photos, .duplicates, .finder] {
         precondition(hub.navigate(page))
         try await render(MacToolsRoot(hub: hub), directory: folder, file: page.rawValue,
           size: CGSize(width: 934, height: 650), dark: false)

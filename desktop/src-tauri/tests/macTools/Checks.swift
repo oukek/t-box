@@ -4,6 +4,7 @@ import AppKit
 struct MacToolsRegression {
   @MainActor static func main() async throws {
     _ = NSApplication.shared
+    try await MacToolChecks.finder()
     try MacToolChecks.files()
     try MacToolChecks.policies()
     try MacToolChecks.signals()

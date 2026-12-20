@@ -41,6 +41,7 @@ struct MacToolsRoot: View {
     case .applications:
       MacApplicationsView(review: hub.review, settings: { hub.reminders = true })
     case .startup: MacStartupView()
+    case .finder: MacFinderView(model: hub.finder, window: { hub.window })
     case .protection: MacProtectionView(model: hub.protection)
     case .photos where hub.library:
       MacPhotoView(model: hub.photos, back: { hub.library = false })

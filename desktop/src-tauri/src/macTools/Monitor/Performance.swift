@@ -17,9 +17,9 @@ enum MacGauge: String, CaseIterable, Codable {
   case network, download, upload, memory, cpu, gpu, disk, available, temperature, fan
   var display: (String, String) {
     switch self {
-    case .network: return ("实时网速", "↓1.2M ↑32K")
-    case .download: return ("下载速度", "↓1.2M")
-    case .upload: return ("上传速度", "↑32K")
+    case .network: return ("实时网速", "↑ 11.8 K/s\n↓ 23.6 K/s")
+    case .download: return ("下载速度", "↓ 1.2 M/s")
+    case .upload: return ("上传速度", "↑ 32.0 K/s")
     case .memory: return ("内存占用", "内存 58%")
     case .cpu: return ("CPU 占用", "CPU 14%")
     case .gpu: return ("GPU 占用", "GPU 8%")
@@ -27,21 +27,6 @@ enum MacGauge: String, CaseIterable, Codable {
     case .available: return ("可用空间", "余 126G")
     case .temperature: return ("CPU 温度", "51°C")
     case .fan: return ("风扇转速", "1620rpm")
-    }
-  }
-
-  func text(_ snapshot: MacSnapshot) -> String {
-    switch self {
-    case .network: return MacGauge.download.text(snapshot) + " " + MacGauge.upload.text(snapshot)
-    case .download: return "↓" + (snapshot.traffic?.rate(true, compact: true) ?? "—")
-    case .upload: return "↑" + (snapshot.traffic?.rate(false, compact: true) ?? "—")
-    case .memory: return "内存 " + MacUnits.percent(snapshot.memory?.ram.percent)
-    case .cpu: return "CPU " + MacUnits.percent(snapshot.cpu)
-    case .gpu: return "GPU " + MacUnits.percent(snapshot.gpu)
-    case .disk: return "磁盘 " + MacUnits.percent(snapshot.disk?.percent)
-    case .available: return "余 " + (snapshot.disk.map { MacUnits.size($0.free, compact: true) } ?? "—")
-    case .temperature: return (snapshot.sensors.cpu.map { "\(Int($0.rounded()))" } ?? "—") + "°C"
-    case .fan: return snapshot.sensors.fanless ? "无风扇" : (snapshot.sensors.fans.max().map(String.init) ?? "—") + "rpm"
     }
   }
 }

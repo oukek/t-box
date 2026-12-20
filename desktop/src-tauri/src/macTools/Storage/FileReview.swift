@@ -177,11 +177,16 @@ enum MacFileSafety {
     url.path.hasPrefix(root.path == "/" ? "/" : root.path + "/") && url.path != root.path
   }
 
-  static func mayTrash(_ url: URL, mark: MacFileMark) -> Bool {
+  static func isReservedHomeFolder(_ url: URL) -> Bool {
     let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
     let reserved = ["Library", "Desktop", "Documents", "Downloads", "Music", "Movies", "Pictures", "Applications", "Public", "Sites"]
-    if mark.directory && url.deletingLastPathComponent().path == home &&
-      (reserved.contains(url.lastPathComponent) || url.lastPathComponent.hasPrefix(".")) { return false }
+    return url.deletingLastPathComponent().path == home &&
+      (reserved.contains(url.lastPathComponent) || url.lastPathComponent.hasPrefix("."))
+  }
+
+  static func mayTrash(_ url: URL, mark: MacFileMark) -> Bool {
+    let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+    if mark.directory && isReservedHomeFolder(url) { return false }
     guard !mark.placeholder, !mark.link, mark.isFile || mark.directory, !mark.isFile || mark.links == 1,
       url.pathComponents.count > 2, url.path != home, url.path != home + "/Library",
       !url.pathComponents.contains(".Trash"), !url.pathComponents.contains(".Trashes"),

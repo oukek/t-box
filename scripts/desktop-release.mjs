@@ -4,6 +4,7 @@ import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promise
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createOssClient, ossClientOptions } from '../deploy/oss/client.mjs'
+import { withFinder } from '../desktop/finder-bundle.mjs'
 import { bundleDesktopApplications } from './bundle-desktop-applications.mjs'
 import { releaseVersions } from './release-versions.mjs'
 
@@ -157,8 +158,9 @@ async function buildCore() {
 <key>com.apple.developer.team-identifier</key><string>${env.APPLE_TEAM_ID}</string>
 </dict>`))
   }
-  await writeFile(config, JSON.stringify({ productName: 'T方舟', identifier: 'cn.tboxos.desktop', version: r.core, build: { beforeBuildCommand: '', frontendDist: r.ui ? dist : path.join(work, 'embedded') }, plugins: { updater: { pubkey: env.TBOX_CORE_PUBLIC_KEY } }, bundle: { createUpdaterArtifacts: true, resources: { [metadata]: 'desktop-release.json', [bundled + '/']: 'applications/' }, macOS } }))
   for (const arch of architectures) {
+    const signedMac = withFinder({ output: path.join(work, 'finder-' + arch), identifier: 'cn.tboxos.desktop', version: r.core, arch: arch === 'aarch64' ? 'arm64' : arch, macOS, release: true })
+    await writeFile(config, JSON.stringify({ productName: 'T方舟', identifier: 'cn.tboxos.desktop', version: r.core, build: { beforeBuildCommand: '', frontendDist: r.ui ? dist : path.join(work, 'embedded') }, plugins: { updater: { pubkey: env.TBOX_CORE_PUBLIC_KEY } }, bundle: { createUpdaterArtifacts: true, resources: { [metadata]: 'desktop-release.json', [bundled + '/']: 'applications/' }, macOS: signedMac } }))
     const target = arch + '-apple-darwin'
     run('rustup', ['target', 'add', target])
     run('pnpm', ['--filter', '@t-box/desktop', 'exec', 'tauri', 'build', '--target', target, '--bundles', 'app,dmg', '--config', config], { PATH: path.join(root, 'scripts/macos-tools') + ':/usr/bin:' + env.PATH, TBOX_DMG_OUTPUT_DIR: path.join(bundleDir(arch), 'dmg'), TBOX_UPDATE_ENDPOINT: env.API_BASE_URL + '/system-updates', TBOX_ARTIFACT_ORIGIN: env.APP_ARTIFACT_ORIGIN })

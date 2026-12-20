@@ -55,10 +55,10 @@ extension MacToolChecks {
       }
       await call({...sync, menuBar, rows: tools.map(tool => ({id:tool.id, title:tool.title, detail:"", shortcut:"", pinned:true}))})
       if (await call({method:"macTools", scope:"old"})) return false
-      for (const method of ["readProcesses", "releaseMemory", "trashItem"]) {
+      for (const method of ["readProcesses", "releaseMemory", "trashItem", "finderRequest", "cutFiles", "archive", "extract", "image"]) {
         try { await call({method, scope}); return false } catch {}
       }
-      return tools.length === 12 && await call({method:"macTools", scope})
+      return tools.length === 13 && tools.some(tool => tool.id === "machine:finder" && tool.nativeMenu) && await call({method:"macTools", scope})
       """)
     precondition(verified as? Bool == true)
     let toolWindow = NSApp.windows.first { $0.title == "方舟 · Mac 工具" && $0.isVisible }

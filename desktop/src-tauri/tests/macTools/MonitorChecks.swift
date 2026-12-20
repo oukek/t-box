@@ -67,7 +67,7 @@ extension MacToolChecks {
     let snapshot = performance.snapshot
     precondition(snapshot.memory?.ram.total ?? 0 > 0 && snapshot.disk?.total ?? 0 > 0 && snapshot.processesRead)
     precondition(snapshot.traffic != nil && snapshot.cpu != nil)
-    print("Live ·", MacGauge.allCases.map { $0.text(snapshot) }.joined(separator: " | "), "· processes", snapshot.apps.count)
+    print("Live ·", MacGauge.allCases.map { MenuBarReadout($0, snapshot).label }.joined(separator: " | "), "· processes", snapshot.apps.count)
     performance.listen(id2, nil)
     precondition(performance.active && !performance.needsProcesses && performance.snapshot.apps.isEmpty)
     performance.listen(id, nil)

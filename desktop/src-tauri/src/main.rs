@@ -1,4 +1,6 @@
 mod file_picker;
+#[cfg(target_os = "macos")]
+mod finder_worker;
 mod login_bridge;
 #[cfg(target_os = "macos")]
 mod plugin_worker;
@@ -598,6 +600,12 @@ async fn remove_package(
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--ark-finder-worker"))
+    {
+        return finder_worker::main();
+    }
     #[cfg(target_os = "macos")]
     if std::env::args_os().nth(1).as_deref()
         == Some(std::ffi::OsStr::new("--ark-launcher-plugin-worker"))

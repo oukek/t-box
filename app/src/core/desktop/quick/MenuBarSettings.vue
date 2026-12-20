@@ -52,9 +52,12 @@ const examples = computed(() => {
     mm: two(date.getMinutes()),
     ss: two(date.getSeconds()),
   }
-  return resolved.value.titles.map((item) => 'metric' in item
-    ? item.example
-    : item.text ?? item.format?.replace(/yyyy|MM?|dd?|EEE|HH|mm|ss/g, (token) => tokens[token]!)).join('  ')
+  return resolved.value.titles.map((item) => {
+    const text = 'metric' in item
+      ? item.example
+      : item.text ?? item.format?.replace(/yyyy|MM?|dd?|EEE|HH|mm|ss/g, (token) => tokens[token]!)
+    return { key: item.key, text, stacked: text?.includes('\n') }
+  })
 })
 </script>
 
@@ -71,7 +74,11 @@ const examples = computed(() => {
       >
         <path d="M8 1h4v2h4v5l-6-2-6 2V3h4zm-2 4v1l4-1 4 1V5zM2 10l8-3 8 3-2.5 5a5 5 0 0 1-5.5-1 5 5 0 0 1-5.5 1zM1 17a6 6 0 0 0 9-1 6 6 0 0 0 9 1v2a8 8 0 0 1-9-1 8 8 0 0 1-9 1z" />
       </svg>
-      <span v-if="examples">{{ examples }}</span>
+      <span
+        v-for="example in examples"
+        :key="example.key"
+        :class="{ stacked: example.stacked }"
+      >{{ example.text }}</span>
     </div>
     <label>
       <FormControl
@@ -158,6 +165,13 @@ const examples = computed(() => {
   font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.sample .stacked {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 11px;
+  white-space: pre;
 }
 .choices {
   display: grid;

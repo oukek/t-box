@@ -33,6 +33,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     macTools = tools ?? MacToolsHub()
     self.shell = shell
     super.init()
+    macTools.finder.start()
     panels.event = { [weak self] id, token in self?.deliver(id, token: token) }
     if let window = shell.window {
       chrome = WindowChrome.install(on: window, content: shell, host: true)

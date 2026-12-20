@@ -62,7 +62,17 @@ func testMenuPanels(_ fixture: URL) async throws {
     default: stale = reply
     }
   }
+  // The native status button remains the popover anchor, including when the
+  // stacked gauge is placed between two application titles.
+  let traffic: [String: Any] = ["panels": [], "icon": true,
+    "titles": [["text": "本机"], ["metric": "network", "appId": "@monitor"], ["format": "HH:mm"]]]
+  status.apply(.decode(traffic), to: item)
+  let width = item.length
+  precondition(width > 0 && item.button?.accessibilityLabel()?.contains("本机  上传") == true)
   try await checkStatusMenuPlacement(state, button: item.button!)
+  precondition(item.length == width && item.button?.image?.isTemplate == true)
+  status.apply(config, to: item)
+  precondition(item.length == NSStatusItem.variableLength && item.button?.title.contains(":") == true)
   state.begin(availableWidth: 540)
   precondition(state.session.request == nil && state.selected == nil)
   state.end()

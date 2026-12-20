@@ -60,6 +60,7 @@ macOS 12 及以上可以按 **⌃⌘空格** 呼出搜索框，输入后用上�
 ## 计算和继续编辑
 
 - 中英文左右括号可以混用。输入左括号会补齐右括号，光标留在中间。选中文字时输入左括号会包裹选区。再次输入右括号会跳过现有的右括号，空括号内退格会一起删除两侧。
+- 中文输入法一次提交一对括号后，搜索框会识别输入法补发的左移，避免光标退到左括号之前。用户手动按方向键仍可移动光标。
 - 输入公式时只预览。点击结果或按回车会复制，点「继续计算」或按 Shift+回车会把结果带回输入框。计算器内按等号或回车确认后，可以直接输入运算符继续。未完成的公式和复制失败的结果不会加入历史。
 - 同一账号在本机的搜索、计算器和快捷计算窗口共享最近 20 条记录。搜索只列出能直接带回输入框的基础和科学公式。点击记录可恢复原式、角度模式和当时的 ANS。清空会同时影响这些入口。
 - 纯数字、常见日期、普通关键词仍按搜索处理。用 `=` 可以强制进入计算。Web、iPhone 和 iPad 可从方舟的「全局搜索」使用同一应用面板。系统级快捷键、本机软件索引和本地插件只在 Mac 客户端提供。
@@ -82,6 +83,7 @@ macOS 12 及以上可以按 **⌃⌘空格** 呼出搜索框，输入后用上�
 
 ## 回归
 
+- 使用支持中文成对标点的输入法时，可单独执行 `bash scripts/test-macos-launcher.sh --ime`。保持快速启动测试窗口聚焦，测试通过当前输入法向本测试进程发送按键，不改动系统输入法设置。覆盖成对提交、手动左右移动、嵌套与退格、紧跟数字和连续输入，校验光标、公式和计算器面板。
 - `pnpm test:ark` 检查脚手架、编译、打包、版本、面板与权限模拟。在装好 Python 编译环境和 Rust Wasm 目标、完成开发包构建的 Mac 上运行 `pnpm test:ark:integration`，覆盖四个模板的真实执行、解压复验、异常映射与热更新恢复。
 - 在 Mac 上执行 `bash scripts/test-macos-launcher.sh`，覆盖本机索引、中文输入分派、截图前收起搜索框、菜单栏标题和刷新、窄屏退回列表、面板切换和旧消息清理、快捷操作、窗口布局、插件运行与权限。设置环境变量 `ARK_MENU_TEST_OUTPUT` 为绝对目录可保存日历和时间面板的合成测试图。安装 `wasm32-unknown-unknown` 后会编译并运行 Rust 示例。按[插件指南](macos-launcher-plugins.md#用-python-写插件)配置好 Python 后，执行 `ARK_LAUNCHER_PYTHON="$PWD/output/launcher-python/bin/python" bash scripts/test-macos-launcher.sh` 可同时验证 Python 示例。
 - 执行 `pnpm test:ui-components`、`pnpm --filter @t-box/api test` 以及 `pnpm --filter @t-box/api exec tsx --test ../apps/calendar/contracts/test/quick-event.test.ts ../apps/ledger/web/test/quick-bill.test.ts ../apps/ledger/web/test/recognition-access.test.ts`。
