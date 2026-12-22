@@ -32,9 +32,12 @@ enum MacReviewRequest {
 @MainActor
 final class MacReviewSession: ObservableObject {
   enum Sheet: Identifiable {
+    case issues(MacScanProgress), rescan
     case confirm, result(MacTrash.Result), details([String]), preview(MacItem), preferences, browserGuide, components
     var id: String {
       switch self {
+      case .issues: return "issues"
+      case .rescan: return "rescan"
       case .confirm: return "confirm"
       case .result: return "result"
       case .details: return "details"
@@ -57,6 +60,7 @@ final class MacReviewSession: ObservableObject {
   @Published private(set) var history = [MacPreferences.Summary]()
   @Published private(set) var elapsed: TimeInterval = 0
   @Published var sheet: Sheet?
+  @Published private(set) var returnedFromSettings = false
   @Published var areas = MacCleanupArea.defaults
   @Published var remember = false
   @Published var notice = ""
@@ -97,6 +101,7 @@ final class MacReviewSession: ObservableObject {
 
   func reset() {
     generation = UUID()
+    returnedFromSettings = false
     worker?.cancel()
     worker = nil
     previous = []
@@ -167,6 +172,23 @@ final class MacReviewSession: ObservableObject {
     else { reset() }
   }
 
+  // Returning from Settings is not consent to repeat any file operation.
+  // Offer a new read-only scan within the original account and scope only.
+  func permissionReturn() -> () -> Void {
+    let ticket = generation
+    return { [weak self] in
+      guard let self, self.generation == ticket, self.request != nil, self.report != nil,
+        self.progress == nil, !self.working else { return }
+      self.returnedFromSettings = true
+    }
+  }
+
+  func rescan(discardSelection: Bool = false) {
+    guard let request, progress == nil, !working else { return }
+    guard selection.isEmpty || discardSelection else { sheet = .rescan; return }
+    start(request, keepPath: true)
+  }
+
   func goBack() {
     guard let last = previous.popLast() else { return }
     start(last, keepPath: true)
@@ -181,6 +203,7 @@ final class MacReviewSession: ObservableObject {
   private func begin() -> (UUID, MacScanJob) {
     worker?.cancel()
     generation = UUID()
+    returnedFromSettings = false
     let current = generation
     let job = MacScanJob()
     job.onProgress = { [weak self] snapshot in

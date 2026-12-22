@@ -60,7 +60,12 @@ func checkInterface(directory: URL, fixture: URL?) async throws {
   let display = CaptureDisplay(id: CGMainDisplayID(), frame: frame, visibleFrame: frame, pixels: image.extent.size)
   let frozen = FrozenScreen(display: display, image: image, windows: [])
   var copies = [Data]()
-  owner.write = { data, _ in copies.append(data); return true }
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  owner.write = { data, type in
+    copies.append(data)
+    return CapturePasteboardWrite(to: board, data: data, type: type)
+  }
   defer { owner.reset() }
   owner.present([frozen], live: true, intent: .screenshot)
   let editor = owner.editors[0]
@@ -147,13 +152,26 @@ func checkInterface(directory: URL, fixture: URL?) async throws {
   editor.perform(.undo)
   editor.perform(.redo)
   precondition(doc.marks.count == 4)
-  editor.perform(.copy)
+  // Hit the actual SwiftUI confirmation button with a new pointer sequence,
+  // scoped to this test panel. A stale button must not block a fresh click.
+  editor.canvas.layoutSubtreeIfNeeded()
+  editor.panel.displayIfNeeded()
+  guard let bar = editor.toolbar, !bar.isHidden else { throw CaptureFailure("框选后没有编辑栏") }
+  let confirm = editor.canvas.convert(CGPoint(x: bar.frame.maxX - 48, y: bar.frame.midY), to: nil)
+  for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+    let event = NSEvent.mouseEvent(with: type, location: confirm, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.panel.windowNumber, context: nil,
+      eventNumber: 2, clickCount: 1, pressure: 1)!
+    editor.panel.sendEvent(event)
+  }
+  guard editor.busy else { throw CaptureFailure("点击确定未触发图片合成") }
   editor.perform(.copy)
   for _ in 0..<60 {
-    if !copies.isEmpty { break }
+    if !copies.isEmpty && owner.editors.isEmpty { break }
     try await Task.sleep(nanoseconds: 50_000_000)
   }
   precondition(copies.count == 1 && owner.editors.isEmpty)
+  precondition(board.data(forType: .png) == copies[0] && owner.thumbnail?.bytes == copies[0])
   let output = CaptureImage.decode(copies[0])!
   precondition(output.extent.size == doc.selection.size)
   precondition(output.pixel(at: CGPoint(x: 830, y: 1090).minus(doc.selection.origin)) == CaptureStyle.initial(.cover).color)
@@ -189,5 +207,5 @@ func checkInterface(directory: URL, fixture: URL?) async throws {
     }
   }
   print("interface · 28 live and clipboard toolbar layouts, movable recording setup and blocked ⌘C passed")
-  print("interface · capture, note, label Enter, toolbars, recording setup, cancel OCR, redaction, undo, redo and single copy passed")
+  print("interface · capture, note, label Enter, toolbars, recording setup, cancel OCR, redaction, undo, redo, confirm click and one matching copy passed")
 }

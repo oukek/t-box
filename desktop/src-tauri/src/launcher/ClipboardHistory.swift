@@ -292,15 +292,13 @@ final class ClipboardHistory: ObservableObject {
 
   // Capture already has the flat representation. Skip the observer's second read, even
   // when the user has only granted manual clipboard access.
-  func writeCapture(_ data: Data, as type: NSPasteboard.PasteboardType) -> Bool {
-    guard !data.isEmpty, type == .png || type == .string else { return false }
-    board.prepareForNewContents(with: [.currentHostOnly])
-    let written = board.setData(data, forType: type)
-    observed = board.changeCount
-    if written, enabled, store != nil, data.count <= (type == .png ? ClipboardStore.maxImage : ClipboardStore.maxText) {
+  func writeCapture(_ data: Data, as type: NSPasteboard.PasteboardType) -> CapturePasteboardWrite? {
+    guard let write = CapturePasteboardWrite(to: board, data: data, type: type) else { return nil }
+    observed = write.change
+    if enabled, store != nil, data.count <= (type == .png ? ClipboardStore.maxImage : ClipboardStore.maxText) {
       capture(data, type, text: type == .string ? String(data: data, encoding: .utf8) : nil)
     }
-    return written
+    return write
   }
 
   func copy() {

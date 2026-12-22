@@ -31,6 +31,8 @@ struct MacReviewSheet: View {
     case .confirm: return "确认移入废纸篓"
     case .result(let result): return result.stopped ? "已停止处理" : result.failures.isEmpty ? "处理完成" : "部分项目未处理"
     case .details: return "需要注意"
+    case .issues: return "扫描未覆盖的内容"
+    case .rescan: return "重新扫描当前范围？"
     case .preview(let item): return item.name
     case .preferences: return "选择扫描范围"
     case .components: return tool == .clean ? "仅查看占用" : "关联的服务和扩展"
@@ -82,7 +84,17 @@ struct MacReviewSheet: View {
         .fixedSize(horizontal: false, vertical: true)
       Text("移入废纸篓后仍占用磁盘。可在访达中放回，清空后无法直接恢复。").foregroundColor(.secondary)
         .fixedSize(horizontal: false, vertical: true)
-      if !outcome.failures.isEmpty { reasons(outcome.failures) }
+      if !outcome.failures.isEmpty { reasons(outcome.access.details + outcome.failures) }
+    case .issues(let progress):
+      Text(verbatim: progress.summary).font(.headline)
+      reasons(progress.reasons)
+      if model.returnedFromSettings {
+        Text("如已调整权限，请按原范围重新扫描。若系统提示重新打开方舟，请先保存工作。")
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+    case .rescan:
+      Text("重新扫描会清除当前 \(model.selection.count) 项勾选，不会移动或删除文件。")
+        .fixedSize(horizontal: false, vertical: true)
     case .details(let issues): reasons(issues)
     case .preferences:
       ScrollView {
@@ -166,6 +178,12 @@ struct MacReviewSheet: View {
     }.frame(minHeight: 45, idealHeight: min(225, CGFloat(text.count) * 38))
   }
 
+  private func accessActions(_ issues: MacFileAccessIssues) -> some View {
+    ForEach(issues.panes) { pane in
+      Button(pane.title) { MacSettings.open(pane, onReturn: model.permissionReturn()) }
+    }
+  }
+
   @ViewBuilder private var actions: some View {
     switch sheet {
     case .confirm:
@@ -181,12 +199,26 @@ struct MacReviewSheet: View {
         model.setScope(areas, remember: remember)
         model.start(.cleanup(areas))
       }.buttonStyle(LauncherButtonStyle(primary: true)).disabled(areas.isEmpty)
-    case .result:
-      Button("查看废纸篓") { _ = NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")) }
+    case .result(let outcome):
+      if outcome.access.panes.isEmpty {
+        Button("查看废纸篓") { _ = NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")) }
+      } else {
+        accessActions(outcome.access)
+      }
       Spacer()
       Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+    case .issues(let progress):
+      accessActions(progress.access)
+      Spacer()
+      Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+      if model.returnedFromSettings {
+        Button("重新扫描") { model.rescan() }.buttonStyle(LauncherButtonStyle(primary: true))
+      }
+    case .rescan:
+      Spacer()
+      Button("保留选择") { dismiss() }.keyboardShortcut(.cancelAction)
+      Button("重新扫描") { model.rescan(discardSelection: true) }.buttonStyle(LauncherButtonStyle(primary: true))
     case .details:
-      Button("检查文件权限") { MacSettings.open(.files) }
       Spacer()
       Button("知道了") { dismiss() }.keyboardShortcut(.cancelAction)
     case .preview(let item):
@@ -194,7 +226,7 @@ struct MacReviewSheet: View {
       Spacer()
       Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
     case .components:
-      if tool == .applications { Button("登录项与扩展") { MacSettings.loginItems() } }
+      if tool == .applications { Button(MacSettings.Pane.login.title) { MacSettings.open(.login, reviewing: true) } }
       Spacer()
       Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
     case .browserGuide:

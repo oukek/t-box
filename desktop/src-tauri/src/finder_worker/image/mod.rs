@@ -4,7 +4,9 @@ mod jpeg;
 mod png;
 mod quality;
 
-use super::{files, Failure, Output, Progress, Result, CANCELLED, CHANGED, LIMIT, UNSAFE};
+use super::{
+    files, Failure, Output, Progress, Result, ACCESS_DENIED, CANCELLED, CHANGED, LIMIT, UNSAFE,
+};
 use std::{
     fs,
     io::{Read, Write},
@@ -33,7 +35,7 @@ pub fn optimize(paths: Vec<PathBuf>, progress: &mut Progress) -> Result<Output> 
                 result.paths.push(out);
             }
             Ok(None) => result.unchanged += 1,
-            Err(error) if error.0 == CANCELLED.0 => {
+            Err(CANCELLED) => {
                 if result.paths.is_empty() {
                     return Err(CANCELLED);
                 }
@@ -41,12 +43,20 @@ pub fn optimize(paths: Vec<PathBuf>, progress: &mut Progress) -> Result<Output> 
                 break;
             }
             Err(error) => {
+                if error == ACCESS_DENIED {
+                    result.access_denied += 1;
+                }
                 result.skipped += 1;
                 last_error = Some(error);
             }
         }
     }
-    if result.skipped == paths.len() {
+    if result.access_denied == paths.len() {
+        return Err(ACCESS_DENIED);
+    }
+    // A mixed batch may have no output at all. Keep the denial count instead
+    // of letting the last malformed image erase the permission guidance.
+    if result.skipped == paths.len() && result.access_denied == 0 {
         return Err(last_error.unwrap_or(INVALID));
     }
     Ok(result)

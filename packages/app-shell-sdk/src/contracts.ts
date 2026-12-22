@@ -17,10 +17,24 @@ export interface QuickPreview {
 
 export type ShellPanelApi = Pick<AppClient['api'], 'request' | 'invoke'>
 
+/** Optional activity owned by a compiled provider. All times are device epoch milliseconds. */
+export interface ShellPanelActivity {
+  id: string
+  title: string
+  detail: string
+  startsAt?: number
+  endsAt: number
+  remindAt?: number
+  action?: string
+  remainingMs?: number
+}
+
 /** A bundled provider may run before its window opens. Remote manifests cannot appoint providers. */
 export interface ShellSearchPanel {
   /** Explicit opt-in. This also exposes the panel before a window opens. */
   menu?: PanelMenu
+  /** Only a built-in provider may participate in a default stack or passive refresh. */
+  islandRole?: 'schedule' | 'tasks' | 'notes' | 'focus'
   /** Show a local empty-query panel on selection, before the app has a window. */
   previewOnSelect?: boolean
   /** Leave keyword + arguments to the existing quick action / content search. */
@@ -34,6 +48,11 @@ export interface ShellSearchPanel {
     signal: AbortSignal
     api?: ShellPanelApi
     memory: Map<string, string>
+    /**
+     * Weak key for retrying an unacknowledged write after reopening the same detail
+     * panel. It is discarded on revocation, provider replacement and account change.
+     */
+    retryScope?: object
     storage?: {
       get(key: string): Promise<unknown>
       set(key: string, value: unknown): Promise<void>
@@ -41,6 +60,9 @@ export interface ShellSearchPanel {
     }
   }): Promise<{
     panel: SearchPanel
+    activity?: ShellPanelActivity
+    /** Only released after a matching user-initiated close action on this ticket. */
+    externalLinks?: Record<string, string>
     /** A local first frame may be followed by a single refresh of this still-current session. */
     refresh?: Promise<void>
     accepted?(action: string): Promise<void>

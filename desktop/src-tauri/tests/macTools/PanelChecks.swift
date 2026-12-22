@@ -143,6 +143,9 @@ extension MacToolChecks {
     for term in ["ZIP", "压缩", "解压", "压缩图片", "新建文件", "访达右键", "剪切"] {
       precondition(LauncherItem.search(term, in: matches, recent: []).first?.id == MacTool.finder.id)
     }
+    for term in ["系统权限", "磁盘权限", "完全磁盘访问权限", "全盘访问", "磁盘全权限", "文件与文件夹", "授权"] {
+      precondition(LauncherItem.search(term, in: matches, recent: []).first?.id == MacTool.permissions.id)
+    }
     precondition(MacTool(command: "machine:anything") == nil)
     if let output = ProcessInfo.processInfo.environment["ARK_MAC_TOOLS_PREVIEWS"] {
       let folder = URL(fileURLWithPath: output, isDirectory: true)
@@ -165,6 +168,33 @@ extension MacToolChecks {
         try await render(MacToolsRoot(hub: hub), directory: folder, file: page.rawValue,
           size: CGSize(width: 934, height: 650), dark: false)
       }
+      let permissions = MacPermissionsView(finder: finder, trash: hub.trash, inspect: {
+        MacPermissionSnapshot(disk: .restricted, states: [.photos: "部分照片", .microphone: "未允许", .screen: "可录制"])
+      })
+      for dark in [true, false] {
+        try await render(permissions, directory: folder, file: dark ? "permissions-narrow" : "permissions",
+          size: dark ? CGSize(width: 530, height: 395) : CGSize(width: 720, height: 870), dark: dark)
+        let guide = MacPermissionGuide(pane: dark ? .microphone : .disk, reviewing: false,
+          app: URL(fileURLWithPath: "/Applications/T方舟.app"), moved: {}, reopen: {}, done: {})
+        let fit = NSHostingView(rootView: guide).fittingSize
+        precondition(fit.width == 284 && fit.height <= 385 && fit.height > 140)
+        try await render(guide, directory: folder, file: dark ? "guide-mic" : "guide-disk",
+          size: CGSize(width: fit.width + 20, height: fit.height + 20), dark: dark)
+      }
+      var partial = MacScanProgress()
+      let home = FileManager.default.homeDirectoryForCurrentUser
+      for component in ["Library/Mail", "Downloads/示例"] {
+        let path = home.appendingPathComponent(component)
+        partial.skip(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM)), at: path, otherwise: "不可读")
+      }
+      partial.skip("跳过链接、挂载点或云端占位文件")
+      let scope = group.appendingPathComponent("review")
+      try write("sample", scope.appendingPathComponent("demo"))
+      hub.review.start(.files(.space, [scope]))
+      try await until("Preview scan timed out") { hub.review.report != nil }
+      hub.review.permissionReturn()()
+      try await render(MacReviewSheet(model: hub.review, sheet: .issues(partial), tool: .space),
+        directory: folder, file: "scan-issues", size: CGSize(width: 518, height: 480), dark: false)
       performance.listen(seed, nil)
       hub.reset()
     }

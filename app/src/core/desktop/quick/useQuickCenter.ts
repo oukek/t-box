@@ -16,9 +16,11 @@ import { createPanelSession } from '../../search-panels/session'
 import { currentPanelSource, panelSources } from '../../search-panels/sources'
 import { identity } from '../../session'
 import { currentSearchApplication, resolveSearchResult, searchApplications } from '../applicationSearch'
+import { acceptIslandFiles, islandAction, islandLiveState } from './islandActions'
+import { createIslandPanels, islandCatalog } from './islandPanels'
 import { menuBarCatalog, resolveMenuBar } from './menuBar'
 import { entries, fillDefaultKeys, formatKey, readPreferences, visibleEntry } from './model'
-import { bridge, panelFor, quickPanels } from './panel'
+import { bridge, panelFor, quickPanels, syncMacPermissions } from './panel'
 import { panelEntry } from './panelEntry'
 import { quickQueries } from './query'
 
@@ -81,6 +83,26 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
   window.addEventListener('ark:day-changed', dayChanged)
   const hasMenuPanels = computed(() => nativeCommands.value.some((row) => row.id === 'launcher' && row.menuPanels === true))
   const menuCatalog = computed(() => menuBarCatalog(panelSources.value, nativeCommands.value))
+  const hasIsland = computed(() => nativeCommands.value.some((row) => row.id === 'island'))
+  // Progress is a separate, coalesced stream. It must never rebuild status items or rebind shortcuts.
+  watch([scope, hasIsland], ([current, enabled], _, cleanup) => {
+    if (!current || !enabled) {
+      return
+    }
+    let pending: ReturnType<typeof setTimeout> | undefined
+    const stop = watch(islandLiveState, () => {
+      pending ??= setTimeout(() => {
+        pending = undefined
+        if (current === scope.value && hasIsland.value) {
+          void bridge?.postMessage({ method: 'islandLive', scope: current, ...islandLiveState() }).catch(() => {})
+        }
+      }, 100)
+    }, { immediate: true })
+    cleanup(() => {
+      clearTimeout(pending)
+      stop()
+    })
+  })
   const payload = computed(() => {
     const keys: Record<string, string> = {}
     const menu = { ...prefs.value.menu }
@@ -116,12 +138,20 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
       keys,
       menu,
       menuBar: resolveMenuBar(menuCatalog.value, prefs.value.menuBar),
+      ...(hasIsland.value && { island: islandCatalog(panelSources.value) }),
       rows: items.filter((row) => visible.has(row.id)),
       additional: items.filter((row) => !visible.has(row.id)),
     }
   })
   let serial = 0
-  let pending: { id: string, old?: string } | undefined
+  const pending = new Map<string, string | undefined>()
+  function applyDefaults() {
+    // A command refresh can arrive before a user-initiated clear is acknowledged.
+    const migrated = fillDefaultKeys(prefs.value, rows.value.filter((row) => !pending.has(row.id)))
+    if (migrated) {
+      pending.set(migrated.id, migrated.old)
+    }
+  }
   function save() {
     localStorage.setItem(storageKey.value, JSON.stringify(prefs.value))
   }
@@ -134,17 +164,23 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
       notice.value = '最多可配置 64 个全局快捷键'
       return
     }
-    if (prefs.value.keys[id] === key) {
+    if (prefs.value.keys[id] === key && !failures.value.includes(id)) {
       return
     }
-    pending = { id, old: prefs.value.keys[id] }
+    if (!pending.has(id)) {
+      pending.set(id, prefs.value.keys[id])
+    }
+    if (prefs.value.keys[id] === key) {
+      void sync(payload.value)
+      return
+    }
     if (key) {
       prefs.value.keys[id] = key
     } else {
       delete prefs.value.keys[id]
     }
   }
-  watch(payload, async (data) => {
+  async function sync(data: typeof payload.value) {
     if (!data.scope || !bridge) {
       return
     }
@@ -155,32 +191,33 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
         return
       }
       failures.value = failed
-      const change = pending
-      pending = undefined
-      if (change && failed.includes(change.id)) {
-        if (change.old) {
-          prefs.value.keys[change.id] = change.old
-        } else {
-          delete prefs.value.keys[change.id]
+      for (const [id, old] of pending) {
+        if (failed.includes(id)) {
+          if (old) {
+            prefs.value.keys[id] = old
+          } else {
+            delete prefs.value.keys[id]
+          }
+          notice.value = '系统或其他软件已占用这个组合键，请换一个或解除占用后重试'
+        } else if (rows.value.some((row) => row.id === id && row.defaultKey)) {
+          const disabled = new Set(prefs.value.unbound)
+          if (prefs.value.keys[id]) {
+            disabled.delete(id)
+          } else {
+            disabled.add(id)
+          }
+          prefs.value.unbound = [...disabled]
         }
-        notice.value = '系统或其他软件已占用这个组合键，请换一个'
       }
-      if (change && !failed.includes(change.id) && rows.value.some((row) => row.id === change.id && row.defaultKey)) {
-        const disabled = new Set(prefs.value.unbound)
-        if (prefs.value.keys[change.id]) {
-          disabled.delete(change.id)
-        } else {
-          disabled.add(change.id)
-        }
-        prefs.value.unbound = [...disabled]
-      }
+      pending.clear()
       save()
     } catch {
-      if (ticket === serial) {
+      if (ticket === serial && scope.value === data.scope) {
         notice.value = '快捷中心配置未能保存，请重试'
       }
     }
-  })
+  }
+  watch(payload, sync)
   async function loginItem(enabled?: boolean) {
     if (checking.value) {
       return
@@ -197,6 +234,20 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
   function refreshStartup() {
     if (settings.value) {
       void loginItem()
+      if (tab.value === '全局快捷键') {
+        loadCommands()
+      }
+    }
+  }
+  async function keyboardSettings() {
+    const current = scope.value
+    try {
+      if (await bridge?.postMessage<boolean>({ method: 'keyboardSettings', scope: current })) {
+        return
+      }
+    } catch { /* The user can still navigate manually. */ }
+    if (current === scope.value) {
+      notice.value = '请在系统设置 → 键盘 → 键盘快捷键 → 输入法中检查「选择上一个输入法」的快捷键。'
     }
   }
   async function openMacTools() {
@@ -223,6 +274,17 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
       if (current === scope.value) {
         notice.value = '暂时无法打开截图与录屏设置，请稍后再试'
       }
+    }
+  }
+  async function islandSettings() {
+    const current = scope.value
+    try {
+      if (await bridge?.postMessage<boolean>({ method: 'islandSettings', scope: current })) {
+        return
+      }
+    } catch { /* The display may have changed since command discovery. */ }
+    if (scope.value === current) {
+      notice.value = '请在带刘海的内建屏幕上退出全屏或取景后重试'
     }
   }
   window.addEventListener('focus', refreshStartup)
@@ -297,6 +359,26 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
       ...(hint && { document: { width: size?.width ?? hint.width, height: size?.height ?? hint.height, remember: !size } }),
     })
   }
+  async function openPanelTarget(appId: string, params: Record<string, string>, quick: boolean) {
+    const current = scope.value
+    const row = rows.value.find((entry) => entry.appId === appId && entry.input)
+    if (quick && row) {
+      run(row, undefined, params)
+    } else {
+      await openApplication({ appId, params })
+      if (current === scope.value) {
+        await bridge?.postMessage({ method: 'show' })
+      }
+    }
+  }
+  const island = createIslandPanels({
+    sources: () => scope.value && hasIsland.value ? panelSources.value : [],
+    open: openPanelTarget,
+    refresh(slot) {
+      void bridge?.postMessage({ method: 'refreshPanel', surface: 'island', slot, scope: scope.value }).catch(() => {})
+    },
+  })
+  watch([panelSources, hasIsland], island.prune, { flush: 'sync' })
   const createSurface = (surface: 'menu' | 'search') => createPanelSession({
     surface,
     current: (source) => !!scope.value && currentPanelSource(source),
@@ -306,15 +388,7 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     saveFailed() {
       void bridge?.postMessage({ method: 'panelSaveFailed', surface, scope: scope.value }).catch(() => {})
     },
-    async open(appId, params, quick) {
-      const row = rows.value.find((entry) => entry.appId === appId && entry.input)
-      if (quick && row) {
-        run(row, undefined, params)
-      } else {
-        await openApplication({ appId, params })
-        await bridge?.postMessage({ method: 'show' })
-      }
-    },
+    open: openPanelTarget,
     // AppKit writes the pasteboard inside the user gesture before acknowledging the action.
     async copy() {
       throw new DOMException('未收到系统剪贴板确认', 'NotAllowedError')
@@ -334,6 +408,9 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
       return false
     }
     switch (method) {
+      case 'island': return hasIsland.value && island.query(id, term)
+      case 'islandAction': return hasIsland.value && islandAction(id, term)
+      case 'islandFiles': return hasIsland.value && acceptIslandFiles(term)
       case 'captureTranslation': return translation.run(id, term)
       case 'cancelTranslation':
         translation.clear(id)
@@ -401,10 +478,12 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     queries.clear()
     searchPanel.clear()
     menuPanel.clear()
+    island.clear()
     nativeCommands.value = []
+    syncMacPermissions('', [])
     quickPanels.value = []
     settings.value = false
-    pending = undefined
+    pending.clear()
     notice.value = ''
     failures.value = []
     scope.value = ''
@@ -419,7 +498,7 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     quickPanels.value = quickPanels.value.filter((current) =>
       rows.value.some((row) => row.appId === current.appId && row.action === current.action))
     if (nativeCommands.value.length) {
-      fillDefaultKeys(prefs.value, rows.value)
+      applyDefaults()
     }
     if (!appCatalog.stale && appCatalog.verifiedAccount === identity.user?.id && identity.user) {
       for (const id of Object.keys(prefs.value.keys)) {
@@ -440,16 +519,22 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     void bridge?.postMessage<(Entry & { disabled?: boolean })[]>({ method: 'commands', scope: ownerScope }).then((commands) => {
       if (request === requestNumber && scope.value === ownerScope && Array.isArray(commands)) {
         nativeCommands.value = commands.filter((row) => !row.disabled)
+        syncMacPermissions(ownerScope, nativeCommands.value)
         for (const id of Object.keys(prefs.value.keys)) {
           if (id.startsWith('plugin:') && !commands.some((item) => item.id === id)) {
             delete prefs.value.keys[id]
           }
         }
-        fillDefaultKeys(prefs.value, rows.value)
+        applyDefaults()
       }
     }).catch(() => {})
   }
   watch(scope, loadCommands, { immediate: true })
+  watch(tab, (current) => {
+    if (current === '全局快捷键' && settings.value) {
+      loadCommands()
+    }
+  })
   window.addEventListener('ark-account-leaving', resetScope)
   window.addEventListener('ark:commands-changed', loadCommands)
   const onClose = (event: Event) => close((event as CustomEvent<string>).detail)
@@ -466,5 +551,5 @@ export function useQuickCenter(windows: () => AppWindow[], launch: (appId: strin
     window.removeEventListener('ark:quick-close', onClose)
     window.removeEventListener('ark:quick-settings', configure)
   })
-  return { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, bind }
+  return { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, hasIsland, islandSettings, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, keyboardSettings, bind }
 }

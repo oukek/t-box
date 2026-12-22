@@ -22,6 +22,7 @@ final class FinderController: NSObject, ObservableObject {
   @Published private(set) var progress: Double?
   @Published private(set) var cancelling = false
   var openSettings: (() -> Void)?
+  var openPermissions: (() -> Void)?
   var canConfigure: Bool { mailbox != nil }
   var active: Bool { !working.isEmpty }
 
@@ -66,19 +67,23 @@ final class FinderController: NSObject, ObservableObject {
   }
 
   func manage() {
+    let window = NSApp.keyWindow ?? NSApp.mainWindow
+    let open: () -> Void = { [weak self, weak window] in
+      MacSettings.open(.finder, from: window) { [weak self] in self?.refresh() }
+    }
     guard canConfigure, !openingSettings else { return }
     guard !FIFinderSyncController.isExtensionEnabled else {
-      FIFinderSyncController.showExtensionManagementInterface()
+      open()
       return
     }
     openingSettings = true
     let current = scope
-    Task { [weak self] in
+    Task { [weak self, weak window] in
       let registered = await Task.detached { FinderRegistration.register() }.value
       guard let self else { return }
       self.openingSettings = false
-      guard self.scope == current else { return }
-      FIFinderSyncController.showExtensionManagementInterface()
+      guard self.scope == current, let window, window.isVisible, !window.isMiniaturized else { return }
+      open()
       if !registered {
         self.fail(FinderIssue("如果列表里没有方舟，请移入「应用程序」后重新打开"))
       }
@@ -196,7 +201,10 @@ final class FinderController: NSObject, ObservableObject {
           }, dismiss: "取消", ignore: {})
       case .failure(let issue as FinderFiles.Partial):
         self.clipboard.finish(plan)
-        self.completed("仅完成 \(issue.completed.count) / \(issue.total) 项，其余原件已保留", issue.completed)
+        let heading = "仅完成 \(issue.completed.count) / \(issue.total) 项，其余原件已保留"
+        if issue.denied {
+          self.accessNotice(heading, "访问受限，已停止处理。请检查源文件和目标文件夹。", completed: issue.completed)
+        } else { self.completed(heading, issue.completed) }
       case .failure(let error): self.fail(error)
       }
       self.end()
@@ -234,6 +242,10 @@ final class FinderController: NSObject, ObservableObject {
     let count = output.paths.count
     let heading = output.cancelled ? "已停止压缩，完成 " + String(count) + " 张"
       : count == 0 ? "已保留原图" : "已压缩 " + String(count) + " 张，节省 " + MacUnits.size(output.saved)
+    if output.accessDenied > 0 {
+      accessNotice(heading, "跳过 \(output.skipped) 张，其中 \(output.accessDenied) 张访问受限。原图已保留。", completed: output.urls)
+      return
+    }
     let detail = output.skipped > 0 ? "跳过 " + String(output.skipped) + " 张无法处理的图片，原图已保留"
       : count == 0 ? "继续压缩会影响画质或不能明显减小体积"
       : output.unchanged > 0 ? "另有 " + String(output.unchanged) + " 张无需压缩，已保留原图" : "副本已存至原图旁，原图未更改"
@@ -250,8 +262,20 @@ final class FinderController: NSObject, ObservableObject {
       perform: { NSWorkspace.shared.activateFileViewerSelecting(urls) }, dismiss: "完成", ignore: {})
   }
 
+  private func accessNotice(_ heading: String, _ detail: String, completed: [URL] = []) {
+    notice.present(symbol: "lock", heading: heading, detail: detail,
+      action: "系统权限", perform: { [weak self] in self?.openPermissions?() },
+      dismiss: completed.isEmpty ? "关闭" : "在访达中显示", ignore: {
+        if !completed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(completed) }
+      })
+  }
+
   private func fail(_ error: Error) {
     if error is CancellationError { return }
+    if FinderIssue.accessDenied(error) {
+      accessNotice("文件访问受限", (error as? FinderIssue)?.message ?? "请检查原文件和目标文件夹的读写权限")
+      return
+    }
     notice.present(symbol: "exclamationmark.triangle", heading: "未能完成访达操作",
       detail: (error as? FinderIssue)?.message ?? "请检查文件是否可用以及读写权限",
       action: "访达设置", perform: { [weak self] in self?.openSettings?() }, dismiss: "关闭", ignore: {})

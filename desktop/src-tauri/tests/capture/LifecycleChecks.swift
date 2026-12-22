@@ -9,7 +9,12 @@ func checkCaptureLifecycle() async throws {
   owner.select(owner: key)
   defer { owner.reset() }
   var copies = [Data]()
-  owner.write = { bytes, _ in copies.append(bytes); return true }
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  owner.write = { data, type in
+    copies.append(data)
+    return CapturePasteboardWrite(to: board, data: data, type: type)
+  }
   let image = drawMovieSource()
   let frame = CGRect(x: 70, y: 90, width: 641, height: 359)
   let display = CaptureDisplay(id: CGMainDisplayID(), frame: frame, visibleFrame: frame, pixels: image.extent.size)

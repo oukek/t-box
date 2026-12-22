@@ -13,7 +13,7 @@ import { useWindowChrome } from './useWindowChrome'
 
 const props = defineProps<{ topbar?: HTMLElement | null, windows: AppWindow[], launch: (id: string) => void }>()
 useWindowChrome(() => props.topbar)
-const { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, bind } = useQuickCenter(() => props.windows, props.launch)
+const { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, hasIsland, islandSettings, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, keyboardSettings, bind } = useQuickCenter(() => props.windows, props.launch)
 const sizing = ref('')
 const documentRow = computed(() => documents.value.find((row) => row.id === sizing.value))
 const tabs = computed(() => (['通用', '菜单栏', '弹窗内容', '全局快捷键'] as const).filter((name) => name !== '菜单栏' || hasMenuPanels.value))
@@ -135,6 +135,18 @@ function move(id: string, step: number) {
             <button class="button" @click="openMacTools">打开 Mac 工具</button>
           </div>
         </div>
+        <div v-if="hasIsland" class="quick-launcher-settings">
+          <div>
+            <strong>方舟灵动岛</strong>
+            <p>在内建屏幕的刘海处悬停查看摘要，点按展开。可更换板块、快捷操作或关闭灵动岛。</p>
+          </div>
+          <div>
+            <button class="button" @click="tab = '全局快捷键'">
+              {{ failures.includes('island') ? '快捷键冲突，重新设置' : formatKey(prefs.keys.island) || '设置快捷键' }}
+            </button>
+            <button class="button" @click="islandSettings">自定灵动岛</button>
+          </div>
+        </div>
         <div v-if="hasCapture" class="quick-launcher-settings">
           <div>
             <strong>截图与录屏</strong>
@@ -214,13 +226,28 @@ function move(id: string, step: number) {
             <button aria-label="下移" @click="move(row.id, 1)">↓</button>
           </template>
         </template>
-        <button
-          v-else
-          class="record"
-          :class="{ listening: recording === row.id }"
-          :disabled="row.id === 'menu' && !prefs.enabled"
-          @click="recording = row.id"
-        >{{ recording === row.id ? '请按组合键' : failures.includes(row.id) ? '已冲突，重录' : formatKey(prefs.keys[row.id]) || '录入' }}</button>
+        <template v-else>
+          <template v-if="row.id === 'launcher' && row.defaultKey">
+            <button
+              v-if="row.systemUsesDefaultKey && prefs.keys[row.id] === row.defaultKey"
+              class="shortcut-help"
+              :title="'macOS 也在使用 ' + formatKey(row.defaultKey) + '，点击检查输入法快捷键'"
+              @click="keyboardSettings"
+            >检查系统快捷键</button>
+            <button
+              v-if="prefs.keys[row.id] !== row.defaultKey || failures.includes(row.id)"
+              class="shortcut-help"
+              @click="bind(row.id, row.defaultKey)"
+            >{{ failures.includes(row.id) && prefs.keys[row.id] === row.defaultKey ? '重试' : '使用' }} {{ formatKey(row.defaultKey) }}</button>
+          </template>
+          <button
+            class="record"
+            :class="{ listening: recording === row.id }"
+            :disabled="row.id === 'menu' && !prefs.enabled"
+            :aria-label="'录入 ' + row.title + ' 快捷键'"
+            @click="recording = row.id"
+          >{{ recording === row.id ? '请按组合键' : failures.includes(row.id) ? '已冲突，重录' : formatKey(prefs.keys[row.id]) || '录入' }}</button>
+        </template>
         <button
           v-if="tab === '全局快捷键' && prefs.keys[row.id]"
           :aria-label="'清除 ' + row.title"
@@ -310,6 +337,7 @@ function move(id: string, step: number) {
 }
 .quick-row {
   border-top: 1px solid var(--border, #8883);
+  flex-wrap: wrap;
 }
 .quick-row strong {
   margin-right: auto;
@@ -330,6 +358,10 @@ function move(id: string, step: number) {
 .quick-row .record {
   min-width: 86px;
   border-color: #8885;
+}
+.quick-row .shortcut-help {
+  color: var(--accent, #16877e);
+  font-size: 13px;
 }
 .quick-row [aria-pressed='true'] {
   color: #cf8912;

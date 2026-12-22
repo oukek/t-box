@@ -1,6 +1,7 @@
 import type { SearchPanelNode } from '@t-box/app-contracts'
 import type { ShellSearchPanel } from '@t-box/app-shell-sdk'
 import { commonTimezones, validTimezone } from '@t-box/time-contracts'
+import { focusPanel } from './focusPanel'
 
 function zoneName(zone: string) {
   return commonTimezones.find(({ value }) => zone === value)?.label ?? zone.split('/').at(-1)!.replaceAll('_', ' ').slice(0, 48)
@@ -16,13 +17,20 @@ function zoneId(value: unknown) {
 
 export const timePanel: ShellSearchPanel = {
   previewOnSelect: true,
+  usesApi: true,
+  islandRole: 'focus',
   menu: {
+    island: { label: '专注计时', symbol: 'timer' },
     titles: [
       { id: 'time', label: '时分', format: 'HH:mm' },
       { id: 'seconds', label: '时分秒', format: 'HH:mm:ss' },
     ],
   },
-  async render({ query, storage }) {
+  async render(request) {
+    if (request.surface === 'island') {
+      return focusPanel(request)
+    }
+    const { query, storage } = request
     const local = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'
     const saved = await storage?.get('time.clocks.v1').catch(() => undefined)
     const zones = Array.isArray(saved) && saved.length <= 12 ? saved : ['America/New_York', 'Europe/London', 'Asia/Tokyo']

@@ -15,19 +15,32 @@ protocol CaptureActivity: AnyObject {
 @MainActor
 final class CaptureController: NSObject, CaptureEditorDelegate {
   var translation: TranslationRequest?
-  var write: ((Data, NSPasteboard.PasteboardType) -> Bool)?
+  var write: ((Data, NSPasteboard.PasteboardType) -> CapturePasteboardWrite?)?
   var recoveryChanged: ((Bool) -> Void)?
+  var visibilityChanged: ((Bool) -> Void)?
+  private func publishVisibility() {
+    // Teardown and handoff (freeze → editor → recording) can happen in one run-loop turn.
+    if screenTask != nil || !editors.isEmpty || activity != nil || countdown != nil {
+      visibilityChanged?(true)
+    } else {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.screenTask == nil, self.editors.isEmpty, self.activity == nil, self.countdown == nil else { return }
+        self.visibilityChanged?(false)
+      }
+    }
+  }
   private(set) var settings: CaptureSettings?
   private(set) var generation = 0
-  var activity: CaptureActivity?
+  var activity: CaptureActivity? { didSet { publishVisibility() } }
   var history: CaptureHistory?
   var thumbnail: CaptureThumbnail?
   var savePanel: NSSavePanel?
   var message: CapturePanel?
-  var countdown: CaptureCountdown?
-  var editors = [CaptureEditor]()
+  var countdown: CaptureCountdown? { didSet { publishVisibility() } }
+  var editors = [CaptureEditor]() { didSet { publishVisibility() } }
+  var resumeRecordingSetup: (() -> Void)?
   var pins = [UUID: PinnedCapture]()
-  var screenTask: Task<Void, Never>?
+  var screenTask: Task<Void, Never>? { didSet { publishVisibility() } }
   private var permissionWatch: Timer?
   private var hasScreenSession = false
   var archive: MovieArchive?
@@ -205,6 +218,7 @@ final class CaptureController: NSObject, CaptureEditorDelegate {
     else if let message { message.makeKeyAndOrderFront(nil) }
     else if let countdown { countdown.panel.orderFrontRegardless() }
     else if let activity { activity.raise() }
+    else if let resumeRecordingSetup { resumeRecordingSetup() }
     else if let editor = editors.first(where: { $0.canvas.active }) {
       if !editor.busy { editor.panel.makeKeyAndOrderFront(nil) }
     }
@@ -219,6 +233,7 @@ final class CaptureController: NSObject, CaptureEditorDelegate {
     countdown?.invalidate()
     countdown = nil
     hasScreenSession = false
+    resumeRecordingSetup = nil
     permissionWatch?.invalidate()
     permissionWatch = nil
     for editor in editors { editor.close() }
@@ -250,7 +265,8 @@ final class CaptureController: NSObject, CaptureEditorDelegate {
     pin.orderFrontRegardless()
   }
 
-  func writeCapture(_ data: Data, type: NSPasteboard.PasteboardType) -> Bool {
-    settings != nil && write?(data, type) == true
+  func publishCapture(_ data: Data, type: NSPasteboard.PasteboardType) -> CapturePasteboardWrite? {
+    guard settings != nil else { return nil }
+    return write?(data, type)
   }
 }

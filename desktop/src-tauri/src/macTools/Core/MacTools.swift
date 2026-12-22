@@ -6,7 +6,7 @@ enum MacTool: String, CaseIterable, Identifiable {
   case monitor, network, hardware
   case space, large, duplicates, photos
   case clean, applications, startup, finder
-  case privacy, protection
+  case privacy, protection, permissions
 
   var id: String { "machine:" + rawValue }
   var provider: String { "@" + rawValue }
@@ -30,6 +30,7 @@ enum MacTool: String, CaseIterable, Identifiable {
     case .startup: return ("启动项", "power", ["开机启动","启动项管理","后台服务","登录项","自启动","startup"])
     case .finder: return ("访达右键", "cursorarrow.click.2", ["压缩图片","图片压缩","压缩 PNG","压缩 JPEG","右键","右键菜单","新建文件","剪切","粘贴","压缩","压缩文件","打包","打包 ZIP","干净 ZIP","解压","解压 ZIP","ZIP","Finder 右键","Finder Sync"])
     case .privacy: return ("浏览器隐私", "globe", ["浏览器清理","隐私清理","浏览记录","Cookie","清理历史记录"])
+    case .permissions: return ("系统权限", "lock.shield", ["权限","权限管理","磁盘权限","完全磁盘访问权限","全盘访问","磁盘全权限","文件与文件夹","文件权限","授权","permissions"])
     case .protection: return ("隐私保护", "hand.raised", ["摄像头","麦克风","设备保护","隐私记录","privacy"])
     }
   }
@@ -38,7 +39,7 @@ enum MacTool: String, CaseIterable, Identifiable {
     ("实时状态", [.monitor, .network, .hardware]),
     ("空间管理", [.space, .large, .duplicates, .photos, .clean]),
     ("应用管理", [.applications, .startup, .finder]),
-    ("隐私保护", [.privacy, .protection]),
+    ("隐私保护", [.permissions, .privacy, .protection]),
   ]
 
   var showsPreview: Bool { self == .monitor || self == .network || self == .hardware || self == .space }

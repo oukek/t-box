@@ -4,7 +4,7 @@ export type SearchPanelNode =
   { kind: 'grid', columns: number, children: SearchPanelNode[] } |
   { kind: 'clock', text: string, zone: string, style?: 'title' | 'body' } |
   { kind: 'text', text: string, style?: 'body' | 'caption' | 'title' | 'accent' } |
-  { kind: 'button', text: string, action: string, detail?: string, marked?: boolean, style?: 'quiet' | 'accent' | 'primary' | 'key' } |
+  { kind: 'button', text: string, action: string, icon?: 'left' | 'right', detail?: string, marked?: boolean, style?: 'quiet' | 'accent' | 'primary' | 'key' } |
   { kind: 'result' | 'item', text: string, value: string, action?: string, checked?: boolean } |
   { kind: 'field', id: string, text: string, value?: string }
 
@@ -21,7 +21,9 @@ export interface SearchPanel {
   alternate?: string
 }
 export interface SearchPanelRequest {
-  surface?: 'menu' | 'search'
+  surface?: 'menu' | 'search' | 'island'
+  /** A passive activity request is reserved for compiled shell providers. */
+  size?: 'compact' | 'detail' | 'activity'
   query: string
   action?: string
   fields: Record<string, string>
@@ -33,6 +35,10 @@ export type MenuBarTitle = { id: string, label: string } & (
 )
 export interface PanelMenu {
   titles?: readonly MenuBarTitle[]
+  /** A title opens only its provider, anchored to that title. */
+  standalone?: boolean
+  /** Data-only, user-selectable widget. Does not grant access to native services. */
+  island?: { label: string, symbol: 'calendar' | 'timer' | 'checklist' | 'note' | 'chart' | 'widget' }
 }
 
 // This is the complete grammar shared with the Mac status formatter and settings preview.
@@ -46,13 +52,18 @@ function validFormat(format: unknown) {
 }
 
 export function validPanelMenu(value: unknown): value is PanelMenu {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((key) => key !== 'titles')) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((key) => !['titles', 'standalone', 'island'].includes(key))) {
     return false
   }
-  const titles = (value as PanelMenu).titles
+  const { titles, island, standalone } = value as PanelMenu
   const ids = new Set<string>()
   const safe = (text: unknown, size: number) => typeof text === 'string' && !!text.trim() && text.length <= size &&
     !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text)
+  if ((standalone !== undefined && typeof standalone !== 'boolean') ||
+    (island !== undefined && (!island || !safe(island.label, 20) || Object.keys(island).length !== 2 ||
+      !['calendar', 'timer', 'checklist', 'note', 'chart', 'widget'].includes(island.symbol)))) {
+    return false
+  }
   return titles === undefined || (Array.isArray(titles) && titles.length <= 8 && titles.every((item) => {
     if (!item || typeof item.id !== 'string' || !/^[\w-]{1,32}$/.test(item.id) || ids.has(item.id) ||
       !safe(item.label, 30) || Object.keys(item).length !== 3) {

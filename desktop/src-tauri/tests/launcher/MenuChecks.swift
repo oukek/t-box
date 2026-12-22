@@ -78,6 +78,7 @@ func testMenuPanels(_ fixture: URL) async throws {
   state.end()
   state.begin(availableWidth: 940)
   precondition(state.session.content?.primary == "open" && state.session.error.isEmpty)
+  try await checkCalendarFrames(raw)
   let output = ProcessInfo.processInfo.environment["ARK_MENU_TEST_OUTPUT"]
   if let output {
     try await renderMenu(state, folder: URL(fileURLWithPath: output), name: "menu-calendar")
@@ -110,6 +111,59 @@ func testMenuPanels(_ fixture: URL) async throws {
   state.end()
   precondition(state.session.content == nil && state.session.request == nil && state.selected == nil)
   print("Menu bar · registered app previews, status formats, timer cadence, scoped actions, reload, late results and removal passed")
+}
+
+// Render the actual SwiftUI tree. Checking that content != nil alone would miss
+// the two disabled-state flashes during an action and its background refresh.
+@MainActor
+private func checkCalendarFrames(_ raw: [String: Any]) async throws {
+  let session = ApplicationPanel()
+  let request = LauncherRequest(id: "app:fixture", term: "", search: false, symbolic: false, panelId: "fixture")
+  var pending = [(Any?) -> Void]()
+  session.call = { method, _, _, reply in
+    if method == "panelCancel" { reply(true) } else { pending.append(reply) }
+  }
+  session.present(request, name: "日历", implicit: true)
+  pending.removeFirst()(raw["first"])
+  let header = session.content?.view.children?.first?.children ?? []
+  precondition(header.first { $0.action == "previous" }?.icon == .left)
+  precondition(header.first { $0.action == "next" }?.icon == .right)
+  let view = NSHostingView(rootView: ApplicationPanelView(session: session, previewing: true)
+    .environment(\.colorScheme, .dark).background(Color.black))
+  let window = NSPanel(contentRect: NSRect(x: -6000, y: -6000, width: 510, height: 460),
+                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = view
+  defer { window.close(); session.cancel() }
+  func brightness() async throws -> Int {
+    try await Task.sleep(nanoseconds: 80_000_000)
+    view.layoutSubtreeIfNeeded()
+    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("Missing calendar image") }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    guard let data = bitmap.bitmapData, bitmap.bitsPerSample == 8, bitmap.samplesPerPixel >= 3 else { fatalError("Invalid calendar image") }
+    // Count high-contrast label pixels in one colour channel, ignoring alpha.
+    var bright = 0
+    for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+      let row = data + y * bitmap.bytesPerRow
+      for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) where row[x * bitmap.samplesPerPixel + 1] > 150 { bright += 1 }
+    }
+    precondition(bright > 100, "Calendar blanked")
+    return bright
+  }
+  let initial = try await brightness()
+  session.invoke("next")
+  session.invoke("next")
+  precondition(session.busy && pending.count == 1)
+  let changing = try await brightness()
+  precondition(abs(changing - initial) < initial / 50, "Month action dimmed the calendar")
+  pending.removeFirst()(raw["next"])
+  let local = try await brightness()
+  session.present(request, name: "日历", implicit: true, force: true)
+  let refreshing = try await brightness()
+  precondition(abs(refreshing - local) < local / 50, "Agenda refresh dimmed the calendar")
+  pending.removeFirst()(raw["ready"])
+  precondition(!session.busy && session.error.isEmpty && session.content != nil)
+  print("Calendar · stable action and refresh frames, accessible month navigation and duplicate click guard passed")
 }
 
 @MainActor

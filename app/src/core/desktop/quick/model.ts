@@ -6,7 +6,7 @@ import { validQuickActions, validQuickInput } from '@t-box/app-contracts'
 import { documentSizes } from './documentSize'
 import { readMenuBar } from './menuBar'
 
-export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, nativeMenu?: boolean, menuPanels?: boolean, nativePanel?: NativeMetric[], input?: { name: string, search: boolean, prefix?: string } }
+export interface Entry { id: string, title: string, appId?: string, action?: string, icon?: string, iconVariant?: ApplicationManifest['iconVariant'], defaultKey?: string, systemUsesDefaultKey?: boolean, nativeMenu?: boolean, menuPanels?: boolean, nativePanel?: NativeMetric[], input?: { name: string, search: boolean, prefix?: string } }
 export const menuLabels = {
   search: '搜索框',
   apps: '应用入口',
@@ -28,7 +28,7 @@ export function menuOptions(saved?: Partial<MenuOptions>): MenuOptions {
 export function visibleEntry(row: Entry, menu: MenuOptions) {
   return !!row.nativeMenu || (!!row.appId && (row.action ? menu.actions : menu.apps))
 }
-export interface Preferences { sizes?: Record<string, DocumentSize>, menuBar?: MenuBarPreferences, enabled: boolean, dockVisible?: boolean, menu: MenuOptions, pins?: string[], unbound?: string[], keys: Record<string, string> }
+export interface Preferences { sizes?: Record<string, DocumentSize>, menuBar?: MenuBarPreferences, enabled: boolean, dockVisible?: boolean, menu: MenuOptions, pins?: string[], unbound?: string[], shortcutVersion?: 2, keys: Record<string, string> }
 export function entries(apps: readonly ApplicationManifest[], signedIn: boolean, grants: (id: string) => readonly string[] = () => []) {
   const rows: Entry[] = [{ id: 'menu', title: '打开快捷中心' }, { id: 'toggle', title: '显示或隐藏方舟' }]
   for (const app of apps) {
@@ -56,7 +56,7 @@ export function chord(event: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKe
     return ''
   }
   const value = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Cmd', code].filter(Boolean).join('+')
-  return /^(?:Cmd\+(?:[QWHACVXZSNFPTL]|Space)|Ctrl\+Space|Alt\+Cmd\+I)$/.test(value) ? '' : value
+  return /^(?:Cmd\+(?:[QWHACVXZSNFPTL]|Space)|Alt\+Cmd\+I)$/.test(value) ? '' : value
 }
 export function formatKey(value = '') {
   return value.replace('Ctrl+', '⌃').replace('Alt+', '⌥').replace('Shift+', '⇧').replace('Cmd+', '⌘').replace('Space', '空格')
@@ -82,17 +82,38 @@ export function readPreferences(raw: string | null): Preferences {
       ? data.unbound.filter((id: unknown) => typeof id === 'string' && id.length <= 128 && !keys[id]).slice(0, 64)
       : []
     const sizes = documentSizes(data.sizes)
-    return { ...(sizes && { sizes }), ...(data.menuBar && { menuBar: readMenuBar(data.menuBar) }), ...(data.dockVisible === true && { dockVisible: true }), ...(unbound.length && { unbound }), menu: menuOptions(data.menu), enabled: data.enabled !== false, pins: Array.isArray(data.pins) ? [...new Set<string>(data.pins.filter((id: unknown) => typeof id === 'string'))] : undefined, keys }
+    return {
+      ...(sizes && { sizes }),
+      ...(data.menuBar && { menuBar: readMenuBar(data.menuBar) }),
+      ...(data.dockVisible === true && { dockVisible: true }),
+      ...(unbound.length && { unbound }),
+      ...(data.shortcutVersion === 2 && { shortcutVersion: 2 }),
+      menu: menuOptions(data.menu),
+      enabled: data.enabled !== false,
+      pins: Array.isArray(data.pins) ? [...new Set<string>(data.pins.filter((id: unknown) => typeof id === 'string'))] : undefined,
+      keys,
+    }
   } catch {
     return { menu: menuOptions(), enabled: true, keys: {} }
   }
 }
 
 export function fillDefaultKeys(prefs: Preferences, commands: readonly Entry[]) {
+  let migrated: { id: string, old: string } | undefined
   for (const { id, defaultKey } of commands) {
+    // Old builds persisted defaults as ordinary bindings. Migrate once per account
+    // so a later deliberate choice of the old chord survives relaunch.
+    if (id === 'launcher' && defaultKey === 'Ctrl+Space' && !prefs.shortcutVersion) {
+      prefs.shortcutVersion = 2
+      if (prefs.keys[id] === 'Ctrl+Cmd+Space' && !Object.values(prefs.keys).includes(defaultKey)) {
+        migrated = { id, old: prefs.keys[id] }
+        prefs.keys[id] = defaultKey
+      }
+    }
     if (validStoredKey(defaultKey) && !prefs.keys[id] && !prefs.unbound?.includes(id) &&
       !Object.values(prefs.keys).includes(defaultKey) && Object.keys(prefs.keys).length < 64) {
       prefs.keys[id] = defaultKey
     }
   }
+  return migrated
 }

@@ -56,7 +56,9 @@ final class LauncherResults: ObservableObject {
     case .application(let url, _): image = NSWorkspace.shared.icon(forFile: url.path)
     case .plugin: image = NSImage(systemSymbolName: "puzzlepiece.extension.fill", accessibilityDescription: nil)
     case .workspace, .draft, .content, .copy:
-      if let tool = MacTool(command: item.id) {
+      if item.id == "island" || item.id == "island:settings" {
+        image = NSImage(systemSymbolName: item.id == "island" ? "rectangle.topthird.inset.filled" : "slider.horizontal.3", accessibilityDescription: item.title)
+      } else if let tool = MacTool(command: item.id) {
         image = NSImage(systemSymbolName: tool.info.icon, accessibilityDescription: tool.info.title)
       } else if let tool = CaptureShortcut(rawValue: item.id) {
         image = NSImage(systemSymbolName: tool.info.icon, accessibilityDescription: tool.info.title)

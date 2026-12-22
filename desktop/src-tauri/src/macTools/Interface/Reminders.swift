@@ -54,7 +54,7 @@ struct MacTrashSettings: View {
       if !model.issue.isEmpty {
         MacCard {
           Text(verbatim: model.issue).fixedSize(horizontal: false, vertical: true)
-          Button("检查系统权限") { MacSettings.open(.disk) }
+          Button("完全磁盘访问权限") { MacSettings.open(.disk) { [weak model = model] in model?.recheck() } }
         }
       }
       HStack {

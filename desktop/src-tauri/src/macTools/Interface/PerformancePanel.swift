@@ -18,24 +18,32 @@ private struct Readout: View {
 @available(macOS 12, *)
 struct MacTrafficChart: View {
   let samples: [MacTraffic]
+  var fitSamples = false
   let download = LauncherStyle.accent
   let upload = Color.blue
   var body: some View {
     Canvas { context, size in
       let maxValue = CGFloat(max(1024, samples.map { max($0.incoming, $0.outgoing) }.max() ?? 0))
+      let capacity = fitSamples ? max(2, samples.count) : max(60, samples.count)
+      let step = size.width / CGFloat(capacity - 1)
+      let firstX = step * CGFloat(capacity - samples.count)
       for isDown in [true, false] {
         var path = Path()
         let color = isDown ? download : upload
         for (i, sample) in samples.enumerated() {
-          let x = size.width * CGFloat(i + 60 - samples.count) / 59
+          let x = firstX + step * CGFloat(i)
           let y = (size.height - 3) * (1 - CGFloat(isDown ? sample.incoming : sample.outgoing) / maxValue) + 1
+          if fitSamples && i == samples.count - 1 {
+            context.fill(Path(ellipseIn: CGRect(x: x - 4, y: max(0, min(size.height - 4, y - 2)), width: 4, height: 4)),
+                         with: .color(color))
+          }
           if i == 0 { path.move(to: CGPoint(x: x, y: y)) }
           else { path.addLine(to: CGPoint(x: x, y: y)) }
         }
         context.stroke(path, with: .color(color), style: .init(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
         if let first = path.currentPoint {
           path.addLine(to: CGPoint(x: first.x, y: size.height))
-          path.addLine(to: CGPoint(x: size.width * CGFloat(60 - samples.count) / 59, y: size.height))
+          path.addLine(to: CGPoint(x: firstX, y: size.height))
           path.closeSubpath()
           context.fill(path, with: .color(color.opacity(0.075)))
         }

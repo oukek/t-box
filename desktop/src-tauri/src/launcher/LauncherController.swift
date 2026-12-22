@@ -46,6 +46,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
   private var catalogRevision = -1
   var openContent: (() -> Void)?
   var nativeTools = [LauncherItem]()
+  var visibilityChanged: ((Bool) -> Void)?
   var draft: ((String, String) -> Void)?
   private var workspace: [LauncherItem] = []
   private var local: [LauncherItem] = []
@@ -257,6 +258,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     let searchable = Set(rows.compactMap { row in row.input?.search == true ? row.id.split(separator: ":").dropFirst().first : nil })
     workspace = rows.map { row in
+      if row.id == "island" || row.id == "island:settings" {
+        return LauncherItem(id: row.id, title: row.title, subtitle: "方舟 · 内建屏幕",
+          target: .workspace(row.id), aliases: row.id == "island" ? ["灵动岛", "刘海", "notch", "island"] : ["灵动岛设置", "刘海设置"], pinned: row.pinned)
+      }
       if let tool = MacTool(command: row.id) {
         return LauncherItem(id: tool.id, title: tool.info.title, subtitle: "方舟 · Mac 工具",
           target: .workspace(tool.id), aliases: tool.info.aliases, pinned: row.pinned,
@@ -331,12 +336,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
   func toggle() {
     if panel.isVisible { hide(); return }
+    visibilityChanged?(true)
     generation += 1
     plugins.captureFrontmost()
     input.stringValue = ""
     selectedByUser = false
     let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-    guard let frame = screen?.visibleFrame else { return }
+    guard let frame = screen?.visibleFrame else { visibilityChanged?(false); return }
     maximumHeight = min(Self.panelHeight, frame.height - 48)
     let width = min(792, frame.width - 32), height = maximumHeight
     panel.setFrame(placement.frame(for: NSSize(width: width, height: height), on: frame), display: false)
@@ -365,6 +371,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
   }
 
+  func hideIfVisible() {
+    if panel.isVisible { hide() }
+  }
+
   func hide() {
     generation += 1
     opening = false
@@ -377,6 +387,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     results.nativePreview = nil
     results.previewing = false
     if panel.isVisible { panel.orderOut(nil) }
+    visibilityChanged?(false)
     if editor.hasMarkedText() { input.abortEditing() }
     input.stringValue = ""
     results.composing = false

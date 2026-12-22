@@ -182,11 +182,12 @@ func testClipboard(_ library: PluginLibrary, defaults: UserDefaults) async throw
   history.remove()
   try await PluginTests.wait { history.entries.isEmpty }
   let line = Data("截图取字样本".utf8)
-  precondition(history.writeCapture(line, as: .string))
+  precondition(history.writeCapture(line, as: .string)?.isCurrent == true)
   history.poll()
   try await PluginTests.wait { history.current?.text == "截图取字样本" }
   precondition(board.string(forType: .string) == "截图取字样本")
-  precondition(history.writeCapture(bytes, as: .png))
+  let captureWrite = history.writeCapture(bytes, as: .png)
+  precondition(captureWrite?.isCurrent == true && board.data(forType: .png) == bytes)
   history.poll()
   try await PluginTests.wait { history.preview != nil && history.entries.count == 2 }
   let change = board.changeCount
@@ -201,8 +202,9 @@ func testClipboard(_ library: PluginLibrary, defaults: UserDefaults) async throw
   try await PluginTests.wait { edits == [false, true] }
   precondition(board.changeCount == change && storedRows(saved) == 2)
   history.setEnabled(false)
-  precondition(history.writeCapture(Data("暂停后截图".utf8), as: .string))
-  precondition(!history.writeCapture(bytes, as: .fileURL))
+  precondition(history.writeCapture(Data("暂停后截图".utf8), as: .string)?.isCurrent == true)
+  precondition(captureWrite?.isCurrent == false)
+  precondition(history.writeCapture(bytes, as: .fileURL) == nil)
   history.setEnabled(true)
   history.poll()
   precondition(board.string(forType: .string) == "暂停后截图")

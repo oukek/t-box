@@ -1,6 +1,4 @@
 import Foundation
-import ServiceManagement
-import AppKit
 
 struct MacStartupItem: Identifiable {
   let url: URL
@@ -108,33 +106,3 @@ struct MacStartupItem: Identifiable {
     guard verified[label] == !desired else { throw MacSystemQuery.Failure.failed }
   }
 }
-
-@MainActor enum MacSettings {
-  enum Pane: String, CaseIterable {
-    case disk = "Privacy_AllFiles", camera = "Privacy_Camera", microphone = "Privacy_Microphone"
-    case screen = "Privacy_ScreenCapture", automation = "Privacy_Automation", photos = "Privacy_Photos"
-    case accessibility = "Privacy_Accessibility", files = "Privacy_FilesAndFolders"
-    var title: String {
-      switch self {
-      case .disk: return "完全磁盘访问权限"
-      case .files: return "文件与文件夹"
-      case .camera: return "摄像头"
-      case .microphone: return "麦克风"
-      case .screen: return "录屏与系统音频"
-      case .automation: return "自动化"
-      case .photos: return "照片"
-      case .accessibility: return "辅助功能"
-      }
-    }
-  }
-  static func open(_ pane: Pane) {
-    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane.rawValue) {
-      NSWorkspace.shared.open(url)
-    }
-  }
-  static func loginItems() {
-    if #available(macOS 13, *) { SMAppService.openSystemSettingsLoginItems() }
-    else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.users?LoginItems") { NSWorkspace.shared.open(url) }
-  }
-}
-

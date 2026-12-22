@@ -96,7 +96,19 @@ struct MacSimilar {
       guard let signature = autoreleasepool(invoking: { () -> MacImagePrint? in
         guard item.unchanged, let thumbnail = MacImagePrint.thumbnail(item.url, edge: 128) else { return nil }
         return MacImagePrint.read(thumbnail.image, area: thumbnail.area)
-      }) else { job.progress.skip("部分图片无法读取"); continue }
+      }) else {
+        // ImageIO can fail both for unsupported formats and access denial.
+        // Check only the failed file and never follow a replaced symlink.
+        let fd = open(item.id, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
+        if fd < 0 {
+          let code = errno
+          job.progress.skip(NSError(domain: NSPOSIXErrorDomain, code: Int(code)), at: item.url, otherwise: "部分图片无法读取")
+        } else {
+          close(fd)
+          job.progress.skip("部分图片已变化或格式不受支持")
+        }
+        continue
+      }
       records[i].pixelCount = signature.area
       index.add(signature, at: i)
     }

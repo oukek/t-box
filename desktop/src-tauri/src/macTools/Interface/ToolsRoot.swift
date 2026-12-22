@@ -11,6 +11,20 @@ struct MacToolsRoot: View {
         HStack {
           Text(verbatim: hub.page.info.title).font(.system(size: 16, weight: .semibold))
           Spacer()
+          if [.space, .large, .duplicates, .photos, .clean, .privacy, .applications].contains(hub.page) {
+            Button { hub.permissionSheet = true } label: { Label("系统权限", systemImage: "lock.shield") }
+              .sheet(isPresented: $hub.permissionSheet) {
+                VStack(spacing: 0) {
+                  HStack {
+                    Text("系统权限").font(.headline)
+                    Spacer()
+                    Button("完成") { hub.permissionSheet = false }.buttonStyle(LauncherButtonStyle()).keyboardShortcut(.cancelAction)
+                  }.padding(15)
+                  Divider()
+                  MacPermissionsView(finder: hub.finder, trash: hub.trash, review: hub.review, island: hub.islandSupported)
+                }.frame(width: 530, height: 465)
+              }
+          }
           if hub.page == .monitor {
             Button("硬件信息") { hub.navigate(.hardware) }
             Button("智能清理") { hub.navigate(.clean) }
@@ -42,6 +56,7 @@ struct MacToolsRoot: View {
       MacApplicationsView(review: hub.review, settings: { hub.reminders = true })
     case .startup: MacStartupView()
     case .finder: MacFinderView(model: hub.finder, window: { hub.window })
+    case .permissions: MacPermissionsView(finder: hub.finder, trash: hub.trash, island: hub.islandSupported)
     case .protection: MacProtectionView(model: hub.protection)
     case .photos where hub.library:
       MacPhotoView(model: hub.photos, back: { hub.library = false })

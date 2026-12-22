@@ -1,5 +1,17 @@
 import SwiftUI
 
+@available(macOS 12, *)
+struct PanelButtonLabel: View {
+  let node: PanelNode
+  var body: some View {
+    if let icon = node.icon {
+      Image(systemName: icon == .left ? "chevron.left" : "chevron.right")
+        .font(.system(size: 12, weight: .semibold)).frame(width: 11)
+        .accessibilityLabel(Text(verbatim: node.text ?? "")).help(node.text ?? "")
+    } else { Text(verbatim: node.text ?? "") }
+  }
+}
+
 /// Uniform, bounded cells keep keyboard actions and click targets in the same order.
 @available(macOS 12, *)
 struct PanelGrid: View {
@@ -30,7 +42,8 @@ struct PanelGrid: View {
       Text(verbatim: node.text ?? "").lineLimit(1).minimumScaleFactor(0.65)
         .font(.system(size: node.style == "caption" ? 12 : 14, weight: .medium))
         .foregroundColor(node.style == "accent" ? LauncherStyle.accent : node.style == "caption" ? .secondary : .primary)
-        .frame(maxWidth: .infinity, minHeight: 25)
+        .frame(maxWidth: .infinity, minHeight: node.text == "" && nodes.contains(where: { $0.detail != nil }) ? 35 : 25)
+        .accessibilityHidden(node.text == "")
     }
   }
 }
@@ -49,7 +62,7 @@ private struct PanelGridButton: View {
     let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
     Button(action: invoke) {
       VStack(spacing: 0) {
-        Text(verbatim: node.text ?? "")
+        PanelButtonLabel(node: node)
           .font(.system(size: node.style == "key" ? 17 : 15, weight: accented || primary ? .semibold : .medium, design: .rounded))
           .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
         if let detail = node.detail {

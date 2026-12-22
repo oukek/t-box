@@ -186,18 +186,43 @@ extension CaptureEditor {
         }
         guard let data else { self.notice("无法生成 PNG，请缩小选区重试"); return }
         if case .save = action { self.delegate?.saveCapture(data, from: self); return }
-        if self.delegate?.writeCapture(data, type: .png) == true {
-          self.delegate?.endEditing()
-          self.delegate?.completed(data, on: self.display, showPreview: true)
-        }
-        else {
-          self.show(CaptureMessage(title: "未能复制图片", detail: "标注和选区已保留，可以重试或另存为 PNG。", actions: [
-            .init("取消") { [weak self] in self?.clearAccessory() },
-            .init("另存为…") { [weak self] in self?.perform(.save) },
-            .init("重试复制", CaptureTheme.mint) { [weak self] in self?.perform(.copy) },
-          ]), kind: "retry", centered: true)
-        }
+        self.copyResult(data)
       }
     }
+  }
+
+  // Keep the editor alive across a short pasteboard handoff. A selection
+  // service restoring its old data must not leave just a success thumbnail.
+  func copyResult(_ png: Data, composition session: CompositionSession? = nil) {
+    guard !closed, !busy, composition === session, let delegate else { return }
+    guard let write = delegate.publishCapture(png, type: .png) else {
+      copyFailed(replaced: false)
+      return
+    }
+    busy = true
+    session?.busy = true
+    let ticket = renderTicket
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+      guard let self, !self.closed, self.renderTicket == ticket else { return }
+      self.busy = false
+      session?.busy = false
+      guard self.composition === session else { return }
+      guard write.isCurrent else { self.copyFailed(replaced: true); return }
+      self.delegate?.endEditing()
+      self.delegate?.completed(png, on: self.display, showPreview: true)
+    }
+  }
+
+  private func copyFailed(replaced: Bool) {
+    let reason = replaced ? "剪贴板已被其他内容替换" : "未能复制图片"
+    if let composition {
+      composition.error = reason + "，请重试或另存为文件。"
+      return
+    }
+    show(CaptureMessage(title: reason, detail: "标注和选区已保留，可以重试或另存为 PNG。", actions: [
+      .init("继续编辑") { [weak self] in self?.clearAccessory() },
+      .init("另存为…") { [weak self] in self?.perform(.save) },
+      .init("重试复制", CaptureTheme.mint) { [weak self] in self?.perform(.copy) },
+    ]), kind: "retry", centered: true)
   }
 }

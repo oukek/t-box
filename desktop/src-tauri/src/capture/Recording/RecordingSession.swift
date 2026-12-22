@@ -26,15 +26,16 @@ extension CaptureController {
     setup.openSettings = { [weak self, weak setup, weak editor] in
       guard let self, let editor else { return }
       for current in self.editors { current.panel.orderOut(nil) }
-      let restore: () -> Void = { [weak self, weak setup, weak editor] in
+      // The user can keep working in another application until the settings
+      // visit expires. A later capture shortcut must restore all displays too.
+      self.resumeRecordingSetup = { [weak self, weak setup, weak editor] in
         guard let self, let editor, !editor.closed else { return }
+        self.resumeRecordingSetup = nil
         for item in self.editors { item.panel.orderFrontRegardless() }
         editor.panel.makeKeyAndOrderFront(nil)
         setup?.checkPermission()
       }
-      Self.openPrivacy(microphone: true)
-      self.showMessage(title: "麦克风权限", detail: "在系统设置中允许方舟使用麦克风后，返回录屏检查授权。",
-                       icon: "mic", actions: [.init("返回录屏", CaptureTheme.mint, run: restore)], cancel: restore)
+      MacSettings.open(.microphone, from: editor.panel) { [weak self] in self?.resumeRecordingSetup?() }
     }
     setup.start = { [weak self, weak editor] options in
       guard let self, let editor, !editor.closed, self.activity == nil else { return }
@@ -60,7 +61,8 @@ extension CaptureController {
     editor.removeBar()
     editor.canvas.recordPreview = true
     editor.canvas.needsDisplay = true
-    editor.barrier = { [weak editor] in
+    editor.barrier = { [weak self, weak editor] in
+      self?.resumeRecordingSetup = nil
       setup.invalidate()
       editor?.canvas.recordPreview = false
       editor?.canvas.needsDisplay = true

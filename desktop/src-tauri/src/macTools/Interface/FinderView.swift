@@ -31,7 +31,7 @@ struct MacFinderView: View {
               .buttonStyle(LauncherButtonStyle(primary: true)).disabled(!model.canConfigure || model.openingSettings)
           }
           Text(model.enabled ? "右键点按文件可压缩或剪切。右键点按文件夹或窗口空白处可新建、粘贴。" :
-            "在系统设置的「访达」扩展中开启「方舟访达右键」。也可以直接使用下方工具。")
+            "在「\(MacSettings.Pane.finder.location(major: ProcessInfo.processInfo.operatingSystemVersion.majorVersion))」中开启方舟扩展。也可以直接使用下方工具。")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         MacCard(spacing: 12) {

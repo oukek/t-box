@@ -37,7 +37,7 @@ protocol MacSampling: AnyObject, Sendable {
 }
 
 /// State is confined to the sampling queue, including the SMC connection.
-private final class MacSampler: MacSampling, @unchecked Sendable {
+final class MacSampler: MacSampling, @unchecked Sendable {
   private var previousCPU: MacCPUTicks?
   private var previousTraffic: MacNetworkCounters?
   private let sensors = MacSensors()
@@ -191,7 +191,10 @@ final class MacPerformance: ObservableObject {
       snapshot.processesRead = false
     }
     if timer == nil {
-      let next = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+      // Deltas need two samples. Supply the second one while the user is still
+      // glancing at the panel, then keep the shared one-second cadence.
+      let needsDelta = subscribers.values.contains { !$0.gauges.isDisjoint(with: [.cpu, .network, .download, .upload]) }
+      let next = Timer(fire: Date(timeIntervalSinceNow: needsDelta ? 0.22 : 1), interval: 1, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.sample() }
       }
       next.tolerance = 0.12

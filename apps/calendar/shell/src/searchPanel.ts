@@ -2,6 +2,7 @@ import type { SearchPanelAction, SearchPanelNode } from '@t-box/app-contracts'
 import type { ShellSearchPanel } from '@t-box/app-shell-sdk'
 import type { MonthAgenda } from './panelAgenda'
 import { calendarDayInfo, calendarWeekdays } from '@t-box/calendar-contracts'
+import { islandAgenda } from './islandAgenda'
 import { loadMonth } from './panelAgenda'
 
 function selectedDate(today: Date, memory: Map<string, string>, action?: string) {
@@ -32,7 +33,10 @@ function selectedDate(today: Date, memory: Map<string, string>, action?: string)
  */
 export const calendarPanel: ShellSearchPanel = {
   previewOnSelect: true,
+  islandRole: 'schedule',
   menu: {
+    standalone: true,
+    island: { label: '今日日程', symbol: 'calendar' },
     titles: [
       { id: 'date', label: '月日', format: 'M月d日' },
       { id: 'weekday', label: '星期', format: 'EEE' },
@@ -43,7 +47,11 @@ export const calendarPanel: ShellSearchPanel = {
   },
   selectionOnly: true,
   usesApi: true,
-  async render({ action, memory, api, signal, storage, surface }) {
+  async render(request) {
+    const { action, memory, api, signal, storage, surface } = request
+    if (surface === 'island') {
+      return islandAgenda(request)
+    }
     const { date, today } = selectedDate(new Date(), memory, action)
     const iso = date.toISOString().slice(0, 10)
     const year = date.getUTCFullYear()
@@ -52,9 +60,9 @@ export const calendarPanel: ShellSearchPanel = {
     const key = iso.slice(0, 7)
     const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
     const cached = JSON.parse(memory.get('agenda') ?? 'null') as MonthAgenda | null
-    const agenda = cached?.month === key && action !== 'reload' ? cached : undefined
+    const agenda = cached?.month === key ? cached : undefined
     let refresh: Promise<void> | undefined
-    if (!agenda && (api || storage)) {
+    if ((!agenda || action === 'reload') && (api || storage)) {
       refresh = loadMonth(key + '-01', key + '-' + last, api, storage, signal).catch((): MonthAgenda => ({
         month: key,
         years: [],
@@ -76,11 +84,11 @@ export const calendarPanel: ShellSearchPanel = {
     }
     const header: SearchPanelNode[] = [{ kind: 'text', style: 'title', text: year + ' 年 ' + (month + 1) + ' 月' }]
     if (key !== '1900-01') {
-      header.push(button('previous', '上月'))
+      header.push({ ...button('previous', '上个月'), icon: 'left' })
     }
     header.push(button('today', '今天', 'accent'))
     if (key !== '9999-12') {
-      header.push(button('next', '下月'))
+      header.push({ ...button('next', '下个月'), icon: 'right' })
     }
     if (surface === 'menu' && api) {
       actions.push({ id: 'create', type: 'open', title: '新建日程', quick: true, params: { date: iso } })
@@ -105,29 +113,32 @@ export const calendarPanel: ShellSearchPanel = {
         marked: marked.has(target) || !!agenda?.events.some((event) => event.from <= target && event.to >= target),
       })
     }
+    // Keep the agenda anchored below six weeks, even for a four-week February.
+    while (cells.length < 7 * 7) {
+      cells.push({ kind: 'text', text: '' })
+    }
     const events = agenda?.events.filter((event) => event.from <= iso && event.to >= iso) ?? []
     const todos = agenda?.todos.filter((todo) => todo.date === iso) ?? []
     const detail = [`${month + 1} 月 ${day} 日 周${calendarWeekdays[date.getUTCDay()]!.label}`, info.lunar && '农历' + info.lunar.label, ...new Set([info.solarTerm, ...info.festivals]), info.arrangement && info.arrangement.name + (info.arrangement.status === 'rest' ? '放假' : '补班')].filter(Boolean).join(' · ')
     const items: SearchPanelNode[] = []
     actions.push({ id: 'open', type: 'open', title: '查看日程', params: { view: 'month', date: iso } })
     const count = events.length + todos.length
-    items.push({ kind: 'item', text: detail, value: count ? `${count} 项安排` : '查看日程', action: 'open' })
+    const summary = api && !agenda ? '正在读取日程…' : count ? `${count} 项安排` : '查看日程'
+    items.push({ kind: 'item', text: detail, value: summary, action: 'open' })
     for (const event of events.slice(0, 12)) {
       const id = 'event-' + items.length
       actions.push({ id, type: 'open', title: '打开日程', params: { view: 'month', date: iso, eventId: event.id } })
       items.push({ kind: 'item', text: (event.done ? '已完成 · ' : '') + event.title, value: event.from < iso ? '跨天' : event.time, action: id })
     }
     for (const todo of todos.slice(0, 13 - items.length)) {
-      items.push({ kind: 'item', text: todo.title, value: todo.done ? '已完成' : ['待办', todo.time].filter(Boolean).join(' · ') })
+      items.push({ kind: 'item', text: todo.title, value: ['待办', todo.time].filter(Boolean).join(' · ') })
     }
     if (count > 12 || agenda?.truncated) {
       items.push({ kind: 'item', text: '更多安排', value: '在日历中查看', action: 'open' })
     }
-    if (api && !agenda) {
-      items.push({ kind: 'text', text: '正在读取日程…', style: 'caption' })
-    } else if (agenda?.partial) {
+    if (agenda?.partial) {
       items.push(button('reload', '部分日程未能读取，点击重试'))
-    } else if (api && !count) {
+    } else if (api && agenda && !count) {
       items.push({ kind: 'text', text: '当天没有安排', style: 'caption' })
     }
     return {

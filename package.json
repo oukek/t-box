@@ -13,6 +13,7 @@
     "test:ark": "node --test --test-concurrency=1 tools/ark/test/*.test.mjs",
     "test:ark:integration": "node --test tools/ark/test/launcher.integration.mjs",
     "test:macos-tools": "bash scripts/test-macos-tools.sh",
+    "test:macos-island": "bash scripts/test-macos-island.sh",
     "test:macos-capture": "bash scripts/test-macos-capture.sh",
     "legal:pages": "node scripts/legal-pages.mjs",
     "legal:check": "node scripts/legal-pages.mjs --check",

@@ -2,13 +2,25 @@ import AppKit
 
 struct FinderIssue: LocalizedError {
   let message: String
-  init(_ message: String) { self.message = message }
+  let denied: Bool
+  init(_ message: String, denied: Bool = false) { self.message = message; self.denied = denied }
   var errorDescription: String? { message }
+  static func accessDenied(_ error: Error) -> Bool {
+    (error as? Self)?.denied == true || MacFileAccessIssues.denied(error)
+  }
 }
 
 enum FinderFiles {
+  private static func sourceMark(_ url: URL) throws -> MacFileMark? {
+    do { return try MacFileMark.checked(url) }
+    catch {
+      if MacFileAccessIssues.denied(error) { throw error }
+      return nil
+    }
+  }
+
   static func directory(_ url: URL) throws -> URL {
-    guard url.isFileURL, MacFileMark.read(url)?.directory == true else {
+    guard url.isFileURL, try sourceMark(url)?.directory == true else {
       throw FinderIssue("请选择可用的文件夹，不能使用替身或链接")
     }
     return url.resolvingSymlinksInPath()
@@ -30,6 +42,9 @@ enum FinderFiles {
       let result = perform(url)
       if result == 0 { return url }
       guard result == EEXIST else {
+        if result == EACCES || result == EPERM {
+          throw FinderIssue("目标文件夹写入受限，请检查文件夹或磁盘权限", denied: true)
+        }
         if result == ENOSPC { throw FinderIssue("磁盘可用空间不足") }
         throw FinderIssue("无法写入目标位置，请检查文件名和文件夹权限")
       }
@@ -55,7 +70,7 @@ enum FinderFiles {
     let url: URL
     let mark: MacFileMark
     init(_ url: URL) throws {
-      guard url.isFileURL, url.pathComponents.count > 2, let mark = MacFileMark.read(url),
+      guard url.isFileURL, url.pathComponents.count > 2, let mark = try FinderFiles.sourceMark(url),
             !mark.placeholder, mark.isFile || mark.directory else {
         throw FinderIssue("请选取已下载的文件或文件夹，暂不支持链接和磁盘")
       }
@@ -79,13 +94,13 @@ enum FinderFiles {
     func perform(to target: URL, copyOnly: Bool = false) throws -> [URL] {
       let folder = try FinderFiles.directory(target)
       let moving = move && !copyOnly
-      let destination = MacFileMark.read(folder)?.identity
+      let destination = try FinderFiles.sourceMark(folder)?.identity
       guard !sources.isEmpty, let destination else { throw FinderIssue("没有可粘贴的文件") }
       // Preflight the entire selection before moving the first item.
       let folders = Set(sources.filter { $0.mark.directory }.map { $0.mark.identity })
       for source in sources {
         try Task.checkCancellation()
-        guard MacFileMark.read(source.url) == source.mark else { throw FinderIssue("源文件已变化，请重新选择") }
+        guard try FinderFiles.sourceMark(source.url) == source.mark else { throw FinderIssue("源文件已变化，请重新选择") }
         if !folders.isEmpty {
           var parent = source.url.deletingLastPathComponent()
           while parent.path != "/" {
@@ -114,7 +129,7 @@ enum FinderFiles {
       for source in sources {
         do {
           try Task.checkCancellation()
-          guard MacFileMark.read(source.url) == source.mark, MacFileMark.read(folder)?.identity == destination else {
+          guard try FinderFiles.sourceMark(source.url) == source.mark, try FinderFiles.sourceMark(folder)?.identity == destination else {
             throw FinderIssue("文件或目标位置已变化，请重新选择")
           }
           var ready = source.url
@@ -127,7 +142,7 @@ enum FinderFiles {
             ready = temp.appendingPathComponent(source.url.lastPathComponent, isDirectory: source.mark.directory)
             try fm.copyItem(at: source.url, to: ready)
             try Task.checkCancellation()
-            guard MacFileMark.read(source.url) == source.mark else { throw FinderIssue("复制期间源文件已变化") }
+            guard try FinderFiles.sourceMark(source.url) == source.mark else { throw FinderIssue("复制期间源文件已变化") }
           }
           let output = try unique(source.url.lastPathComponent, in: folder, directory: source.mark.directory) { url in
             if moving && MacFileMark.read(source.url) != source.mark { return ESTALE }
@@ -135,7 +150,7 @@ enum FinderFiles {
           }
           results.append(output)
         } catch {
-          if !results.isEmpty { throw Partial(completed: results, total: sources.count) }
+          if !results.isEmpty { throw Partial(completed: results, total: sources.count, denied: FinderIssue.accessDenied(error)) }
           throw error
         }
       }
@@ -147,6 +162,7 @@ enum FinderFiles {
   struct Partial: Error {
     let completed: [URL]
     let total: Int
+    let denied: Bool
   }
 }
 

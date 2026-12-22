@@ -3,6 +3,7 @@ import Carbon
 /// Register only user-selected chords. No event tap, keyboard monitor or Accessibility permission.
 @MainActor
 final class GlobalKeys {
+  static let launcherDefault = "Ctrl+Space"
   private let signature: OSType = 0x41524b51
   private var handler: EventHandlerRef?
   private var next: UInt32 = 0
@@ -74,6 +75,27 @@ final class GlobalKeys {
     if let handler { RemoveEventHandler(handler) }
   }
 
+  private static func shortcut(_ chord: String) -> (code: UInt32, modifiers: UInt32)? {
+    let parts = chord.components(separatedBy: "+")
+    let flags = ["Ctrl":controlKey, "Alt":optionKey, "Shift":shiftKey, "Cmd":cmdKey]
+    let modifiers = parts.dropLast().reduce(0) { $0 | (flags[$1] ?? 0) }
+    guard let code = codes[parts.last ?? ""], modifiers & (cmdKey | controlKey | optionKey) != 0 else { return nil }
+    return (code, UInt32(modifiers))
+  }
+
+  // macOS may accept registration even when an input source shortcut uses the same chord.
+  // This is advisory only. Never change the user's system keyboard preferences.
+  static func systemUses(_ chord: String) -> Bool {
+    var raw: Unmanaged<CFArray>?
+    guard let key = shortcut(chord), CopySymbolicHotKeys(&raw) == noErr,
+      let rows = raw?.takeRetainedValue() as? [[String: Any]] else { return false }
+    return rows.contains { row in
+      row[kHISymbolicHotKeyEnabled] as? Bool == true &&
+        row[kHISymbolicHotKeyCode] as? UInt32 == key.code &&
+        row[kHISymbolicHotKeyModifiers] as? UInt32 == key.modifiers
+    }
+  }
+
   func sync(_ requested: [String: String]) -> [String] {
     for (id, value) in keys where requested[id] == nil {
       UnregisterEventHotKey(value.2)
@@ -81,14 +103,10 @@ final class GlobalKeys {
     }
     var failed: [String] = []
     for (id, chord) in requested where keys[id]?.0 != chord {
-      let parts = chord.components(separatedBy: "+")
-      let flags = ["Ctrl":controlKey, "Alt":optionKey, "Shift":shiftKey, "Cmd":cmdKey]
-      let modifiers = parts.dropLast().reduce(0) { $0 | (flags[$1] ?? 0) }
-      guard handler != nil, let code = Self.codes[parts.last ?? ""],
-        modifiers & (cmdKey | controlKey | optionKey) != 0 else { failed.append(id); continue }
+      guard handler != nil, let shortcut = Self.shortcut(chord) else { failed.append(id); continue }
       next &+= 1
       var key: EventHotKeyRef?
-      let status = RegisterEventHotKey(code, UInt32(modifiers), EventHotKeyID(signature: signature, id: next),
+      let status = RegisterEventHotKey(shortcut.code, shortcut.modifiers, EventHotKeyID(signature: signature, id: next),
         GetApplicationEventTarget(), 0, &key)
       guard status == noErr, let key else { failed.append(id); continue }
       if let old = keys[id] { UnregisterEventHotKey(old.2) }

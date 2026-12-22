@@ -4,6 +4,24 @@ private struct ApplicationPanelResponse: Decodable {
   let ticket: String
   let name: String
   let panel: ApplicationPanelContent
+  let activity: PanelActivity?
+}
+
+/// Optional, trusted metadata from the shell, outside the untrusted node tree.
+struct PanelActivity: Decodable, Equatable {
+  let id: String
+  let title: String
+  let detail: String
+  let startsAt: Double?
+  let endsAt: Double
+  let remindAt: Double?
+  let action: String?
+  let remainingMs: Double?
+
+  var end: Date { Date(timeIntervalSince1970: endsAt / 1000) }
+  var start: Date? { startsAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
+  var reminder: Date? { remindAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
+  var paused: Bool { endsAt == 0 && remainingMs != nil }
 }
 
 struct ApplicationPanelContent: Decodable {
@@ -38,6 +56,9 @@ struct ApplicationPanelContent: Decodable {
 @MainActor
 final class ApplicationPanel: ObservableObject {
   @Published private(set) var content: ApplicationPanelContent?
+  private(set) var activity: PanelActivity?
+  var didReceive: ((PanelActivity?, Bool) -> Void)?
+  var openExternal: ((URL) -> Bool)?
   @Published private(set) var selected: String?
   @Published private(set) var busy = false
   @Published private(set) var error = ""
@@ -52,6 +73,7 @@ final class ApplicationPanel: ObservableObject {
   private var height: CGFloat = 110
   private var pending: Task<Void, Never>?
   private var loading = false
+  var reading: Bool { loading }
   var call: LauncherInputs.Call?
   var resize: (() -> Void)?
   var fill: ((String) -> Void)?
@@ -97,6 +119,7 @@ final class ApplicationPanel: ObservableObject {
     edits.removeAll()
     ticket = ""
     content = nil
+    activity = nil
     fields = [:]
     error = ""
     busy = false
@@ -165,7 +188,7 @@ final class ApplicationPanel: ObservableObject {
     resize?()
   }
 
-  private func receive(_ value: Any?) {
+  private func receive(_ value: Any?, afterAction: Bool = false) {
     guard let value = value as? [String: Any], JSONSerialization.isValidJSONObject(value),
       let data = try? JSONSerialization.data(withJSONObject: value), data.count <= 256 * 1024,
       let response = try? JSONDecoder().decode(ApplicationPanelResponse.self, from: data),
@@ -175,11 +198,13 @@ final class ApplicationPanel: ObservableObject {
     }
     ticket = response.ticket
     name = response.name
+    activity = response.activity
     self.fields = fields
     content = response.panel
     selected = response.panel.primary
     loading = false
     busy = false
+    didReceive?(activity, afterAction)
     if let alternate = waiting {
       waiting = nil
       submit(alternate: alternate)
@@ -228,7 +253,7 @@ final class ApplicationPanel: ObservableObject {
         // instead of moving text into the launcher's editor.
         self.filling = false
         self.loading = true
-        self.receive(response?["updated"])
+        self.receive(response?["updated"], afterAction: true)
       case "fill":
         guard let text = response?["text"] as? String, text.utf16.count <= 2100 else {
           self.fail("内容过长，请缩短输入")
@@ -236,6 +261,12 @@ final class ApplicationPanel: ObservableObject {
         }
         self.filling = false
         self.applyEdits { self.fill?(text) }
+      case "external":
+        guard action.type == .close, let text = response?["url"] as? String,
+          text.utf8.count <= 2048, let url = URL(string: text), url.scheme == "https",
+          url.host != nil, url.user == nil, url.password == nil, url.port == nil,
+          self.openExternal?(url) == true else { self.fail("无法打开链接，请在应用中查看"); return }
+        self.close?(true)
       case "close": self.close?(response?["opened"] as? Bool == true)
       default: self.fail(copied ? "已复制，未能完成后续操作" : "操作未完成，请重试")
       }
@@ -261,7 +292,7 @@ struct ApplicationPanelView: View {
               })
           }.onPreferenceChange(PanelHeight.self) { session.measure($0) }
             .onChange(of: session.selected) { id in if !previewing, let id { scroll.scrollTo(id) } }
-        }.disabled(session.busy)
+        }
       } else if session.busy {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
       }

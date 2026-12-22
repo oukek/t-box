@@ -51,7 +51,7 @@ wasmi = { version = "2.0.6", default-features = false, features = [
 ] }
 libc = "0.2"
 # ZipIterable (used only to bound directory sizes before indexing) requires an exact version.
-zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "=9.8.2", default-features = false, features = [ "deflate-flate2-zlib-rs" ] }
 png = "0.18.1"
 libimgquant = { version = "3", default-features = false }
 jpeg-encoder = "0.7"

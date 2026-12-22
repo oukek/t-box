@@ -24,7 +24,7 @@ ark preview --query "hello" --action upper --fields '{"text":"方舟 Ark"}' --js
 ark dev --query "hello"
 ```
 
-在客户端「管理插件 → 开发模式…」选中 `target/plugin`，确认临时权限后试运行。按 **⌃⌘空格** 输入 `示例 hello`。编辑 `main.ts` 并保存，观察真实面板和调试控制台。终端按 Ctrl+C 停止监听，再在客户端点「停止开发」。
+在客户端「管理插件 → 开发模式…」选中 `target/plugin`，确认临时权限后试运行。按 **⌃空格** 输入 `示例 hello`。编辑 `main.ts` 并保存，观察真实面板和调试控制台。终端按 Ctrl+C 停止监听，再在客户端点「停止开发」。
 
 - JS / TS、Python 与 Rust 模板自带说明和测试。Python 需要 Python 3.9+ 及 `ark setup python` 安装指定版本的 PScript。Rust 需要 Rust 工具链及 `rustup target add wasm32-unknown-unknown`。首次获取编译依赖可能需要网络。
 - 开发包提供 `examples/macos-launcher/web-card` 和 `text-kit` 两个示例。`ark preview --built <示例目录> --query "小方"` 可直接运行成品。

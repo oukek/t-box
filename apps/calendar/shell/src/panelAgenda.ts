@@ -15,7 +15,7 @@ export interface MonthAgenda {
   month: string
   years: HolidayYearSnapshot[]
   events: Appointment[]
-  todos: Pick<CalendarTodo, 'date' | 'title' | 'time' | 'done'>[]
+  todos: Pick<CalendarTodo, 'date' | 'title' | 'time'>[]
   partial: boolean
   truncated: boolean
 }
@@ -86,10 +86,17 @@ export async function loadMonth(from: string, to: string, api: ShellPanelApi | u
   const tasks = todos?.data
   const appointments: Appointment[] = []
   const reminders: MonthAgenda['todos'] = []
+  let partial = !!api && (!Array.isArray(occurrences) || !Array.isArray(tasks))
   for (const occurrence of Array.isArray(occurrences) ? occurrences : []) {
+    // Completed calendar tasks and linked todos are history. A regular event
+    // (including a completed meeting) still belongs on the calendar.
+    if (occurrence?.completed && occurrence.event?.kind === 'task') {
+      continue
+    }
     if (typeof occurrence?.event?.id !== 'string' || typeof occurrence.event.title !== 'string' ||
       typeof occurrence.displayDate !== 'string' || typeof occurrence.displayEndDate !== 'string' ||
       (!occurrence.event.allDay && !Number.isFinite(Date.parse(occurrence.startAt)))) {
+      partial = true
       continue
     }
     appointments.push({
@@ -102,15 +109,19 @@ export async function loadMonth(from: string, to: string, api: ShellPanelApi | u
     })
   }
   for (const task of Array.isArray(tasks) ? tasks : []) {
-    if (typeof task?.date === 'string' && typeof task.title === 'string') {
-      reminders.push({ date: task.date, title: task.title, time: task.time, done: task.done })
+    if (task?.done === true) {
+      continue
     }
+    if (typeof task?.date !== 'string' || typeof task.title !== 'string') {
+      partial = true
+      continue
+    }
+    reminders.push({ date: task.date, title: task.title, time: task.time })
   }
   return {
     month,
     years: schedules.filter((value): value is HolidayYearSnapshot => !!value),
-    partial: !!api && (!Array.isArray(occurrences) || appointments.length !== occurrences.length ||
-      !Array.isArray(tasks) || reminders.length !== tasks.length),
+    partial,
     truncated: !!events?.data?.truncated,
     events: appointments,
     todos: reminders,

@@ -33,13 +33,14 @@ struct MacReviewView: View {
           Button("另有 \(report.managed.count) 个项目需在原应用或系统中查看") { model.sheet = .components }
             .buttonStyle(LauncherButtonStyle(primary: true))
         }
-        if report.progress.skipped > 0 || report.progress.limited { incomplete(report.progress) }
+        if report.progress.incomplete { incomplete(report.progress) }
         if tool == .space && !report.disk.isEmpty {
           MacDiskBreakdown(model: model, rows: report.disk)
         } else if report.items.isEmpty {
           Spacer()
-          MacBlank(image: "checkmark.circle", title: "当前范围没有可处理的项目",
-            detail: report.progress.skipped == 0 ? "可以更换范围或稍后再检查。" : "结果仅涵盖有权读取的项目，可检查跳过的原因。")
+          MacBlank(image: report.progress.incomplete ? "exclamationmark.circle" : "checkmark.circle",
+            title: report.progress.incomplete ? "仅检查了部分内容" : "当前范围没有可处理的项目",
+            detail: report.progress.incomplete ? "已检查的内容中没有可列出的项目，请查看跳过原因或更换范围。" : "可以更换范围或稍后再检查。")
           Spacer()
         } else {
           controls(report)
@@ -91,9 +92,13 @@ struct MacReviewView: View {
             MacInfoLine("可用", MacUnits.size(disk.free))
           }.padding(.top, 16).frame(maxWidth: 480)
         }
-        if tool == .privacy || tool == .clean {
-          Button("检查 macOS 文件访问权限") { MacSettings.open(.disk) }
-            .buttonStyle(.plain).foregroundColor(LauncherStyle.accent).padding(.top, 8)
+        if [.space, .clean, .privacy].contains(tool) {
+          MacCard {
+            Label("需要检查受保护的目录？", systemImage: "lock.shield").font(.headline)
+            Text("普通文件夹可以直接扫描。检查废纸篓或应用资料时，可能还需在系统设置中允许方舟访问。")
+              .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("完全磁盘访问权限") { MacSettings.open(.disk) }.buttonStyle(LauncherButtonStyle())
+          }.padding(.top, 4).frame(maxWidth: 480)
         }
       }.frame(maxWidth: .infinity)
     }
@@ -136,16 +141,22 @@ struct MacReviewView: View {
       if tool == .clean { Button("扫描范围") { model.sheet = .preferences } }
       if tool == .privacy { Button("浏览器内管理") { model.sheet = .browserGuide } }
       if [.space, .large, .duplicates, .photos].contains(tool) { Button("更换目录") { model.pick?(model.comparingFolders) } }
-      Button("重新扫描") { if let request = model.request { model.start(request, keepPath: true) } }
+      Button(model.returnedFromSettings ? "按原范围重新扫描" : "重新扫描") { model.rescan() }
+        .buttonStyle(LauncherButtonStyle(primary: model.returnedFromSettings))
     }.buttonStyle(LauncherButtonStyle())
   }
 
   private func incomplete(_ value: MacScanProgress) -> some View {
     HStack(spacing: 8) {
-      Image(systemName: "info.circle")
-      Text(value.limited ? "已到扫描上限，请缩小范围" : "已跳过 \(value.skipped) 项")
-      Button("查看原因") { model.sheet = .details(value.issues + (value.limited ? ["当前只展示部分结果，请选择较小的文件夹。"] : [])) }
-        .buttonStyle(.plain).foregroundColor(LauncherStyle.accent)
+      Image(systemName: value.access.count > 0 ? "lock.trianglebadge.exclamationmark" : "info.circle")
+        .foregroundColor(value.access.count > 0 ? .orange : .secondary)
+      Text(verbatim: value.summary).fixedSize(horizontal: false, vertical: true)
+      Button("查看原因") { model.sheet = .issues(value) }.buttonStyle(.plain).foregroundColor(LauncherStyle.accent)
+      Spacer()
+      if let pane = value.access.primary {
+        Button(pane.title) { MacSettings.open(pane, onReturn: model.permissionReturn()) }
+          .buttonStyle(LauncherButtonStyle())
+      }
     }.font(.callout).foregroundColor(.secondary)
   }
 

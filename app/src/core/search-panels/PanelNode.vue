@@ -48,11 +48,18 @@ function actionIcon(id: string) {
     v-else-if="node.kind === 'button'"
     type="button"
     class="panel-button"
-    :class="node.style"
+    :class="[node.style, { 'panel-icon': node.icon }]"
+    :aria-label="node.icon ? node.text : undefined"
+    :title="node.icon ? node.text : undefined"
     :disabled="busy"
     @click="emit('action', node.action)"
   >
-    {{ node.text }}
+    <AppIcon
+      v-if="node.icon"
+      :name="node.icon"
+      :size="17"
+    />
+    <template v-else>{{ node.text }}</template>
     <small v-if="node.detail !== undefined">{{ node.detail }}</small>
     <i
       v-if="node.marked"
@@ -122,6 +129,11 @@ function actionIcon(id: string) {
 .panel-grid .panel-text {
   margin: 0;
   padding: 4px 0;
+}
+.panel-grid:has(.panel-button small) :is(.panel-button, .panel-text:empty) {
+  min-height: 38px;
+  padding-block: 2px;
+  line-height: 1.15;
 }
 .panel-split > * {
   flex: 1 1 140px;
@@ -215,7 +227,7 @@ function actionIcon(id: string) {
   text-overflow: ellipsis;
   opacity: 0.85;
 }
-.panel-button:has(small) {
+.panel-button:has(> small) {
   padding-block: 2px;
 }
 .panel-dot {
@@ -262,6 +274,11 @@ function actionIcon(id: string) {
 .panel-button.quiet {
   background: transparent;
 }
+.panel-button.panel-icon {
+  display: inline-grid;
+  place-items: center;
+  padding: 7px;
+}
 .panel-button.key {
   font-size: 16px;
   font-weight: 500;
@@ -273,6 +290,11 @@ function actionIcon(id: string) {
 }
 .panel-layout button {
   cursor: pointer;
+}
+/* Busy disables the whole action tree for one round trip, not individual choices. */
+.panel-layout button:disabled {
+  opacity: 1;
+  cursor: progress;
 }
 .panel-layout button:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--accent, #22826e) 12%, transparent);

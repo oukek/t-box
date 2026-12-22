@@ -14,6 +14,7 @@ struct MenuPresentation: Decodable, Equatable {
     let text: String?
     let metric: MacGauge?
     let appId: String?
+    var standalone: Bool?
   }
 
   let panels: [Entry]

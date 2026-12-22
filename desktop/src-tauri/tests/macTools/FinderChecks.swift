@@ -141,6 +141,24 @@ extension MacToolChecks {
     let moved = try multi.perform(to: desktop)
     precondition(moved.count == 2 && moved.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     clipboard.finish(multi)
+    if getuid() != 0 {
+      let blocked = desktop.appendingPathComponent("受限.txt")
+      try write("keep", blocked)
+      precondition(chmod(blocked.path, 0) == 0)
+      defer { chmod(blocked.path, 0o600) }
+      let inputs = try [moved[0], blocked].map(FinderFiles.Source.init)
+      let partial = FinderFiles.Transfer(sources: inputs, move: false, boardChange: 0)
+      do {
+        _ = try partial.perform(to: destination)
+        preconditionFailure("A denied item was copied")
+      } catch let error as FinderFiles.Partial {
+        precondition(error.denied && error.completed.count == 1 && error.total == 2)
+        precondition(FileManager.default.fileExists(atPath: error.completed[0].path))
+        precondition(inputs.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) })
+        let names = try FileManager.default.contentsOfDirectory(atPath: destination.path)
+        precondition(!names.contains("受限.txt") && !names.contains { $0.hasPrefix(".ark-copy-") })
+      }
+    }
     if let volume = ProcessInfo.processInfo.environment["ARK_FINDER_TEST_VOLUME"] {
       let target = URL(fileURLWithPath: volume, isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
       try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
@@ -208,6 +226,22 @@ extension MacToolChecks {
       _ = try await invoke(.init(.image, [invalid]))
       preconditionFailure("Corrupt image unexpectedly processed")
     } catch let error as FinderIssue { precondition(error.message.contains("解码")) }
+    if getuid() != 0 {
+      precondition(chmod(photo.path, 0) == 0)
+      defer { chmod(photo.path, 0o600) }
+      for action in [FinderRequest.Action.archive, .image] {
+        do {
+          _ = try await invoke(.init(action, [photo]))
+          preconditionFailure("Inaccessible input was read")
+        } catch let error as FinderIssue { precondition(error.denied) }
+      }
+      let mixed = try await invoke(.init(.image, [tiny, photo]))
+      precondition(mixed.skipped == 1 && mixed.accessDenied == 1 && mixed.unchanged == 1)
+      for files in [[photo, invalid], [invalid, photo]] {
+        let skipped = try await invoke(.init(.image, files))
+        precondition(skipped.paths.isEmpty && skipped.skipped == 2 && skipped.accessDenied == 1)
+      }
+    }
     let large = root.appendingPathComponent("取消.bin")
     try Data().write(to: large)
     let handle = try FileHandle(forWritingTo: large)

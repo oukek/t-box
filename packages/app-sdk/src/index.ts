@@ -766,6 +766,7 @@ export type {
   HostMethod,
   InstalledApplicationAction,
   OpenWithInput,
+  PanelMenu,
   SafeAreaInsets,
   SearchPanel,
   SearchPanelAction,

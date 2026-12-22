@@ -12,17 +12,20 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
   let protection = MacProtection()
   let trash = MacTrashWatch()
   let finder: FinderController
-  private var pendingFinderSettings = false
+  private var pendingFinderPage: MacTool?
   private let notification = MacReminderPanel()
   @Published private(set) var page = MacTool.monitor
   @Published var library = false
   @Published var reminders = false
+  @Published var permissionSheet = false
+  @Published var islandSupported = false
   @Published var notice = ""
   // NSWindow can retain its hosting view after close. The window lifecycle,
   // not a SwiftUI disappearance callback, owns this subscription.
   private let readings = UUID()
   private var scope = UUID()
   private(set) var window: NSWindow?
+  private weak var returnWindow: NSWindow?
   private var picker: NSOpenPanel?
   private var preferences: MacPreferences?
 
@@ -30,11 +33,8 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     self.performance = performance ?? MacPerformance()
     self.finder = finder ?? FinderController()
     super.init()
-    self.finder.openSettings = { [weak self] in
-      guard let self else { return }
-      if self.preferences == nil { self.pendingFinderSettings = true }
-      else { self.show(.finder) }
-    }
+    self.finder.openSettings = { [weak self] in self?.openFromFinder(.finder) }
+    self.finder.openPermissions = { [weak self] in self?.openFromFinder(.permissions) }
     review.pick = { [weak self] in self?.pickFolders(compare: $0) }
     review.changed = { [weak self] in self?.performance.sample(force: true) }
     protection.alert = { [weak self] event in
@@ -64,6 +64,11 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     }
   }
 
+  private func openFromFinder(_ page: MacTool) {
+    if preferences == nil { pendingFinderPage = page }
+    else { show(page) }
+  }
+
   func select(owner: String) {
     let next = MacPreferences(owner: owner)
     if preferences?.key == next.key { return }
@@ -72,9 +77,9 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     review.configure(next)
     protection.configure(next)
     trash.configure(next)
-    if pendingFinderSettings {
-      pendingFinderSettings = false
-      show(.finder)
+    if let pendingFinderPage {
+      self.pendingFinderPage = nil
+      show(pendingFinderPage)
     }
   }
 
@@ -93,6 +98,8 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
   @objc private func terminating(_ notification: Notification) { reset() }
 
   func reset() {
+    MacSettings.cancel()
+    returnWindow = nil
     scope = UUID()
     if preferences != nil { finder.reset() }
     preferences = nil
@@ -114,6 +121,7 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     picker?.cancel(nil)
     picker = nil
     reminders = false
+    permissionSheet = false
     review.reset()
     photos.clear()
     library = false
@@ -128,14 +136,22 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
       notice = "请先完成或停止当前操作"
       return false
     }
+    // A shortcut or the sidebar can open permissions mid-scan. Keep the
+    // current scope, selections and photo session alive underneath the sheet.
+    if next == .permissions, window?.isVisible == true,
+      review.request != nil || library || page == .applications {
+      permissionSheet = true
+      return true
+    }
     dismissPage()
     page = next
     if window?.isVisible == true && window?.isMiniaturized == false { observe() }
     return true
   }
 
-  func show(_ tool: MacTool) {
+  func show(_ tool: MacTool, returningTo source: NSWindow? = nil) {
     guard preferences != nil else { return }
+    returnWindow = source
     navigate(tool)
     let target = window ?? createWindow()
     NSApp.unhide(nil)
@@ -177,10 +193,19 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
 
   func windowWillClose(_ note: Notification) {
     guard let target = note.object as? NSWindow, target === window else { return }
+    let source = returnWindow
+    returnWindow = nil
     performance.listen(readings, nil)
     dismissPage()
     target.contentView = nil
     window = nil
+    // Only a visit from the host settings owns a return destination. Never
+    // reopen a hidden host after a launcher, menu-bar or Finder action.
+    if NSApp.isActive, let source, source.isVisible, source.isOnActiveSpace, !source.isMiniaturized,
+      NSApp.keyWindow == nil || NSApp.keyWindow === target || NSApp.keyWindow?.sheetParent === target {
+      source.makeKeyAndOrderFront(nil)
+      source.attachedSheet?.makeKeyAndOrderFront(nil)
+    }
   }
 
   private func pickFolders(compare: Bool) {

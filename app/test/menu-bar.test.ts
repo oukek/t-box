@@ -1,6 +1,9 @@
 import type { PanelSource } from '../src/core/search-panels/sources'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { validPanelMenu } from '@t-box/app-contracts'
@@ -93,8 +96,19 @@ test('menu fill keeps the calculator keypad editable and survives preview refres
   session.clear()
 })
 
-test('menu settings keep the two traffic rows in a single slot between other titles', async () => {
-  const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), mode: 'desktop', server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'silent' })
+test('menu settings keep the two traffic rows in a single slot between other titles', async (t) => {
+  // Desktop and web resolve different module graphs. Never invalidate the web workers'
+  // optimizer directory when this test runs alongside their Vite middleware servers.
+  const cacheDir = await mkdtemp(join(tmpdir(), 'tbox-menu-test-'))
+  t.after(() => rm(cacheDir, { force: true, recursive: true }))
+  const server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    mode: 'desktop',
+    cacheDir,
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true, hmr: false, watch: null },
+    logLevel: 'silent',
+  })
   try {
     const { default: settings } = await server.ssrLoadModule('/src/core/desktop/quick/MenuBarSettings.vue')
     const sample = '↑ 11.8 K/s\n↓ 23.6 K/s'

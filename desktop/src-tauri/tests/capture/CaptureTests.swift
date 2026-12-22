@@ -46,6 +46,7 @@ enum CaptureTests {
     let exportFolder = CommandLine.arguments.firstIndex(of: "--interface").map { URL(fileURLWithPath: CommandLine.arguments[$0 + 1]) }
     if let exportFolder { try FileManager.default.createDirectory(at: exportFolder, withIntermediateDirectories: true) }
     try checkEnhancements(exportFolder)
+    if #available(macOS 12.3, *) { try await checkCaptureConfirmation() }
     try await checkCaptureServices()
     checkCaptureSettings()
     checkEditor()

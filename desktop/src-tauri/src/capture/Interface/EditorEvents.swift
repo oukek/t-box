@@ -1,5 +1,34 @@
 import AppKit
 
+/// A selection helper can send a synthetic Cmd-C on mouse-up and restore
+/// the previous clipboard afterwards. That is not confirmation of a capture.
+/// Only inspect events already delivered to this editor. No global key tap.
+struct CaptureSelectionInput {
+  private static let postedCopyGuard: TimeInterval = 0.65
+  private var selectedAt: TimeInterval?
+
+  mutating func selected(_ event: NSEvent) {
+    selectedAt = event.timestamp
+  }
+
+  func isAfterSelection(_ event: NSEvent) -> Bool {
+    selectedAt.map { event.timestamp > $0 } ?? true
+  }
+
+  func acceptsCopy(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown, !event.isARepeat,
+          event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return false }
+    guard let selectedAt else { return true }
+    let elapsed = event.timestamp - selectedAt
+    guard elapsed > 0 else { return false }
+    // A process can post both modifier transitions and events created with
+    // .hidSystemState. Neither proves that the user pressed Cmd-C. Accept
+    // system keyboard events immediately and allow remappers after the drag.
+    return elapsed > Self.postedCopyGuard ||
+      event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == 0
+  }
+}
+
 @available(macOS 12, *)
 extension CaptureEditor {
   func beginGesture(_ event: NSEvent) {
@@ -15,6 +44,7 @@ extension CaptureEditor {
     let point = canvas.location(event)
     canvas.point = point
     if let target = canvas.target {
+      pointerSelection.selected(event)
       doc.selectArea(target.rect, window: target)
       canvas.windowMode = false
       intent = .screenshot
@@ -46,7 +76,12 @@ extension CaptureEditor {
   }
 
   func endGesture(_ event: NSEvent) {
-    guard let gesture = canvas.gesture else { return }
+    guard let gesture = canvas.gesture else {
+      // Window selection commits on mouseDown, even if the pointer is held
+      // for a long time. A helper may still post its copy on mouseUp.
+      if doc.state.window != nil { pointerSelection.selected(event) }
+      return
+    }
     canvas.gesture = nil
     let end = canvas.location(event)
     let text = gesture.finish(at: end, shift: event.modifierFlags.contains(.shift))
@@ -57,6 +92,7 @@ extension CaptureEditor {
     clickRegion = nil
     canvas.needsDisplay = true
     if let text { editText(text); return }
+    if !doc.selection.isEmpty { pointerSelection.selected(event) }
     updateBar()
     guard !doc.selection.isEmpty else { return }
     canvas.windowMode = false
@@ -176,7 +212,8 @@ extension CaptureEditor {
       case "d": perform(.mark(.duplicate))
       case "[": perform(.mark(.backward))
       case "]": perform(.mark(.forward))
-      case "c": perform(.copy)
+      case "c":
+        if pointerSelection.acceptsCopy(event) { perform(.copy) }
       case "s": perform(shift ? .compose(.format) : .save)
       case "r" where shift: perform(.reselect)
       default: return false
@@ -203,7 +240,7 @@ extension CaptureEditor {
     if [36, 76].contains(event.keyCode) {
       if canvas.picking { pick(at: canvas.point) }
       else if accessory != nil { clearAccessory() }
-      else if !doc.selection.isEmpty { perform(.copy) }
+      else if !doc.selection.isEmpty, pointerSelection.isAfterSelection(event) { perform(.copy) }
       return true
     }
     if key == "s" { perform(.size); return true }

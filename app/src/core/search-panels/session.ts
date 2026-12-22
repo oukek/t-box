@@ -1,4 +1,5 @@
-import type { SearchPanel, SearchPanelNode } from '@t-box/app-contracts'
+import type { SearchPanel, SearchPanelNode, SearchPanelRequest } from '@t-box/app-contracts'
+import type { ShellPanelActivity } from '@t-box/app-shell-sdk'
 import type { PanelSource } from './sources'
 import { createApplicationRequestId } from '@t-box/app-contracts'
 import { replacePanelQuery } from './match'
@@ -8,11 +9,13 @@ export interface PanelPresentation {
   ticket: string
   name: string
   panel: SearchPanel
+  activity?: ShellPanelActivity
 }
 interface ActivePanel extends PanelPresentation {
   query: string
   source: PanelSource
   accepted?: (action: string) => Promise<void>
+  externalLinks?: Record<string, string>
   busy: boolean
 }
 export function panelFields(node: SearchPanelNode, fields: Record<string, string> = {}) {
@@ -28,7 +31,9 @@ export function panelFields(node: SearchPanelNode, fields: Record<string, string
 
 /** One session per search surface. A ticket can only execute actions from its own rendered view. */
 export function createPanelSession(options: {
-  surface?: 'menu' | 'search'
+  surface?: SearchPanelRequest['surface']
+  size?: SearchPanelRequest['size']
+  retryScope?: object
   current(source: PanelSource): boolean
   invalidate(): void
   saveFailed?(): void
@@ -61,10 +66,12 @@ export function createPanelSession(options: {
     controller = new AbortController()
     const signal = controller.signal
     const current = () => !signal.aborted && options.current(next)
-    const request = { query, action, fields, ...(options.surface && { surface: options.surface }) }
+    const request = { query, action, fields, ...(options.surface && { surface: options.surface }), ...(options.surface === 'island' && { size: options.size }) }
     let panel: unknown
     let refresh: Promise<void> | undefined
     let accepted: ActivePanel['accepted']
+    let activity: ActivePanel['activity']
+    let externalLinks: ActivePanel['externalLinks']
     if (next.provider) {
       // An explicit acceptance may finish after the input changes. It still needs
       // the original account, version, installation and storage permission.
@@ -82,9 +89,13 @@ export function createPanelSession(options: {
       if (stop) {
         signal.addEventListener('abort', stop, { once: true })
       }
-      const result = await next.provider.render({ ...request, signal, storage, memory, api: next.api?.(signal, current) })
+      const result = await next.provider.render({ ...request, signal, storage, memory, retryScope: options.retryScope, api: next.api?.(signal, current) })
       refresh = result.refresh
       panel = result.panel
+      if (options.surface === 'island') {
+        activity = result.activity
+        externalLinks = result.externalLinks
+      }
       const accept = result.accepted
       if (accept) {
         accepted = async (id) => {
@@ -102,8 +113,8 @@ export function createPanelSession(options: {
     if (!current() || !validPanel(panel)) {
       return
     }
-    const presentation = { ticket: createApplicationRequestId(), name: next.name, panel }
-    active = { ...presentation, source: next, query, accepted, busy: false }
+    const presentation = { ticket: createApplicationRequestId(), name: next.name, panel, ...(activity && { activity }) }
+    active = { ...presentation, source: next, query, accepted, externalLinks, busy: false }
     if (refresh) {
       void refresh.then(() => {
         if (current() && active?.ticket === presentation.ticket && !active.busy) {
@@ -153,7 +164,7 @@ export function createPanelSession(options: {
       if (action.type === 'fill') {
         // Do not leave the old expression in the field while a sibling window
         // holds the device-store lock. The user's very next key edits the answer.
-        if (options.surface === 'menu') {
+        if (options.surface === 'menu' || options.surface === 'island') {
           await completion
           if (current !== active || !options.current(current.source)) {
             return
@@ -176,6 +187,17 @@ export function createPanelSession(options: {
       }
       if (action.type === 'open') {
         await options.open(current.source.appId, action.params ?? {}, !!action.quick)
+      }
+      if (action.type === 'close' && current.externalLinks && Object.hasOwn(current.externalLinks, id)) {
+        const url = new URL(current.externalLinks[id]!)
+        if (url.protocol !== 'https:' || url.username || url.password || url.port || url.href.length > 2048) {
+          throw new DOMException('链接不可用', 'NotAllowedError')
+        }
+        clear()
+        return { type: 'external' as const, url: url.href }
+      }
+      if (active !== current || !options.current(current.source)) {
+        return
       }
       clear()
       return { type: 'close' as const, opened: action.type === 'open' && !action.quick }

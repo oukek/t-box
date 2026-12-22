@@ -11,6 +11,8 @@ struct MacApplicationsView: View {
   @State private var refresh = UUID()
   @State private var busy = false
   @State private var issue = ""
+  @State private var access = MacFileAccessIssues()
+  @State private var accessDetails = false
   private enum Sort: String, CaseIterable {
     case name = "名称", size = "大小", last = "上次打开", rarely = "90 天未用"
   }
@@ -37,6 +39,12 @@ struct MacApplicationsView: View {
         HStack {
           ForEach(Sort.allCases, id: \.rawValue) { key in
             MacPill(name: key.rawValue, selected: sort == key) { sort = key }
+          }
+        }
+        if !busy && access.count > 0 {
+          HStack {
+            Label("\(access.count) 项访问受限", systemImage: "lock").foregroundStyle(.secondary)
+            Button("查看原因") { accessDetails = true }
           }
         }
         if busy {
@@ -68,6 +76,22 @@ struct MacApplicationsView: View {
           }.buttonStyle(LauncherButtonStyle(primary: true)).disabled(checked.isEmpty || busy)
         }
       }.padding(18).buttonStyle(LauncherButtonStyle())
+        .sheet(isPresented: $accessDetails) {
+          VStack(alignment: .leading, spacing: 13) {
+            Text("应用目录访问受限").font(.headline)
+            ScrollView {
+              VStack(alignment: .leading, spacing: 8) {
+                ForEach(access.details, id: \.self) { row in Text(verbatim: row) }
+              }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 240)
+            HStack {
+              ForEach(access.panes) { pane in Button(pane.title) { MacSettings.open(pane) } }
+              Spacer()
+              Button("关闭") { accessDetails = false }.keyboardShortcut(.cancelAction)
+              Button("刷新") { accessDetails = false; refresh = UUID() }
+            }
+          }.padding(20).frame(width: 455).buttonStyle(LauncherButtonStyle())
+        }
         .overlay(alignment: .bottom) { MacNotice(text: issue) }
         .task(id: refresh) { await load() }
     }
@@ -76,12 +100,15 @@ struct MacApplicationsView: View {
   private func load() async {
     busy = true
     issue = ""
-    checked = []
-    let scan = Task.detached(priority: .utility) { try MacUninstallRules().list(job: MacScanJob()) }
+    let scan = Task.detached(priority: .utility) {
+      let job = MacScanJob()
+      return (try MacUninstallRules().list(job: job), job.progress.access)
+    }
     do {
       let result = try await withTaskCancellationHandler(operation: { try await scan.value }, onCancel: { scan.cancel() })
       guard !Task.isCancelled else { return }
-      apps = result
+      (apps, access) = result
+      checked.formIntersection(apps.map(\.id))
     } catch {
       guard !Task.isCancelled else { return }
       issue = "无法读取应用清单，请检查权限后重试"
@@ -142,7 +169,7 @@ struct MacStartupView: View {
       HStack {
         MacFilter(prompt: "筛选名称或类型", text: $filter)
         Button("刷新") { reload = UUID() }.disabled(busy)
-        Button("系统登录项") { MacSettings.loginItems() }.buttonStyle(LauncherButtonStyle(primary: true))
+        Button("系统登录项") { MacSettings.open(.login, reviewing: true) { reload = UUID() } }.buttonStyle(LauncherButtonStyle(primary: true))
       }
       Text("可调整当前用户的启动项，通常下次登录生效。共享服务、系统保护项和应用注册的登录项请在系统设置中管理。")
         .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -205,7 +232,7 @@ struct MacStartupView: View {
         Text(enabled ? "允许启动" : "已停用").foregroundColor(enabled ? LauncherStyle.accent : .secondary)
         Button(enabled ? "停用" : "启用") { selected = row }.disabled(busy)
       } else {
-        Button("系统管理") { MacSettings.loginItems() }
+        Button("系统管理") { MacSettings.open(.login, reviewing: true) { reload = UUID() } }
       }
       Button { NSWorkspace.shared.activateFileViewerSelecting([row.url]) } label: {
         Image(systemName: "folder").frame(width: 26, height: 26)

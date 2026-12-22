@@ -18,12 +18,11 @@ extension CaptureEditor {
       case .save:
         if let file { self.delegate?.saveCapture(file, from: self, format: session.format, finalPNG: png) }
       case .copy:
-        guard let png, self.delegate?.writeCapture(png, type: .png) == true else {
+        guard let png else {
           session.error = "无法复制，请重试或另存为文件。"
           return
         }
-        self.delegate?.endEditing()
-        self.delegate?.completed(png, on: self.display, showPreview: true)
+        self.copyResult(png, composition: session)
       }
     }
     let size = CGSize(width: min(846, canvas.safe.width - 38), height: min(506, canvas.safe.height - 38))

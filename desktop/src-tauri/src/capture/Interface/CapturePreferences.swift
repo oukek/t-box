@@ -14,6 +14,8 @@ struct CapturePreferences: View {
   @State private var thumbnail: Bool
   @State private var history: Bool
   @State private var movie: MovieOptions
+  @State private var screenAllowed = CGPreflightScreenCaptureAccess()
+  @State private var micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
 
   init(settings: CaptureSettings, privacy: ((Bool) -> Void)? = nil, recover: (() -> Void)? = nil,
        close: @escaping () -> Void) {
@@ -88,8 +90,8 @@ struct CapturePreferences: View {
         if let privacy {
           Divider()
           HStack(spacing: 8) {
-            Button(CGPreflightScreenCaptureAccess() ? "屏幕已授权 ↗" : "屏幕权限 ↗") { privacy(false) }
-            Button(AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? "麦克风已授权 ↗" : "麦克风权限 ↗") { privacy(true) }
+            Button(screenAllowed ? "屏幕已授权 ↗" : "屏幕权限 ↗") { privacy(false) }
+            Button(micAllowed ? "麦克风已授权 ↗" : "麦克风权限 ↗") { privacy(true) }
           }.buttonStyle(CaptureButtonStyle(compact: true))
         }
         HStack {
@@ -99,6 +101,10 @@ struct CapturePreferences: View {
           Button("保存", action: save).buttonStyle(CaptureButtonStyle(accent: CaptureTheme.mint))
         }.padding(.top, 3)
       }.frame(width: 320)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+          screenAllowed = CGPreflightScreenCaptureAccess()
+          micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        }
     }
   }
 }
@@ -114,9 +120,10 @@ extension CaptureController {
       self?.dismissMessage()
       self?.showRecovery()
     } : nil
-    panel.host(CapturePreferences(settings: settings, privacy: { microphone in
-      close()
-      Self.openPrivacy(microphone: microphone)
+    panel.host(CapturePreferences(settings: settings, privacy: { [weak panel] microphone in
+      guard let panel else { return }
+      panel.orderOut(nil)
+      MacSettings.open(microphone ? .microphone : .screen, from: panel)
     }, recover: recover, close: close), centeredOn: screen.visibleFrame.center, in: screen.visibleFrame)
     panel.dismiss = close
     panel.onKey = { event in

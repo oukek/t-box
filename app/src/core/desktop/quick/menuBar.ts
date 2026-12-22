@@ -4,7 +4,7 @@ import { validPanelMenu } from '@t-box/app-contracts'
 
 export interface MenuBarPreferences { titles: string[], icon: boolean, panel: string }
 export interface NativeMetric { metric: string, label: string, example: string, preferred?: boolean }
-type MenuTitle = (MenuBarTitle | (NativeMetric & { id: string, format?: never, text?: never })) & { key: string, appId: string, name: string }
+type MenuTitle = (MenuBarTitle | (NativeMetric & { id: string, format?: never, text?: never })) & { key: string, appId: string, name: string, standalone?: boolean }
 export const maximumTitles = 7
 
 export function readMenuBar(value: unknown): MenuBarPreferences {
@@ -51,7 +51,7 @@ export function menuBarCatalog(sources: readonly Source[], commands: readonly { 
     const { appId, name } = source
     panels.push({ id: source.panelId, name, appId })
     for (const title of menu.titles ?? []) {
-      titles.push({ ...title, key: appId + ':' + title.id, appId, name })
+      titles.push({ ...title, key: appId + ':' + title.id, appId, name, ...(menu.standalone && { standalone: true }) })
     }
   }
   return { titles, panels }

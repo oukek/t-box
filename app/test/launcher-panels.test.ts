@@ -20,11 +20,11 @@ function nodes(view: SearchPanelNode): SearchPanelNode[] {
   return 'children' in view ? view.children.flatMap(nodes) : [view]
 }
 
-function preview(provider: ShellSearchPanel, initial: Record<string, string> = {}, api?: ShellPanelApi) {
+function preview(provider: ShellSearchPanel, initial: Record<string, string> = {}, api?: ShellPanelApi, surface?: 'menu' | 'search') {
   const memory = new Map(Object.entries(initial))
   const controller = new AbortController()
   async function render(action?: string, fields: Record<string, string> = {}, query = '') {
-    const result = await provider.render({ memory, query, action, fields, signal: controller.signal, api })
+    const result = await provider.render({ memory, query, action, fields, signal: controller.signal, api, surface })
     assert.ok(validPanel(result.panel))
     return { ...result, nodes: nodes(result.panel.view), json: JSON.stringify(result.panel.view) }
   }
@@ -68,6 +68,8 @@ test('grids and clocks have bounded layout, style, check-state and action vocabu
     { ...button, detail: 'a'.repeat(25) },
     { ...button, marked: 1 },
     { ...button, checked: false },
+    { ...button, icon: 'arbitrary-symbol' },
+    { ...button, icon: 1 },
     { kind: 'item', text: 'a', value: 'b', checked: 1 },
   ]) {
     assert.equal(validPanel({ view, actions: [action] }), false)
@@ -75,6 +77,86 @@ test('grids and clocks have bounded layout, style, check-state and action vocabu
   const actions = Array.from({ length: 65 }, (_, i) => ({ ...action, id: 'op-' + i }))
   assert.equal(validPanel({ view: text, actions }), false)
   assert.equal(validPanel({ view: text, actions: actions.slice(1) }), true)
+})
+
+test('calendar arrows have accessible labels and keep four-, five- and six-week months at the same height', async () => {
+  for (const surface of ['menu', 'search'] as const) {
+    for (const date of ['2026-02-01', '2026-12-31', '2027-01-31', '1900-01-01', '9999-12-31']) {
+      const { panel, nodes } = await preview(calendarPanel, { date }, undefined, surface).render()
+      const header = nodes.filter((node) => node.kind === 'button' && node.icon)
+      assert.deepEqual(header.map((node) => node.kind === 'button' && [node.action, node.icon, node.text]), [
+        ...date.startsWith('1900') ? [] : [['previous', 'left', '上个月']],
+        ...date.startsWith('9999') ? [] : [['next', 'right', '下个月']],
+      ])
+      const grid = 'children' in panel.view && panel.view.children[1]
+      assert.ok(grid && grid.kind === 'grid' && grid.columns === 7)
+      assert.equal(grid.children.length, 49)
+      assert.equal(grid.children.filter((node) => node.kind === 'button').length, date.startsWith('2026-02') ? 28 : 31)
+    }
+  }
+})
+
+test('completed tasks never consume calendar markers, totals or list slots, and completed events remain visible', async () => {
+  const date = '2026-12-21'
+  const api = {
+    async request(path: string) {
+      if (path.includes('/todos?')) {
+        return { data: [
+          ...Array.from({ length: 15 }, () => ({ date, time: '', title: '归档清单', done: true })),
+          { date: '2026-12-22', title: '归档步骤', time: '', done: true },
+          { date, title: '仍待处理', time: '15:30', done: false },
+        ] }
+      }
+      if (path.includes('/occurrences?')) {
+        return { data: { occurrences: [
+          { event: { id: 'a', kind: 'task', title: '归档任务', allDay: true }, displayDate: '2026-12-23', displayEndDate: '2026-12-24', completed: true },
+          { event: { id: 'b', kind: 'event', title: '例会', allDay: true }, displayDate: date, displayEndDate: date, completed: true },
+        ] } }
+      }
+      return {}
+    },
+  } as ShellPanelApi
+  for (const surface of ['menu', 'search'] as const) {
+    const { render, memory } = preview(calendarPanel, { date }, api, surface)
+    const local = await render()
+    assert.doesNotMatch(local.json, /当天没有安排/)
+    await local.refresh
+    const loaded = await render()
+    assert.doesNotMatch(loaded.json, /归档|更多安排|重试/)
+    assert.doesNotMatch(memory.get('agenda')!, /归档/)
+    assert.match(loaded.json, /2 项安排/)
+    assert.match(loaded.json, /例会/)
+    assert.match(loaded.json, /仍待处理/)
+    assert.equal(loaded.nodes.filter((node) => node.kind === 'button' && node.marked).length, 1)
+    const retry = await render('reload')
+    assert.match(retry.json, /仍待处理/)
+    await retry.refresh
+    assert.match((await render('day-22')).json, /当天没有安排/)
+    const next = await render('next')
+    assert.doesNotMatch(next.json, /仍待处理|例会|当天没有安排/)
+    await next.refresh
+  }
+})
+
+test('the menu todo panel pages only pending tasks and removes the completed row immediately', async () => {
+  const today = localDay()
+  const rows = Array.from({ length: 12 }, (_, index) => ({
+    item: { ...newItem('task', today), title: index === 0 ? '待核对' : '归档任务', done: index === 0 ? '' : new Date().toISOString() },
+    revision: 1,
+    created: '',
+  }))
+  const api = {
+    async invoke(method: string) {
+      return method === 'list' ? { rows, version: 1, next: null } : { revision: 2, created: '' }
+    },
+  } as ShellPanelApi
+  const { render } = preview(todoSearch.panel, {}, api, 'menu')
+  const pending = await render()
+  assert.match(pending.json, /待核对/)
+  assert.doesNotMatch(pending.json, /归档任务|下一页/)
+  assert.equal(pending.panel.actions?.some((action) => action.id === 'done'), false)
+  assert.doesNotMatch((await render('toggle-0')).json, /待核对|归档任务/)
+  assert.match((await render('due')).json, /这里暂时没有事项/)
 })
 
 test('local calendar preserves the preferred day across February and shows lunar festivals without a session', async () => {

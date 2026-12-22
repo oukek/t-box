@@ -274,7 +274,8 @@ if (connection.context.capabilities.includes('search.registerPanel')) {
 - `menu` 省略时仅注册搜索面板，`menu: {}` 允许用户把面板放进菜单栏下拉窗口。`menu.titles` 额外提供可选的菜单栏文字。用户在「设置 → 菜单栏与快捷键 → 菜单栏」选择显示内容和默认面板，应用不能自行占用菜单栏。其他平台继续使用搜索面板。
 - 每个应用最多声明 8 个标题。每项包含唯一的 `id`（1–32 个英文字母、数字、下划线或连字符）、`label`（最多 30 个 UTF-16 单元），以及 `format` 或 `text` 其中一项。`text` 最多 12 个 UTF-16 单元，只用于固定短文字，避免放入隐私数据。用户最多组合 3 项。
 - `format` 最多 24 个字符，可用日期时间标记为 `yyyy`、`M`、`MM`、`d`、`dd`、`EEE`、`HH`、`mm`、`ss`，分隔字符可用「年」「月」「日」、空格、冒号、点、斜杠和短横线。Mac 原生端按当前时区刷新所选格式。显示时间不会每秒调用应用，也不要求打开应用窗口。
-- `surface` 指示本次请求来自 `search` 或 `menu`，兼容旧宿主时按 `search` 处理。菜单初次打开收到空 `query`，不会收到左侧搜索词。菜单中的 `fill` 在本面板重新渲染，不改变全局搜索内容。两个入口的请求、会话内存和动作票据相互独立。关闭菜单、切换面板、移除注册或更换账号后，旧响应和旧票据失效。
+- `surface` 指示本次请求来自 `search`、`menu` 或 `island`，兼容旧宿主时按 `search` 处理。菜单初次打开收到空 `query`，不会收到左侧搜索词。菜单中的 `fill` 在本面板重新渲染，不改变全局搜索内容。各入口的请求、会话内存和动作票据相互独立。关闭菜单、切换面板、移除注册或更换账号后，旧响应和旧票据失效。
+- 设置 `menu.standalone: true` 后，用户选中的标题直接打开本应用面板。设置 `menu.island` 后，用户可在带实体刘海的 Mac 上把该面板放入三栏之一。应用按 `size` 返回摘要或详情。参见[灵动岛面板接入示例](macos-island.md#应用接入)。
 - 动态应用使用上例运行时注册，窗口退出时注销。需要在窗口还未启动时提供功能的内置应用，在自己的 `apps/<应用>/shell` 中导出可信 `searchPanel`，在其上声明同样的 `menu`。已有可信面板的应用优先使用该提供者。原生端只渲染通用节点和执行当前应用声明的动作。
 - 可信模块也可导出 `quickPreview`，为快捷动作参数提供本地预览，或导出 `quickArtwork(date, variant)` 返回按日期生成的 Base64 图标。没有适用样式时应返回 `undefined`，保留用户安装版本的图标。参见[日历扩展](../apps/calendar/shell/src/index.ts)、[时间面板](../apps/time/shell/src/searchPanel.ts)和[面板契约](../packages/app-shell-sdk/src/contracts.ts)。
 - 这些注册属于方舟应用 SDK。独立的本地 JS、Python 和 Rust 插件继续使用快速启动插件协议，不能通过脚本直接操作系统菜单栏或读取屏幕。
@@ -285,7 +286,7 @@ if (connection.context.capabilities.includes('search.registerPanel')) {
 
 ### 快速启动与输入预填
 
-Mac 上默认按 ⌃⌘空格打开[快速启动](macos-launcher-design.md)。支持参数的应用在 manifest 顶层增加 `quickInput`，指向已声明的快捷动作。每个应用可指定一个接收文字的动作。只需要预填时可省略 `search`。
+Mac 上默认按 ⌃空格打开[快速启动](macos-launcher-design.md)。支持参数的应用在 manifest 顶层增加 `quickInput`，指向已声明的快捷动作。每个应用可指定一个接收文字的动作。只需要预填时可省略 `search`。
 
 ```ts
 export const quickEntries = {

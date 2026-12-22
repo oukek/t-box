@@ -23,6 +23,7 @@ fn build_compositor() {
         "src/windows/PanelDragArea.swift",
         "src/launcher/LauncherCatalog.swift",
         "src/launcher/ClipboardHistory.swift",
+        "src/launcher/CapturePasteboard.swift",
         "src/launcher/ClipboardStore.swift",
         "src/launcher/ClipboardView.swift",
         "src/launcher/CaptureShortcuts.swift",
@@ -31,6 +32,7 @@ fn build_compositor() {
         "src/launcher/PanelWidgets.swift",
         "src/launcher/ApplicationPanel.swift",
         "src/launcher/MenuPresentation.swift",
+        "src/launcher/MenuStatusGroup.swift",
         "src/launcher/LauncherResults.swift",
         "src/launcher/LauncherStyle.swift",
         "src/launcher/LauncherController.swift",
@@ -69,7 +71,11 @@ fn build_compositor() {
         "macTools/Storage",
         "macTools/Applications",
         "macTools/Privacy",
+        "macTools/Permissions",
         "macTools/Interface",
+        "island/Core",
+        "island/Interface",
+        "island/Services",
     ] {
         let dir = format!("src/{module}");
         println!("cargo:rerun-if-changed={dir}");
@@ -127,6 +133,10 @@ fn build_compositor() {
         "Vision",
         "IOKit",
         "CoreAudio",
+        "CoreBluetooth",
+        "CoreLocation",
+        "MapKit",
+        "Speech",
         "Photos",
         "Quartz",
         "CoreGraphics",

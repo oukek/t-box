@@ -13,6 +13,7 @@ export const notifications = reactive({
   items: [] as SystemNotification[],
   ready: false,
   toast: null as SystemNotification | null,
+  latestDelivery: null as string | null,
   unread: 0,
   nextCursor: null as string | null,
   loading: false,
@@ -90,8 +91,11 @@ export async function loadNotifications(append = false, announce = false) {
     const fresh = (item: SystemNotification) => !append && item.kind !== 'reminder' &&
       alertsEnabled(item.sourceAppId) && !known.has(item.id) && item.createdAt >= newestSeen
     const incoming = delivery.find(fresh)
-    if (announce && notifications.ready && !notifications.open && document.visibilityState === 'visible' && incoming) {
-      notifications.toast = incoming
+    if (announce && notifications.ready && !notifications.open && incoming) {
+      notifications.latestDelivery = incoming.id
+      if (document.visibilityState === 'visible') {
+        notifications.toast = incoming
+      }
     }
     if (window.__TBOX_DESKTOP_KEY__ && !notifications.remote && notifications.ready && !append) {
       for (const item of [...delivery].reverse()) {
@@ -224,7 +228,7 @@ export function startNotificationSync() {
     disconnect()
     known.clear()
     newestSeen = ''
-    Object.assign(notifications, { open: false, ready: false, toast: null, filter: 'all', unread: 0, items: [], nextCursor: null, error: '', loading: false })
+    Object.assign(notifications, { open: false, ready: false, toast: null, latestDelivery: null, filter: 'all', unread: 0, items: [], nextCursor: null, error: '', loading: false })
     failures = 0
     if (identity.user) {
       void loadNotifications()

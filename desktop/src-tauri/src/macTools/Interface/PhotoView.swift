@@ -19,7 +19,7 @@ struct MacPhotoView: View {
         MacBlank(image: "lock", title: "请允许方舟访问照片", detail: "可以到系统设置选择允许访问的照片，也可以返回后仅选择文件夹。")
         HStack {
           Spacer()
-          Button("前往系统设置") { MacSettings.open(.photos) }
+          Button("前往系统设置") { MacSettings.open(.photos) { [weak model = model] in model?.checkPermission() } }
           Button("重新检查") { model.start() }
           Spacer()
         }

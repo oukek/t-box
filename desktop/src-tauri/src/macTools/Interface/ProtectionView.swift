@@ -94,7 +94,7 @@ struct MacProtectionView: View {
       if event.source?.app?.canQuit == true && event.kind == .microphone {
         Button("退出应用") { quit = event }
       }
-      Button("查看权限") { MacSettings.open(event.kind.pane); model.mark(event.id, "已查看权限") }
+      Button("查看权限") { MacSettings.open(event.kind.pane, reviewing: true); model.mark(event.id, "已查看权限") }
     }.padding(.vertical, 10)
   }
 }
@@ -119,7 +119,7 @@ private struct MacProtectionSettings: View {
                 Text(kind.detail).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
               }
               Spacer(minLength: 8)
-              Button("系统权限") { MacSettings.open(kind.pane) }
+              Button("系统权限") { MacSettings.open(kind.pane, reviewing: true) }
             }
           }
           Divider()

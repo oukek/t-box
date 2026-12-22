@@ -24,8 +24,9 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   private let launcher = LauncherController()
   private let capture = CaptureController()
   private let popover = NSPopover()
-  private var status: NSStatusItem?
-  private lazy var statusDisplay = MenuStatusDisplay(performance: macTools.performance)
+  private lazy var status = MenuStatusGroup(performance: macTools.performance)
+  private var statusEnabled = false
+  private(set) lazy var island = IslandController(monitor: macTools.performance, clipboard: launcher.clipboard)
   private var scope = ""
   private var missingEntryPoint = false
 
@@ -39,6 +40,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       chrome = WindowChrome.install(on: window, content: shell, host: true)
     }
     // Always provide a native way in while the hidden WebView starts or recovers.
+    status.toggle = { [weak self] button, entry in self?.toggleMenu(button, entry: entry) }
     enableStatus(true)
     shell.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arkQuick")
     NotificationCenter.default.addObserver(self, selector: #selector(dayChanged),
@@ -55,13 +57,15 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     }
     launcher.plugins.manager.shortcuts = { [weak self] in self?.select("configure-shortcuts") }
     launcher.choose = { [weak self] id in self?.select(id) }
+    launcher.visibilityChanged = { [weak self] visible in self?.island.suppress(.launcher, visible) }
     launcher.results.performance = macTools.performance
     launcher.results.openTool = { [weak self] destination in self?.select(destination.id) }
     macTools.performance.trimLocal = { [weak self] in
       self?.launcher.results.invalidateIcons()
       self?.shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark-memory-pressure'))")
     }
-    capture.write = { [weak self] data, type in self?.launcher.clipboard.writeCapture(data, as: type) ?? false }
+    capture.write = { [weak self] data, type in self?.launcher.clipboard.writeCapture(data, as: type) }
+    capture.visibilityChanged = { [weak self] visible in self?.island.suppress(.capture, visible) }
     capture.recoveryChanged = { [weak self] pending in
       self?.launcher.nativeTools = CaptureShortcut.items(recoverable: pending)
     }
@@ -94,6 +98,23 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       guard let call = self?.launcher.inputs.call else { complete(nil); return }
       call(method, id, input, complete)
     }
+    island.model.call = launcher.inputs.call
+    island.model.files.process = { [weak self] request in
+      guard let self, !self.scope.isEmpty, self.island.model.usable else { return }
+      self.island.close()
+      self.macTools.finder.submit(request)
+    }
+    island.model.choose = { [weak self] id in self?.select(id) }
+    island.model.showHost = { [weak self] in self?.show() }
+    macTools.islandSupported = island.supported
+    island.commandsChanged = { [weak self] in
+      if let self { self.macTools.islandSupported = self.island.supported }
+      self?.shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:commands-changed'))")
+    }
+    island.beforeOpen = { [weak self] in
+      self?.popover.close()
+      self?.launcher.hideIfVisible()
+    }
     menu.session.call = { [weak self] method, id, term, reply in
       guard let call = self?.launcher.inputs.call else { reply(nil); return }
       call("menu" + method.prefix(1).uppercased() + String(method.dropFirst()), id, term, reply)
@@ -105,6 +126,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
 
   func reset(reloading: Bool = false) {
     if reloading { chrome?.separate() }
+    island.reset()
     scope = ""
     capture.reset()
     missingEntryPoint = false
@@ -123,25 +145,21 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   }
 
   private func enableStatus(_ enabled: Bool) {
-    if !enabled {
-      popover.close()
-      if let status { NSStatusBar.system.removeStatusItem(status) }
-      status = nil
-    } else if status == nil {
-      let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-      item.button?.toolTip = "方舟快捷中心"
-      item.button?.target = self
-      item.button?.action = #selector(toggleMenu)
-      status = item
-    }
-    statusDisplay.apply(menu.presentation, to: status)
+    if !enabled { popover.close() }
+    statusEnabled = enabled
+    status.apply(menu.presentation, enabled: enabled)
   }
 
   @objc private func dayChanged() {
     guard !scope.isEmpty else { return }
-    statusDisplay.apply(menu.presentation, to: status, force: true)
+    status.apply(menu.presentation, enabled: statusEnabled, force: true)
+    island.model.refresh()
     shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:day-changed'))")
-    if popover.isShown { menu.end(); menu.begin() }
+    if popover.isShown {
+      let selected = menu.standalone
+      menu.end()
+      menu.begin(standalone: selected)
+    }
     launcher.update(commands, revision: revision)
     panels.refresh(icon)
   }
@@ -164,15 +182,22 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     launcher.toggle()
   }
 
-  @objc private func toggleMenu() {
-    if popover.isShown { popover.close(); return }
-    guard let anchor = status?.button else { return }
-    QuickMenuPopover.show(popover, anchoredTo: anchor, state: menu)
+  private func toggleMenu(_ button: NSStatusBarButton? = nil, entry: String? = nil) {
+    if popover.isShown {
+      let same = menu.standalone == entry
+      popover.close()
+      if same { return }
+    }
+    guard let anchor = button ?? status.primaryButton else { return }
+    island.suppress(.popover, true)
+    QuickMenuPopover.show(popover, anchoredTo: anchor, state: menu, standalone: entry)
+    if !popover.isShown { island.suppress(.popover, false) }
   }
 
   func popoverDidClose(_ notification: Notification) {
     menu.end()
     popover.contentViewController = nil
+    island.suppress(.popover, false)
   }
 
   func show() {
@@ -183,19 +208,25 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     NSApp.activate(ignoringOtherApps: true)
   }
 
-  private func select(_ id: String) {
+  private func select(_ id: String, returningTo source: NSWindow? = nil) {
     if id == "menu" { toggleMenu(); return }
+    if id == "island" || id == "island:settings" {
+      if !scope.isEmpty { island.toggle(settings: id == "island:settings") }
+      return
+    }
+    let islandIDs = island.windowIDs
+    island.close()
     let transient = [launcher.windowID, popover.contentViewController?.view.window.map { CGWindowID(max(0, $0.windowNumber)) }]
       .compactMap { $0 }.filter { $0 != 0 }
     popover.close()
     if let tool = MacTool(command: id), !scope.isEmpty {
       launcher.hide()
-      macTools.show(tool)
+      macTools.show(tool, returningTo: source)
       return
     }
     if let tool = CaptureShortcut(rawValue: id), !scope.isEmpty {
       launcher.hide()
-      capture.transientWindows = Set(transient)
+      capture.transientWindows = Set(transient).union(islandIDs)
       capture.begin(tool)
       return
     }
@@ -249,12 +280,21 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       else { launcher.panelSaveFailed() }
     case "refreshPanel":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
-      if data["surface"] as? String == "menu" { menu.select(menu.selected, force: true) }
+      if data["surface"] as? String == "island", let id = data["slot"] as? String { island.model.sessions.refresh(id: id) }
+      else if data["surface"] as? String == "menu" { menu.select(menu.selected, force: true) }
       else { launcher.refreshApplicationPanel() }
-    case "macTools":
+    case "islandLive", "islandSettings":
+      guard !scope.isEmpty, data["scope"] as? String == scope, island.supported else { replyHandler(false, nil); return }
+      if method == "islandSettings" {
+        island.toggle(settings: true)
+        replyHandler(island.model.page == .edit, nil)
+        return
+      }
+      if let live = IslandLive.decode(data) { island.model.activities.update(live) }
+    case "macTools", "macPermissions":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
-      select(MacTool.monitor.id)
-      replyHandler(true, nil)
+      select(method == "macPermissions" ? MacTool.permissions.id : MacTool.monitor.id, returningTo: shell?.window)
+      replyHandler(method != "macPermissions" || macTools.page == .permissions || macTools.permissionSheet, nil)
       return
     case "captureSettings":
       guard !scope.isEmpty, data["scope"] as? String == scope, CaptureShortcut.supported else {
@@ -263,9 +303,17 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       }
       replyHandler(capture.showPreferences(), nil)
       return
+    case "keyboardSettings":
+      guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(false, nil); return }
+      replyHandler(MacSettings.open(.keyboard, from: shell?.window), nil)
+      return
     case "commands":
       guard !scope.isEmpty, data["scope"] as? String == scope else { replyHandler(nil, "快捷中心尚未同步"); return }
-      replyHandler([["id": "launcher", "title": "方舟快速启动", "defaultKey": "Ctrl+Cmd+Space", "menuPanels": true]] + MacTool.commands + CaptureShortcut.commands + launcher.plugins.commands, nil)
+      let quickLaunch: [String: Any] = [
+        "id": "launcher", "title": "方舟快速启动", "menuPanels": true,
+        "defaultKey": GlobalKeys.launcherDefault, "systemUsesDefaultKey": GlobalKeys.systemUses(GlobalKeys.launcherDefault),
+      ]
+      replyHandler([quickLaunch] + island.commands + MacTool.commands + CaptureShortcut.commands + launcher.plugins.commands, nil)
       return
     case "sync":
       guard let next = data["scope"] as? String, UUID(uuidString: next) != nil,
@@ -284,16 +332,21 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
         launcher.clipboard.select(owner: owner)
         macTools.select(owner: owner)
         capture.select(owner: owner)
+        island.select(owner)
         shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:commands-changed'))")
       }
       let enabled = data["enabled"] as? Bool == true
-      menu.configure(.decode(data["menuBar"]))
+      let presentation = MenuPresentation.decode(data["menuBar"])
+      if let entry = menu.standalone, !presentation.panels.contains(where: { $0.id == entry }) { popover.close() }
+      menu.configure(presentation)
+      island.sync(data["island"])
       enableStatus(enabled)
       let policy: NSApplication.ActivationPolicy = data["dockVisible"] as? Bool == true ? .regular : .accessory
       if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
       menu.options = data["menu"] as? [String: Bool] ?? [:]
       menu.rows = decoded
       commands = (decoded + extra).filter { CaptureShortcut(rawValue: $0.id) == nil }
+      island.model.syncActions(island.supported ? commands : [])
       revision = data["revision"] as? Int ?? 0
       launcher.update(commands, revision: revision)
       if !menu.searchable { menu.query = "" }
@@ -319,7 +372,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       } else { replyHandler("unsupported", nil) }
       return
     case "approval":
-      if #available(macOS 13, *) { SMAppService.openSystemSettingsLoginItems() }
+      MacSettings.open(.login, from: shell?.window)
     case "quit":
       replyHandler(true, nil)
       NSApp.terminate(nil)

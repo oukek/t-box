@@ -89,7 +89,8 @@ export function validPanel(value: unknown): value is SearchPanel {
         return only(item, ['kind', 'text', 'style']) && text(item.text) &&
           (item.style === undefined || ['title', 'body', 'accent', 'caption'].includes(item.style as string))
       case 'button':
-        return only(item, ['kind', 'text', 'action', 'style', 'marked', 'detail']) &&
+        return only(item, ['kind', 'text', 'action', 'icon', 'style', 'marked', 'detail']) &&
+          (item.icon === undefined || item.icon === 'left' || item.icon === 'right') &&
           (item.detail === undefined || text(item.detail, 24)) && (item.marked === undefined || typeof item.marked === 'boolean') &&
           text(item.text, 48) && !!item.text.trim() && action(item.action) &&
           (item.style === undefined || ['quiet', 'accent', 'primary', 'key'].includes(item.style as string))

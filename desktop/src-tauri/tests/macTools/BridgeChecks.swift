@@ -45,6 +45,9 @@ extension MacToolChecks {
       const sync = {method: "sync", owner, scope, enabled: false, keys: {}, rows: [], additional: []}
       await call(sync)
       const rows = await call({method: "commands", scope})
+      const launcher = rows.find(row => row.id === "launcher")
+      if (launcher?.defaultKey !== "Ctrl+Space" || typeof launcher.systemUsesDefaultKey !== "boolean") return false
+      if (await call({method:"keyboardSettings", scope:"stale"})) return false
       const tools = rows.filter(row => row.id.startsWith("machine:"))
       const monitor = tools.find(row => row.id === "machine:monitor")
       if (!monitor?.nativePanel?.find(item => item.metric === "network" && item.preferred)) return false
@@ -54,11 +57,12 @@ extension MacToolChecks {
         titles: [{appId:"@monitor", metric:"memory"}], selected:monitor.id, icon:true
       }
       await call({...sync, menuBar, rows: tools.map(tool => ({id:tool.id, title:tool.title, detail:"", shortcut:"", pinned:true}))})
-      if (await call({method:"macTools", scope:"old"})) return false
+      if (await call({method:"macTools", scope:"old"}) || await call({method:"macPermissions", scope:"old"})) return false
+      if (!tools.some(tool => tool.id === "machine:permissions" && tool.nativeMenu)) return false
       for (const method of ["readProcesses", "releaseMemory", "trashItem", "finderRequest", "cutFiles", "archive", "extract", "image"]) {
         try { await call({method, scope}); return false } catch {}
       }
-      return tools.length === 13 && tools.some(tool => tool.id === "machine:finder" && tool.nativeMenu) && await call({method:"macTools", scope})
+      return tools.length === 14 && tools.some(tool => tool.id === "machine:finder" && tool.nativeMenu) && await call({method:"macTools", scope})
       """)
     precondition(verified as? Bool == true)
     let toolWindow = NSApp.windows.first { $0.title == "方舟 · Mac 工具" && $0.isVisible }
@@ -70,10 +74,12 @@ extension MacToolChecks {
     try await until("The explicit native operation did not complete") { !tools.performance.releasing }
     let trims = try await invoke("return window.pressureEvents")
     precondition(trims as? Int == 1 && tools.performance.message.contains("仅回收方舟缓存"))
+    let displayed = try await invoke("return await call({method:'macPermissions', scope})")
+    precondition(displayed as? Bool == true && tools.page == .permissions && tools.window === toolWindow)
     let switched = try await invoke("""
       const different = "00000000-0000-4000-8000-000000000001"
       await call({method:"sync", owner:"next:"+scope, scope:different, enabled:false, keys:{}, rows:[]})
-      const stale = await call({method:"macTools", scope})
+      const stale = await call({method:"macTools", scope}) || await call({method:"macPermissions", scope})
       await call({method:"reset"})
       return !stale
       """)

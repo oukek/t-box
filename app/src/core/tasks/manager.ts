@@ -23,6 +23,10 @@ import { makeRunner } from './runners'
 import { heartbeat, transferRequest } from './transfers'
 import { digest, discardUpload } from './upload'
 
+export function currentTaskOwner(owner: Owner) {
+  return appCatalog.verifiedAccount === identity.user?.id && installed(owner)
+}
+
 function installed(owner: Owner) {
   const entry = appCatalog.entries.find((item) => item.release.appId === owner.appId)
   const release = entry?.installedRelease ?? entry?.release

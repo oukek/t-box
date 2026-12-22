@@ -4,7 +4,9 @@ cd "$(dirname "$0")/../desktop/src-tauri"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 xcrun swiftc -j4 -parse-as-library -target "$(uname -m)-apple-macos12.0" \
-  src/windows/PanelDragArea.swift src/launcher/CaptureShortcuts.swift src/launcher/ClipboardStore.swift src/capture/*/*.swift tests/capture/*.swift -o "$work/CaptureTests"
+  src/windows/PanelDragArea.swift src/launcher/LauncherStyle.swift src/macTools/Permissions/*.swift \
+  src/launcher/CaptureShortcuts.swift src/launcher/CapturePasteboard.swift src/launcher/ClipboardStore.swift \
+  src/capture/*/*.swift tests/capture/*.swift -o "$work/CaptureTests"
 for arg in "$@"; do
   if [[ "$arg" == "--probe" ]]; then
     "$work/CaptureTests" "$@"

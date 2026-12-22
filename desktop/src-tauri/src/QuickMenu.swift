@@ -20,6 +20,7 @@ final class QuickMenuState: ObservableObject {
   @Published var rows: [QuickRow] = []
   @Published var options: [String: Bool] = [:]
   @Published var presentation: MenuPresentation = .empty
+  @Published private(set) var standalone: String?
   private let readings = UUID()
   @Published private(set) var selected: String? {
     didSet { performance.listen(readings, selected == MacTool.monitor.id ? .panel : nil) }
@@ -41,20 +42,26 @@ final class QuickMenuState: ObservableObject {
     let previous = presentation
     presentation = value
     guard visible else { return }
+    if let standalone {
+      select(standalone)
+      return
+    }
     if previous.selected != value.selected || !value.panels.contains(where: { $0.id == selected }) {
       select(value.selected)
     }
   }
 
-  func begin(availableWidth: CGFloat? = nil) {
-    if let availableWidth { roomForPanel = Self.canSplit(availableWidth) }
+  func begin(availableWidth: CGFloat? = nil, standalone: String? = nil) {
+    self.standalone = standalone
+    roomForPanel = standalone != nil || availableWidth.map(Self.canSplit) ?? true
     visible = true
     query = ""
-    select(presentation.selected)
+    select(standalone ?? presentation.selected)
   }
 
   func end() {
     visible = false
+    standalone = nil
     selected = nil
     session.cancel()
   }
@@ -65,7 +72,7 @@ final class QuickMenuState: ObservableObject {
       session.cancel()
       return
     }
-    selected = entry.id
+    if selected != entry.id { selected = entry.id }
     if entry.id == MacTool.monitor.id {
       session.cancel()
       return
@@ -103,10 +110,10 @@ enum QuickMenuPopover {
     NSSize(width: max(1, visibleFrame.width - 48), height: max(1, visibleFrame.height - 60))
   }
 
-  static func show(_ popover: NSPopover, anchoredTo button: NSStatusBarButton, state: QuickMenuState) {
+  static func show(_ popover: NSPopover, anchoredTo button: NSStatusBarButton, state: QuickMenuState, standalone: String? = nil) {
     let visible = button.window?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
     let room = visible.map(available(in:)) ?? NSSize(width: 810, height: 510)
-    state.begin(availableWidth: room.width)
+    state.begin(availableWidth: room.width, standalone: standalone)
     let host = NSHostingController(rootView: QuickMenu(state: state, available: room))
     // AppKit chooses an anchor using the controller's initial size. Letting
     // SwiftUI grow the view after show() can put the header above the menu bar.
@@ -135,6 +142,22 @@ struct QuickMenu: View {
   }
 
   var body: some View {
+    if let id = state.standalone {
+      Group {
+        if id == MacTool.monitor.id {
+          MacPerformancePanel(monitor: state.performance) { state.choose?($0.id) }
+        } else {
+          ApplicationPanelView(session: state.session, previewing: true)
+        }
+      }.frame(width: min(id == MacTool.monitor.id ? 510 : 424, available.width),
+              height: min(id == MacTool.monitor.id ? 466 : 500, available.height))
+        .buttonStyle(.plain)
+    } else {
+      combined
+    }
+  }
+
+  private var combined: some View {
     HStack(spacing: 0) {
       sidebar.frame(width: split ? min(300, 0.38 * available.width) : min(324, available.width))
       if split {

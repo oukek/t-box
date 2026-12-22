@@ -52,8 +52,15 @@ extension CaptureController {
     var actions = [CaptureMessage.Action("取消") {}]
     if prompted {
       actions.append(.init("打开系统设置") { [weak self] in
-        Self.openPrivacy(microphone: false)
-        self?.permission(command)
+        guard let self else { return }
+        let ticket = self.generation
+        MacSettings.open(.screen, from: nil) { [weak self] in
+          guard let self, self.generation == ticket, self.settings != nil,
+                self.message == nil, self.editors.isEmpty, self.activity == nil else { return }
+          guard CGPreflightScreenCaptureAccess() else { self.permission(command); return }
+          self.showMessage(title: "屏幕录制权限已开启", detail: "切换到要截取的内容后，再开始截图。",
+            actions: [.init("取消") {}, .init("开始截图", CaptureTheme.mint) { [weak self] in self?.begin(command) }])
+        }
       })
       actions.append(.init("重新检查", CaptureTheme.mint) { [weak self] in self?.begin(command) })
     } else {
@@ -66,13 +73,6 @@ extension CaptureController {
     showMessage(title: "需要屏幕录制权限", detail: prompted
       ? "请在「隐私与安全性」的屏幕录制权限中允许方舟，再点重新检查。系统提示时请退出并重新打开方舟。"
       : "截图、取色或录屏需要读取屏幕内容。图片在本机处理。仅在你点击翻译后发送确认过的文字，录屏需另行确认。", actions: actions)
-  }
-
-  static func openPrivacy(microphone: Bool) {
-    let section = microphone ? "Microphone" : "ScreenCapture"
-    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + section) {
-      NSWorkspace.shared.open(url)
-    }
   }
 
   func saveCapture(_ data: Data, from editor: CaptureEditor) {

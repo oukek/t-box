@@ -195,7 +195,11 @@ test('public SDK registration renders an independent conversion panel, handles c
   await assert.rejects(client.search.registerPanel(converterPanel, { menu: { titles: [{ id: 'bad', label: 'bad', format: 'HHH' }] } }))
   assert.equal(registeredPanel(binding), undefined)
   const titles = [{ id: 'badge', label: '本机单位', text: 'km' }]
+  const island = { label: '单位换算', symbol: 'widget' as const }
   const unregister = await client.search.registerPanel(async (request) => {
+    if (request.surface === 'island') {
+      return { view: { kind: 'text', text: request.size === 'compact' ? '摘要' : '详情' } }
+    }
     messages.push(request.query)
     if (request.surface === 'menu') {
       return { view: { kind: 'text', text: '单位面板' } }
@@ -213,12 +217,18 @@ test('public SDK registration renders an independent conversion panel, handles c
       return { view: { kind: 'field', id: 'price', text: '值' }, actions: [{ type: 'callback', id: 'ping', title: '提交' }] }
     }
     return converterPanel(request)
-  }, { previewOnSelect: true, menu: { titles } })
+  }, { previewOnSelect: true, menu: { titles, island } })
   await assert.rejects(client.search.registerPanel(converterPanel))
   const registration = registeredPanel(binding)!
   assert.ok(registration)
   assert.equal(registration.previewOnSelect, true)
-  assert.deepEqual(registration.menu, { titles })
+  assert.deepEqual(registration.menu, { titles, island })
+  for (const size of ['compact', 'detail'] as const) {
+    const surface = createPanelSession({ surface: 'island', size, current: () => registeredPanel(binding) === registration, invalidate() {}, async open() {}, async copy() {} })
+    const result = await surface.render({ ...units, registration }, '')
+    assert.deepEqual(result?.panel.view, { kind: 'text', text: size === 'compact' ? '摘要' : '详情' })
+    surface.clear()
+  }
   const menu = createPanelSession({ surface: 'menu', current: () => registeredPanel(binding) === registration, invalidate() {}, async open() {}, async copy() {} })
   const menuResult = await menu.render({ ...units, registration }, '')
   assert.deepEqual(menuResult?.panel.view, { kind: 'text', text: '单位面板' })

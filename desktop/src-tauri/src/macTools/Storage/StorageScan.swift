@@ -66,21 +66,37 @@ enum MacStorageScan {
     job.progress.stage = tool == .space ? "统计磁盘占用" : "查找本地文件"
     rootLoop: for root in roots {
       try job.tick()
-      guard let rootInfo = MacFileMark.read(root), rootInfo.directory, !rootInfo.placeholder,
-        tool == .space || allowed(root),
-        let iterator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [],
-          options: tool == .space ? [] : [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in
-            job.progress.skip("部分目录无法读取，请检查文件与文件夹权限")
-            return !Task.isCancelled
-          }) else { job.progress.skip("目录不可用"); continue }
+      guard let rootInfo = job.metadata(root, missing: "所选目录已不存在") else { continue }
+      guard rootInfo.directory, !rootInfo.placeholder, tool == .space || allowed(root) else {
+        job.progress.skip("跳过应用包、图库或受保护的数据目录")
+        continue
+      }
+      let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+      guard fd >= 0 else {
+        let code = errno
+        job.progress.skip(NSError(domain: NSPOSIXErrorDomain, code: Int(code)), at: root, otherwise: "目录不可用")
+        continue
+      }
+      close(fd)
+      guard let iterator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [],
+        options: tool == .space ? [] : [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { path, error in
+          job.progress.skip(error, at: path, otherwise: "部分目录已变化或读取中断")
+          return !Task.isCancelled
+        }) else { job.progress.skip("目录不可用"); continue }
       readable = true
       var top = root
       var folder = true
       for case let file as URL in iterator {
         try job.tick(visit: true)
-        guard let info = MacFileMark.read(file), info.identity.device == rootInfo.identity.device,
+        guard let info = job.metadata(file, missing: "部分文件已变化或不可用") else {
+          if file.hasDirectoryPath { iterator.skipDescendants() }
+          continue
+        }
+        guard info.identity.device == rootInfo.identity.device,
           !info.link, !info.placeholder, !file.lastPathComponent.hasSuffix(".icloud") else {
-          iterator.skipDescendants()
+          // On Darwin, skipDescendants() on a symlink or ordinary file can
+          // suppress traversal of the *next* directory, including its errors.
+          if info.directory { iterator.skipDescendants() }
           job.progress.skip("跳过链接、挂载点或云端占位文件")
           continue
         }
@@ -118,7 +134,7 @@ enum MacStorageScan {
         else { files.append(item) }
       }
     }
-    guard readable else { throw MacReviewError.noAccess }
+    guard readable || job.progress.access.count > 0 else { throw MacReviewError.noAccess }
     switch tool {
     case .space: result.disk = disk.values.sorted { $0.allocated > $1.allocated }
     case .large: result.items = files.sorted { $0.bytes > $1.bytes }
@@ -137,7 +153,10 @@ enum MacStorageScan {
   static func digest(_ item: MacItem, job: MacScanJob) throws -> SHA256.Digest {
     guard item.unchanged else { throw MacReviewError.changed }
     let descriptor = open(item.id, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-    guard descriptor >= 0 else { throw MacReviewError.unreadable }
+    guard descriptor >= 0 else {
+      let code = errno
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: item.id])
+    }
     let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     defer { try? file.close() }
     var attributes = stat()
@@ -172,7 +191,7 @@ enum MacStorageScan {
           let key = try digest(file, job: job)
           matches[key, default: []].append(file)
         } catch is CancellationError { throw CancellationError() }
-        catch { job.progress.skip("文件正在使用、已变化或不可读") }
+        catch { job.progress.skip(error, at: file.url, otherwise: "文件正在使用、已变化或不可读") }
       }
       for items in matches.values.filter({ $0.count > 1 }).sorted(by: { $0[0].id < $1[0].id }) {
         group += 1

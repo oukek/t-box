@@ -33,7 +33,12 @@ func checkEnhancedInterface(directory: URL) async throws {
   let key = "private-fixture-" + UUID().uuidString
   owner.select(owner: key)
   var copies = [Data](), requests = [String]()
-  owner.write = { data, _ in copies.append(data); return true }
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  owner.write = { data, type in
+    copies.append(data)
+    return CapturePasteboardWrite(to: board, data: data, type: type)
+  }
   owner.translation = { method, _, text, submit in
     if method == "captureTranslation" {
       requests.append(text)

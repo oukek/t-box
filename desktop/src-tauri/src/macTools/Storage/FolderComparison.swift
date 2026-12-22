@@ -13,7 +13,8 @@ enum MacFolderComparison {
     for root in roots {
       defer { job.progress.completed += 1 }
       try job.tick()
-      guard let mark = MacFileMark.read(root), mark.directory, MacFileSafety.mayTrash(root, mark: mark),
+      guard let mark = job.metadata(root, missing: "所选目录已不存在") else { continue }
+      guard mark.directory, MacFileSafety.mayTrash(root, mark: mark),
             MacStorageScan.allowed(root), !root.lastPathComponent.hasPrefix(".") else {
         job.progress.skip("跳过受保护目录")
         continue
@@ -41,7 +42,7 @@ enum MacFolderComparison {
           cautious: true, footprint: tree)
         matches[signature.finalize(), default: []].append(entry)
       } catch is CancellationError { throw CancellationError() }
-      catch { job.progress.skip("跳过包含隐藏项目、链接、受保护资料或内容变化的目录") }
+      catch { job.progress.skip(error, at: root, otherwise: "跳过包含隐藏项目、链接、受保护资料或内容变化的目录") }
     }
     var result = MacScanReport(progress: job.progress, protectLast: true)
     let groups = matches.values.filter { $0.count > 1 }.sorted { $0[0].id < $1[0].id }

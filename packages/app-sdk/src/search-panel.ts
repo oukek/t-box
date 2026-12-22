@@ -63,7 +63,7 @@ export function createSearchPanels(call: AppTransport['call']) {
     const { query, action, fields } = message
     void Promise.resolve().then(() => {
       if (!controller.signal.aborted) {
-        return item.render({ query, action, fields, ...(message.surface && { surface: message.surface }), signal: controller.signal })
+        return item.render({ query, action, fields, ...(message.surface && { surface: message.surface }), ...(message.surface === 'island' && message.size && { size: message.size }), signal: controller.signal })
       }
     }).then(async (panel) => {
       if (!controller.signal.aborted) {

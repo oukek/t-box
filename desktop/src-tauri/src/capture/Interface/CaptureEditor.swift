@@ -16,9 +16,16 @@ protocol CaptureEditorDelegate: AnyObject {
   func pin(_ image: CGImage, at frame: CGRect)
   func scroll(_ editor: CaptureEditor)
   func record(_ editor: CaptureEditor)
-  func writeCapture(_ data: Data, type: NSPasteboard.PasteboardType) -> Bool
+  func publishCapture(_ data: Data, type: NSPasteboard.PasteboardType) -> CapturePasteboardWrite?
   func completed(_ data: Data, on display: CaptureDisplay, showPreview: Bool)
   func saveCapture(_ data: Data, from editor: CaptureEditor)
+}
+
+@available(macOS 12, *)
+extension CaptureEditorDelegate {
+  func writeCapture(_ data: Data, type: NSPasteboard.PasteboardType) -> Bool {
+    publishCapture(data, type: type) != nil
+  }
 }
 
 @available(macOS 12, *)
@@ -33,6 +40,8 @@ final class CaptureEditor {
   weak var delegate: CaptureEditorDelegate?
   var intent: CaptureShortcut
   var toolbar: NSView?
+  private var toolbarRevision = 0
+  var pointerSelection = CaptureSelectionInput()
   var accessory: NSView?
   var accessoryKind = ""
   // A document preview is not an applied privacy mask. Only the accessory may
@@ -121,6 +130,7 @@ final class CaptureEditor {
   }
 
   func removeBar() {
+    toolbarRevision &+= 1
     toolbar?.removeFromSuperview()
     canvas.avoiding = nil
     toolbar = nil
@@ -131,7 +141,12 @@ final class CaptureEditor {
     guard !closed, !busy, canvas.active, canvas.gesture == nil, !canvas.picking, annotation == nil else { return }
     let safe = canvas.safe
     let g = doc.geometry
-    let send: (CaptureAction) -> Void = { [weak self] in self?.perform($0) }
+    let revision = toolbarRevision, press = panel.primaryPress
+    let send: (CaptureAction) -> Void = { [weak self] action in
+      guard let self, self.toolbarRevision == revision, self.toolbar?.isHidden == false,
+            !self.panel.handlingPrimaryButton || self.panel.primaryPress != press else { return }
+      self.perform(action)
+    }
     let host: NSView
     if doc.selection.isEmpty {
       host = NSHostingView(rootView: CaptureStartBar(intent: intent, live: live, send: send))

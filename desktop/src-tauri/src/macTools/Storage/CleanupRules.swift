@@ -54,27 +54,23 @@ struct MacCleanupRules {
         cautious: review, blockedBy: owners, suggested: !review), row.bytes > 0 { results.append(row) }
     }
     func items(_ path: URL) -> [URL] {
-      guard let entry = MacFileMark.read(path) else {
-        if errno != ENOENT { job.progress.skip("路径未获授权") }
+      guard let entry = job.metadata(path) else { return [] }
+      guard entry.directory, !entry.placeholder, MacFileSafety.canonical(path) else {
+        job.progress.skip("跳过链接或云端占位目录")
         return []
       }
-      guard entry.directory, !entry.placeholder, MacFileSafety.canonical(path),
-        let names = try? FileManager.default.contentsOfDirectory(atPath: path.path) else {
-        job.progress.skip("目录无法访问或为链接")
-        return []
-      }
+      let names: [String]
+      do { names = try FileManager.default.contentsOfDirectory(atPath: path.path) }
+      catch { job.progress.skip(error, at: path, otherwise: "目录无法读取"); return [] }
       return names.filter { !$0.hasPrefix(".") }.map { path.appendingPathComponent($0, isDirectory: false) }
     }
     func reference(_ folder: URL, _ title: String) throws {
-      guard let meta = MacFileMark.read(folder), meta.directory, MacFileSafety.canonical(folder) else {
-        if errno == EPERM || errno == EACCES { job.progress.skip(title + " · 无权读取") }
-        return
-      }
+      guard let meta = job.metadata(folder), meta.directory, MacFileSafety.canonical(folder) else { return }
       do {
         let measured = try MacFileSafety.measure(folder, root: meta, job: job)
         managed.append(.init(url: folder, title: title + " · " + MacUnits.size(measured.allocated)))
       } catch is CancellationError { throw CancellationError() }
-      catch { job.progress.skip(title + " · 无法完整统计，请在原应用查看") }
+      catch { job.progress.skip(error, at: folder, otherwise: title + " · 无法完整统计，请在原应用查看") }
     }
     for area in MacCleanupArea.allCases where areas.contains(area) {
       job.progress.stage = "分析" + area.rawValue
@@ -95,7 +91,7 @@ struct MacCleanupRules {
           for browser in cacheOwners {
             try add(library.appendingPathComponent("Caches/" + browser.cacheRoot), area,
               browser.name + " · 网页缓存", owners: [browser.bundle])
-            for profile in MacBrowserRules.profiles(browser, library: library) {
+            for profile in MacBrowserRules.profiles(browser, library: library, job: job) {
               for component in ["Cache", "Code Cache", "GPUCache", "ShaderCache"] {
                 try add(profile.appendingPathComponent(component), area, browser.name + " · " + component, owners: [browser.bundle])
               }
@@ -132,7 +128,7 @@ struct MacCleanupRules {
         try reference(shared.appendingPathComponent("Developer/CoreSimulator/Profiles/Runtimes"), "模拟器运行时")
       case .otherDownloads:
         for entry in items(home.appendingPathComponent("Downloads")) where MacStorageScan.Kind.of(entry) != .installer {
-          guard let mark = MacFileMark.read(entry), mark.isFile,
+          guard let mark = job.metadata(entry), mark.isFile,
             !["download", "part", "crdownload", "icloud"].contains(entry.pathExtension.lowercased()) else { continue }
           try add(entry, area, "个人下载文件 · 可能是唯一副本", caution: true)
         }

@@ -2,6 +2,7 @@ import type { SearchPanelAction, SearchPanelNode } from '@t-box/app-contracts'
 import type { ShellSearchPanel } from '@t-box/app-shell-sdk'
 import type { Block, Saved } from '@t-box/notes-contracts'
 import { manifest, NotesError } from '@t-box/notes-contracts'
+import { quickNote } from './quickNote'
 
 interface Title { id: string, title: string, updated: string, pinned: boolean }
 interface Reading { id: string, title: string, updated: string, blocks: Pick<Block, 'kind' | 'text' | 'checked'>[] }
@@ -33,10 +34,16 @@ function paragraphs(note: Reading) {
 
 const panel: ShellSearchPanel = {
   previewOnSelect: true,
-  menu: {},
+  menu: { island: { label: '备忘录', symbol: 'note' } },
+  islandRole: 'notes',
   selectionOnly: true,
   usesApi: true,
-  async render({ api, action, memory, signal }) {
+  async render(request) {
+    const { api, action, memory, signal, surface, size, query } = request
+    const compact = surface === 'island' && size === 'compact'
+    if (surface === 'island' && (query === 'compose' || action === 'new-note' || action === 'save-note')) {
+      return quickNote(request)
+    }
     const children: SearchPanelNode[] = []
     const actions: SearchPanelAction[] = []
     function button(id: string, text: string): SearchPanelNode {
@@ -111,16 +118,21 @@ const panel: ShellSearchPanel = {
           ).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated)).slice(0, 8)
       memory.set('version', String(result.version))
       memory.set('page', String(page))
-      const heading: SearchPanelNode[] = [{ kind: 'text', text: '备忘录', style: 'title' }, button('reload', '刷新')]
+      const heading: SearchPanelNode[] = surface === 'island' ? [] : [{ kind: 'text', text: '备忘录', style: 'title' }, button('reload', '刷新')]
+      if (surface === 'island') {
+        heading.push(button('new-note', '速记'))
+      }
       if (page > 0) {
         heading.push(button('previous', '上一页'))
       }
       if ('more' in result && result.more) {
         heading.push(button('next', '下一页'))
       }
-      children.push({ kind: 'row', children: heading })
+      if (!compact) {
+        children.push({ kind: 'row', children: heading })
+      }
       if (titles.length) {
-        children.push({ kind: 'list', children: titles.map((note) => {
+        children.push({ kind: 'list', children: titles.slice(0, compact ? 3 : 8).map((note) => {
           const id = 'read-' + note.id
           actions.push({ id, type: 'callback', title: '查看内容' })
           return { kind: 'item', text: note.title.trim() || '无标题备忘录', value: (note.pinned ? '置顶 · ' : '') + format(note.updated), action: id }

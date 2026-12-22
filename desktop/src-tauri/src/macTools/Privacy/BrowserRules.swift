@@ -29,15 +29,17 @@ struct MacBrowserRules {
     self.running = running
   }
 
-  static func profiles(_ browser: Browser, library: URL) -> [URL] {
+  static func profiles(_ browser: Browser, library: URL, job: MacScanJob) -> [URL] {
     let path = library.appendingPathComponent(browser.root)
-    guard MacFileMark.read(path)?.directory == true, MacFileSafety.canonical(path) else { return [] }
+    guard job.metadata(path)?.directory == true, MacFileSafety.canonical(path) else { return [] }
     if browser.safari || browser.bundle == "com.operasoftware.Opera" { return [path] }
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: path.path)) ?? []
+    let names: [String]
+    do { names = try FileManager.default.contentsOfDirectory(atPath: path.path) }
+    catch { job.progress.skip(error, at: path, otherwise: browser.name + " · 资料目录读取中断"); return [] }
     return names.compactMap { name in
       guard !name.hasPrefix("."), browser.firefox || name == "Default" || name.hasPrefix("Profile ") else { return nil }
       let child = path.appendingPathComponent(name)
-      return MacFileMark.read(child)?.directory == true && MacFileSafety.canonical(child) ? child : nil
+      return job.metadata(child)?.directory == true && MacFileSafety.canonical(child) ? child : nil
     }
   }
 
@@ -54,8 +56,7 @@ struct MacBrowserRules {
           result.items.append(cookie)
         }
       }
-      let profiles = Self.profiles(browser, library: library)
-      if profiles.isEmpty, errno == EPERM || errno == EACCES { job.progress.skip(browser.name + " · 无权读取部分资料") }
+      let profiles = Self.profiles(browser, library: library, job: job)
       for profile in profiles {
         let paths: [(String, String, Bool)]
         if browser.safari {

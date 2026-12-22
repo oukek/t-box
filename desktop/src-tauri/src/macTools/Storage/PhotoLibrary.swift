@@ -141,7 +141,9 @@ final class MacPhotoSession: ObservableObject {
   }
 
   func checkPermission() {
-    if !MacPhotos.allowed() && PHPhotoLibrary.authorizationStatus(for: .readWrite) != .notDetermined {
+    if MacPhotos.allowed() {
+      if denied { start() }
+    } else if !denied && PHPhotoLibrary.authorizationStatus(for: .readWrite) != .notDetermined {
       clear()
       denied = true
     }

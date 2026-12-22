@@ -22,7 +22,10 @@ const fixture = {
       ] } }
     }
     if (path.includes('/todos?')) {
-      return { data: [{ date: day, title: '确认装备清单', time: '09:00', done: false }] }
+      return { data: [
+        { date: day, title: '确认装备清单', time: '09:00', done: false },
+        { date: day, title: '已归档的准备工作', time: '08:00', done: true },
+      ] }
     }
     return { data: { region: 'CN', year: Number(path.split('/').at(-1)), revision: 1 } }
   },
@@ -50,10 +53,12 @@ async function writeFixture() {
   await surface.render(calendar, '')
   await new Promise(resolve => setImmediate(resolve))
   const first = await surface.render(calendar, '')
-  if (!first || !JSON.stringify(first).includes('确认装备清单')) {
+  if (!first || !JSON.stringify(first).includes('确认装备清单') || JSON.stringify(first).includes('已归档的准备工作')) {
     throw new Error('Calendar fixture did not load')
   }
   const next = await surface.invoke(first.ticket, 'next', {})
+  await new Promise(resolve => setImmediate(resolve))
+  const ready = await surface.render(calendar, '')
   const time = await surface.render(providers[1]!, '')
   const calculator = await surface.render(providers[4]!, '12+3')
   const continued = await surface.invoke(calculator!.ticket, 'continue', {})
@@ -65,7 +70,7 @@ async function writeFixture() {
     formulas[expression] = await search.render(providers[4]!, expression)
   }
   search.clear()
-  await writeFile(process.argv[2]!, JSON.stringify({ presentation, rows, first, next, time, calculator, continued, input, formulas }))
+  await writeFile(process.argv[2]!, JSON.stringify({ presentation, rows, first, next, ready, time, calculator, continued, input, formulas }))
 }
 
 void writeFixture().catch((cause) => {

@@ -40,6 +40,8 @@ struct Output {
     saved: u64,
     unchanged: usize,
     skipped: usize,
+    #[serde(rename = "accessDenied")]
+    access_denied: usize,
     cancelled: bool,
 }
 
@@ -52,9 +54,10 @@ impl Output {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Failure(&'static str);
 type Result<T> = std::result::Result<T, Failure>;
+const ACCESS_DENIED: Failure = Failure("文件访问受限，请检查文件夹和磁盘权限");
 const INVALID: Failure = Failure("ZIP 已损坏或格式不兼容");
 const UNSAFE: Failure = Failure("包含不安全的路径、链接或特殊文件，已停止处理");
 const LIMIT: Failure = Failure("内容过多，请分批操作或改用专用归档工具");
@@ -68,9 +71,7 @@ impl From<io::Error> for Failure {
             io::ErrorKind::AlreadyExists => CONFLICT,
             io::ErrorKind::NotFound => CHANGED,
             io::ErrorKind::StorageFull => Failure("磁盘可用空间不足"),
-            io::ErrorKind::PermissionDenied => {
-                Failure("无法读写文件，请检查访达目录及方舟的文件访问权限")
-            }
+            io::ErrorKind::PermissionDenied => ACCESS_DENIED,
             _ => Failure("无法读写文件，请检查文件名、磁盘空间和权限"),
         }
     }
@@ -80,6 +81,7 @@ impl From<zip::result::ZipError> for Failure {
     fn from(error: zip::result::ZipError) -> Self {
         use zip::result::ZipError;
         match error {
+            ZipError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied => ACCESS_DENIED,
             ZipError::UnsupportedArchive(_) => Failure("暂不支持加密、分卷或此压缩方式的 ZIP"),
             _ => INVALID,
         }
@@ -139,7 +141,13 @@ impl Progress {
         loop {
             self.check()?;
             let invalid = if extracting { INVALID } else { CHANGED };
-            let n = src.read(&mut self.buffer).map_err(|_| invalid)?;
+            let n = src.read(&mut self.buffer).map_err(|error| {
+                if error.kind() == io::ErrorKind::PermissionDenied {
+                    ACCESS_DENIED
+                } else {
+                    invalid
+                }
+            })?;
             if n == 0 {
                 return if left == 0 { Ok(()) } else { Err(invalid) };
             }
@@ -197,7 +205,7 @@ pub fn main() {
         .and_then(|request| run(request, &mut progress));
     let message = match result {
         Ok(output) => json!({"result":output}),
-        Err(error) => json!({"error":error.0}),
+        Err(error) => json!({"error":error.0, "accessDenied":error == ACCESS_DENIED}),
     };
     let _ = writeln!(io::stdout(), "{message}");
 }

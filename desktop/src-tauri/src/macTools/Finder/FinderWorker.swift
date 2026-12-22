@@ -9,6 +9,7 @@ final class FinderWorker {
     let saved: Int64
     let unchanged: Int
     let skipped: Int
+    let accessDenied: Int
     let cancelled: Bool
     var urls: [URL] { paths.map { URL(fileURLWithPath: $0, isDirectory: false) } }
   }
@@ -18,6 +19,7 @@ final class FinderWorker {
     let total: Int64?
     let result: Output?
     let error: String?
+    let accessDenied: Bool?
   }
 
   private let executable: URL?
@@ -71,7 +73,7 @@ final class FinderWorker {
               output.paths.allSatisfy({ $0.hasPrefix("/") }) {
               result = .success(output)
             } else if let message = event.error {
-              result = .failure(FinderIssue(message))
+              result = .failure(FinderIssue(message, denied: event.accessDenied == true))
             } else if let done = event.done, let total = event.total {
               DispatchQueue.main.async { [weak self] in
                 guard self?.active === process else { return }

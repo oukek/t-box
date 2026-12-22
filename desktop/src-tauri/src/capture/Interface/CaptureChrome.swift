@@ -15,6 +15,18 @@ class CapturePanel: NSPanel {
   override var canBecomeMain: Bool { false }
   var onKey: ((NSEvent) -> Bool)?
   var dismiss: (() -> Void)?
+  private(set) var primaryPress = 0
+  private(set) var handlingPrimaryButton = false
+
+  override func sendEvent(_ event: NSEvent) {
+    // A toolbar can be created inside mouseDown (window pick) or mouseUp
+    // (crop). Its buttons must never inherit that same pointer sequence.
+    let previous = handlingPrimaryButton
+    handlingPrimaryButton = event.type == .leftMouseDown || event.type == .leftMouseUp
+    if event.type == .leftMouseDown { primaryPress &+= 1 }
+    defer { handlingPrimaryButton = previous }
+    super.sendEvent(event)
+  }
 
   init(frame: NSRect, interactive: Bool = true, level: NSWindow.Level = .screenSaver) {
     super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)

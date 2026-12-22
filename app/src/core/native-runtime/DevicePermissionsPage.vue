@@ -2,10 +2,11 @@
 import type { DeviceCapability, DevicePermission } from '@t-box/app-contracts'
 import type { CameraPermission } from '@t-box/capacitor-file-picker'
 import { deviceCapabilities, deviceCapabilityLabels } from '@t-box/app-contracts'
-import { AppIcon } from '@t-box/ui-kit'
+import { AppIcon, Modal } from '@t-box/ui-kit'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { applicationModules } from '../../applications/registry'
 import { appCatalog } from '../app-runtime/catalog'
+import { macPermissions } from '../desktop/quick/panel'
 import { isNativeIos } from '../platform'
 import { identity } from '../session'
 import { changeDeviceGrant, deviceGrants, deviceGrantsChanged, devicePlatform, deviceSystemPermission, supportedDeviceCapabilities } from './adapter'
@@ -71,6 +72,26 @@ async function refreshSystemPermissions() {
   cameraPermission.value = camera
   notificationPermission.value = notifications
 }
+async function openMacPermissions() {
+  const show = macPermissions.value
+  if (!show || opening.value) {
+    return
+  }
+  opening.value = true
+  settingsError.value = ''
+  try {
+    if (!await show() && macPermissions.value === show) {
+      settingsError.value = '请先完成 Mac 工具中的当前操作，再打开系统权限。'
+    }
+  } catch {
+    if (macPermissions.value === show) {
+      settingsError.value = '暂时无法打开 Mac 工具。也可以在方舟快速启动中搜索“系统权限”。'
+    }
+  } finally {
+    opening.value = false
+  }
+}
+
 async function systemSettings() {
   if (nativeIos) {
     return openSettings()
@@ -176,10 +197,32 @@ onUnmounted(() => {
           @click="systemSettings"
         >{{ nativeMac ? '打开通知设置' : '打开系统设置' }}</button>
       </div>
+      <div v-if="nativeMac && macPermissions" class="permission-row">
+        <span>Mac 工具 <small class="muted">完全磁盘访问、文件夹、照片与录屏等</small></span>
+        <button
+          type="button"
+          class="button button-secondary"
+          :disabled="opening"
+          @click="openMacPermissions"
+        >管理权限</button>
+      </div>
       <p v-if="nativeIos" class="muted">若打开的是设置首页，请在「设置 → App → T方舟」中调整权限。相机也可在「隐私与安全性 → 相机」中开启。</p>
       <p v-if="nativeMac && notificationPermission === 'denied'" class="muted">可在「系统设置 → 通知」中重新允许方舟发送通知。</p>
       <p v-if="cameraPermission === 'prompt'" class="muted">首次拍照时，iOS 会询问是否允许访问相机。</p>
-      <p v-if="settingsError" role="alert">{{ settingsError }}</p>
+      <Modal
+        :open="!!settingsError"
+        title="未能打开设置"
+        @close="settingsError = ''"
+      >
+        <p role="alert">{{ settingsError }}</p>
+        <template #footer>
+          <button
+            type="button"
+            class="button"
+            @click="settingsError = ''"
+          >知道了</button>
+        </template>
+      </Modal>
     </article>
     <p v-else-if="!appId" class="muted">浏览器权限请在地址栏的网站设置中调整。</p>
     <p v-if="!appId" class="muted">按应用授权，仅在本机生效。撤销后，再次使用会重新询问。</p>

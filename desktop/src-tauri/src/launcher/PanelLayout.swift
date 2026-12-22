@@ -3,7 +3,9 @@ import SwiftUI
 // Apps and sandboxed plugins share a bounded display tree. Only plugins can use an isolated HTML page.
 struct PanelNode: Decodable {
   enum Kind: String, Decodable { case column, row, split, card, list, grid, text, field, button, result, item, clock, html }
+  enum ButtonIcon: String, Decodable { case left, right }
   let kind: Kind
+  let icon: ButtonIcon?
   let text: String?
   let style: String?
   let action: String?
@@ -33,7 +35,7 @@ struct PanelNode: Decodable {
     remaining -= 1
     guard remaining >= 0, depth < 9, (text?.utf8.count ?? 0) <= (kind == .html ? 96 * 1024 : 8192) else { return false }
     if [.field, .button, .html, .text, .result, .item, .clock].contains(kind), children?.isEmpty == false { return false }
-    guard (detail == nil && marked == nil || kind == .button), (detail?.utf16.count ?? 0) <= 24,
+    guard (detail == nil && marked == nil && icon == nil || kind == .button), (detail?.utf16.count ?? 0) <= 24,
           checked == nil || kind == .item else { return false }
     switch kind {
     case .field:
@@ -79,13 +81,16 @@ struct PanelLayout: View {
   let invoke: (String) -> Void
   let submit: () -> Void
 
-  var body: some View { element(node) }
+  // A callback and its background refresh may each take a bridge round trip.
+  // Block repeated clicks without dimming every cell twice. The sessions also
+  // gate keyboard and accessibility actions against the current ticket.
+  var body: some View { element(node).allowsHitTesting(!busy) }
 
   private func element(_ node: PanelNode) -> AnyView {
     let children = node.children ?? []
     switch node.kind {
     case .grid:
-      return AnyView(PanelGrid(nodes: children, columns: node.columns ?? 1, selected: selected, invoke: invoke).disabled(busy))
+      return AnyView(PanelGrid(nodes: children, columns: node.columns ?? 1, selected: selected, invoke: invoke))
     case .clock:
       return AnyView(PanelClock(node: node))
     case .text:
@@ -100,17 +105,17 @@ struct PanelLayout: View {
         TextField(node.text ?? "", text: Binding(
           get: { fields[key] ?? "" }, set: { fields[key] = String(decoding: $0.utf16.prefix(2048), as: UTF16.self) }
         )).textFieldStyle(.plain).padding(8).background(Color.primary.opacity(0.06)).cornerRadius(7)
-          .onSubmit { submit() }
+          .disabled(busy).onSubmit { submit() }
       })
     case .button:
       let id = node.action ?? ""
       return AnyView(Button { invoke(id) } label: {
-        Text(verbatim: node.text ?? "")
+        PanelButtonLabel(node: node)
       }.buttonStyle(LauncherButtonStyle(primary: selected == id || node.style == "primary" || node.style == "accent"))
-        .disabled(busy).id(id))
+        .id(id))
     case .result, .item:
       return AnyView(PanelValue(node: node, selected: selected != nil && selected == node.action,
-        copy: copyIDs.contains(node.action ?? ""), invoke: invoke).disabled(busy).id(node.action))
+        copy: copyIDs.contains(node.action ?? ""), invoke: invoke).id(node.action))
     case .split, .row:
       let row = HStack(alignment: node.kind == .row ? .center : .top, spacing: 9) {
         ForEach(children.indices, id: \.self) { i in

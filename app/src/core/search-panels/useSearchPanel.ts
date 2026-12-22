@@ -81,12 +81,18 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
     }
   }
   // A badge or a different app's new panel must not reset focused fields or ANS.
-  watch([() => match.value?.ambiguous ? true : match.value?.source, () => match.value && !match.value.ambiguous ? match.value.query : undefined, revision, () => identity.token], (_, __, cleanup) => {
+  watch([() => match.value?.ambiguous ? true : match.value?.source, () => match.value && !match.value.ambiguous ? match.value.query : undefined, revision, () => identity.token], (next, previous, cleanup) => {
     const target = match.value
     const ticket = ++generation
     waiting = undefined
-    presentation.value = undefined
-    running.value = false
+    // Keep the mounted view during a same-session background update only.
+    // The old ticket must not be actionable while the refreshed view is built.
+    const refreshing = !!presentation.value && next[2] !== previous[2] &&
+      next[0] === previous[0] && next[1] === previous[1] && next[3] === previous[3]
+    if (!refreshing) {
+      presentation.value = undefined
+    }
+    running.value = refreshing
     error.value = ''
     if (!target || target.ambiguous) {
       session.clear()
@@ -99,10 +105,12 @@ export function useSearchPanel(open: Ref<boolean>, query: Ref<string>, focus: ()
       try {
         const result = await session.render(target.source, target.query)
         if (generation === ticket) {
+          running.value = false
           present(result)
         }
       } catch {
         if (generation === ticket) {
+          running.value = false
           present()
         }
       }

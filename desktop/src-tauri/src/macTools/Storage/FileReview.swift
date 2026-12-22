@@ -9,7 +9,7 @@ enum MacReviewError: LocalizedError {
     case .changed: return "文件已改变，请重新扫描"
     case .protected: return "受保护的项目不能直接处理"
     case .busy: return "请先正常退出相关应用，再重新扫描"
-    case .noAccess: return "无法访问，请在系统设置中检查权限"
+    case .noAccess: return "没有可扫描的目录，请重新选择可访问的普通文件夹。应用包、图库等受保护项目可能会被跳过。"
     case .folderSelection: return "请选择至少两个互不包含的文件夹"
     case .installed: return "此应用仍有其他安装副本，请保留关联文件"
     case .tooMany: return "项目过多，请缩小扫描范围"
@@ -50,9 +50,15 @@ struct MacFileMark: Hashable {
     flags = value.st_flags
   }
 
-  static func read(_ url: URL) -> Self? {
+  static func read(_ url: URL) -> Self? { try? checked(url) }
+
+  static func checked(_ url: URL) throws -> Self {
+    guard url.isFileURL else { throw MacReviewError.protected }
     var entry = stat()
-    guard url.isFileURL, lstat(url.path, &entry) == 0 else { return nil }
+    guard lstat(url.path, &entry) == 0 else {
+      let code = errno
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: url.path])
+    }
     return Self(entry)
   }
 
@@ -85,6 +91,7 @@ struct MacScanProgress {
   var completed = 0
   var limited = false
   var issues = [String]()
+  var access = MacFileAccessIssues()
   mutating func skip(_ reason: String) {
     skipped += 1
     if issues.count < 12 && !issues.contains(reason) { issues.append(reason) }
@@ -216,7 +223,8 @@ enum MacFileSafety {
       for name in files {
         try job.tick(visit: true)
         let child = path.appendingPathComponent(name, isDirectory: false)
-        guard let info = MacFileMark.read(child), info.identity.device == root.identity.device, !info.placeholder,
+        let info = try MacFileMark.checked(child)
+        guard info.identity.device == root.identity.device, !info.placeholder,
           !name.hasSuffix(".icloud") else { throw MacReviewError.unreadable }
         try inspect?(child, info)
         hasher.combine(child.path)
@@ -234,10 +242,7 @@ enum MacFileSafety {
 
   static func candidate(_ url: URL, group: String, detail: String, job: MacScanJob, cautious: Bool = false,
                         blockedBy: Set<String> = [], suggested: Bool = false) throws -> MacItem? {
-    guard let mark = MacFileMark.read(url) else {
-      if errno != ENOENT && errno != ENOTDIR { job.progress.skip("部分路径未获授权") }
-      return nil
-    }
+    guard let mark = job.metadata(url) else { return nil }
     guard mayTrash(url, mark: mark), canonical(url) else {
       job.progress.skip("跳过受保护路径、链接或云端占位文件")
       return nil
@@ -248,7 +253,7 @@ enum MacFileSafety {
       return MacItem(url: url, mark: mark, group: group, detail: detail, cautious: cautious,
         blockedBy: blockedBy, suggested: suggested, footprint: tree)
     } catch is CancellationError { throw CancellationError() }
-    catch { job.progress.skip("部分目录无权读取、内容已改变或包含占位文件"); return nil }
+    catch { job.progress.skip(error, at: url, otherwise: "部分目录内容已改变或包含占位文件"); return nil }
   }
 
   static func validate(_ item: MacItem, job: MacScanJob, removed: Set<String> = []) throws {
@@ -269,6 +274,7 @@ enum MacTrash {
     var moved = Set<String>()
     var bytes: Int64 = 0
     var failures = [String]()
+    var access = MacFileAccessIssues()
     var stopped = false
   }
 
@@ -303,6 +309,7 @@ enum MacTrash {
         outcome.stopped = true
         break
       } catch {
+        if MacFileAccessIssues.denied(error) { outcome.access.add(item.url, modifyingApp: true) }
         let message = (error as? MacReviewError)?.localizedDescription ?? "无法移到废纸篓，请检查权限或磁盘状态"
         outcome.failures.append(item.name + " · " + message)
       }

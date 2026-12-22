@@ -158,18 +158,28 @@ async fn apple_login(
 }
 
 #[tauri::command]
-fn open_notification_settings(key: String, state: State<'_, Arc<Desktop>>) -> Result<(), String> {
+async fn open_notification_settings(
+    key: String,
+    state: State<'_, Arc<Desktop>>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
     authorize(&state, &key)?;
     #[cfg(target_os = "macos")]
     {
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
-            .status()
-            .map_err(|e| e.to_string())?;
-        if status.success() {
+        extern "C" {
+            fn ark_open_notification_settings() -> bool;
+        }
+        let (sender, reply) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = sender.send(unsafe { ark_open_notification_settings() });
+        })
+        .map_err(|_| "无法打开系统设置".to_string())?;
+        if reply.await.unwrap_or(false) {
             return Ok(());
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     Err("请在系统设置中打开通知".into())
 }
 
@@ -601,9 +611,7 @@ async fn remove_package(
 
 fn main() {
     #[cfg(target_os = "macos")]
-    if std::env::args_os().nth(1).as_deref()
-        == Some(std::ffi::OsStr::new("--ark-finder-worker"))
-    {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--ark-finder-worker")) {
         return finder_worker::main();
     }
     #[cfg(target_os = "macos")]
