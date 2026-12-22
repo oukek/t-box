@@ -132,7 +132,7 @@ const panel: ShellSearchPanel = {
         children.push({ kind: 'row', children: heading })
       }
       if (titles.length) {
-        children.push({ kind: 'list', children: titles.slice(0, compact ? 3 : 8).map((note) => {
+        children.push({ kind: 'list', children: titles.slice(0, compact ? 5 : 8).map((note) => {
           const id = 'read-' + note.id
           actions.push({ id, type: 'callback', title: '查看内容' })
           return { kind: 'item', text: note.title.trim() || '无标题备忘录', value: (note.pinned ? '置顶 · ' : '') + format(note.updated), action: id }

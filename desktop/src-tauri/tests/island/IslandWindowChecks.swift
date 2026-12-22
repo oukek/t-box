@@ -70,7 +70,7 @@ extension IslandChecks {
     precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == activeApp)
     precondition(performance.active && !performance.needsProcesses)
     let window = try panel()
-    precondition(!window.isKeyWindow && abs(window.frame.maxY - geometry.cutout.minY) < 1.1)
+    precondition(!window.isKeyWindow && window.frame == geometry.panelFrame(.glance))
     try await until("First CPU delta") { performance.snapshot.cpu != nil }
     try capture(window, output, "glance")
     pointer = CGPoint(x: window.frame.midX, y: window.frame.midY)
@@ -102,8 +102,10 @@ extension IslandChecks {
     try await wait(420)
     precondition(model.page == .home && model.sessions.slots.count == 5)
     precondition(model.sessions.slots.values.allSatisfy { $0.session.content != nil && $0.session.error.isEmpty })
-    precondition(abs(window.frame.width - 758) < 1 && !performance.needsProcesses)
+    precondition(window.frame == geometry.panelFrame(.home) && !performance.needsProcesses)
     try await wait(2200)
+    precondition(window.level.rawValue > NSWindow.Level.statusBar.rawValue)
+    precondition(window.frame.contains(geometry.cutout) && window.frame.maxY == geometry.screen.maxY)
     try capture(window, output, "home")
     let homeIDs = model.sessions.slots.mapValues(\.id)
     _ = controller.drag(.init(x: geometry.cutout.midX, y: geometry.cutout.midY), entering: true)
@@ -159,11 +161,17 @@ extension IslandChecks {
     model.activate("compose")
     try await wait(120)
     precondition(model.session("detail")?.fields["note"] == draft)
-    controller.close()
+    // Click the expanded menu strip beside the camera. Release menu hits
+    // immediately, including when a reopen interrupts the closing animation.
+    window.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown,
+      location: CGPoint(x: 45, y: window.frame.height - geometry.cutout.height / 2),
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, eventNumber: 2, clickCount: 1, pressure: 1)!)
+    precondition(model.page == .rest && window.ignoresMouseEvents)
     try await wait(45)
     controller.toggle()
     try await wait(330)
-    precondition(model.page == .home && window.isVisible && window.frame.width == IslandPage.home.size.width)
+    precondition(model.page == .home && window.isVisible && !window.ignoresMouseEvents && window.frame == geometry.panelFrame(.home))
     model.activate("compose")
     try await until("Draft after interrupted close") { model.session("detail")?.fields["note"] == draft }
     let file = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("example.txt")
@@ -203,8 +211,32 @@ extension IslandChecks {
     try await wait(220)
     precondition(!window.isVisible && !performance.active && model.sessions.slots.count == 2)
     let date = MenuPresentation.decode(json["standalone"])
-    let group = MenuStatusGroup.segments(date)
-    precondition(group.count == 2 && group[1].entry?.id == "p-0")
+    let group = MenuStatusGroup(performance: performance)
+    group.apply(date, enabled: true)
+    let button = group.primaryButton!
+    let monitor = MenuPresentation.Entry(id: MacTool.monitor.id, appId: MacTool.monitor.provider, name: "监控")
+    let traffic = MenuPresentation.Title(format: nil, text: nil, metric: .network, appId: monitor.appId)
+    let clock = MenuPresentation.Title(format: "HH:mm", text: nil, metric: nil, appId: nil)
+    for icon in [true, false] {
+      let mixed = MenuPresentation(panels: date.panels + [monitor], selected: date.selected, icon: icon,
+                                   titles: [traffic] + date.titles + [clock])
+      group.apply(mixed, enabled: true)
+      try await wait(100)
+      precondition(group.primaryButton === button)
+      if icon, let image = button.image, let data = image.tiffRepresentation {
+        let bitmap = NSBitmapImageRep(data: data)
+        try bitmap?.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("menu-group.png"))
+      }
+      let bounds = button.bounds
+      let hits = (0..<Int(bounds.width)).map { group.target(at: CGPoint(x: $0, y: 8), in: bounds) }
+      precondition(hits.first?.entry == (icon ? nil : monitor.id))
+      precondition(hits.last?.entry == nil && hits.contains { $0.entry == monitor.id })
+      precondition(hits.contains { $0.entry == "p-0" })
+      precondition(hits.allSatisfy { $0.anchor.width > 0 && bounds.contains($0.anchor) })
+      precondition(group.target(at: nil, in: bounds).entry == nil)
+    }
+    group.apply(.empty, enabled: false)
+    precondition(group.primaryButton == nil)
     let menu = QuickMenuState(performance: performance)
     menu.configure(date)
     menu.session.call = { _, _, _, reply in reply(json["month"]) }

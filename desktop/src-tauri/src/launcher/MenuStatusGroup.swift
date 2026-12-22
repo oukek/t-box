@@ -1,69 +1,56 @@
 import AppKit
 
-/// Assign dedicated click targets without depending on application names or a guessed character width.
-/// A secondary click on any visible field always opens the host menu, even with the icon turned off.
+/// One draggable menu item. Field targets follow the same measurements used to draw it.
 @available(macOS 12, *)
 @MainActor
 final class MenuStatusGroup: NSObject {
-  struct Segment: Equatable {
-    var entry: MenuPresentation.Entry?
-    var value: MenuPresentation
-  }
+  private let display: MenuStatusDisplay
+  private var item: NSStatusItem?
+  private var presentation = MenuPresentation.empty
+  var toggle: ((NSStatusBarButton, String?, NSRect) -> Void)?
+  var primaryButton: NSStatusBarButton? { item?.button }
 
-  private struct Installed {
-    let item: NSStatusItem
-    let display: MenuStatusDisplay
-    var entry: MenuPresentation.Entry?
-  }
-  private let performance: MacPerformance
-  private var installed: [Installed] = []
-  var toggle: ((NSStatusBarButton, String?) -> Void)?
-  var primaryButton: NSStatusBarButton? { installed.first?.item.button }
-
-  init(performance: MacPerformance) { self.performance = performance }
-
-  static func segments(_ value: MenuPresentation) -> [Segment] {
-    var segments: [Segment] = []
-    if value.icon {
-      segments.append(.init(entry: nil, value: .empty))
-    }
-    for title in value.titles {
-      let separate = title.standalone == true || title.metric != nil
-      let entry = separate ? value.panels.first { $0.appId == title.appId } : nil
-      if let last = segments.last, last.entry == entry {
-        segments[segments.count - 1].value = .init(panels: [], selected: nil, icon: last.value.icon, titles: last.value.titles + [title])
-      } else {
-        segments.append(.init(entry: entry, value: .init(panels: [], selected: nil, icon: false, titles: [title])))
-      }
-    }
-    return segments.isEmpty ? [.init(entry: nil, value: .empty)] : segments
-  }
+  init(performance: MacPerformance) { display = MenuStatusDisplay(performance: performance) }
 
   func apply(_ value: MenuPresentation, enabled: Bool, force: Bool = false) {
-    let segments = enabled ? Self.segments(value) : []
-    while installed.count > segments.count {
-      let old = installed.removeLast()
-      old.display.apply(.empty, to: nil)
-      NSStatusBar.system.removeStatusItem(old.item)
+    guard enabled else {
+      display.apply(.empty, to: nil)
+      if let item { NSStatusBar.system.removeStatusItem(item) }
+      item = nil
+      presentation = .empty
+      return
     }
-    for (index, segment) in segments.enumerated() {
-      if installed.count <= index {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.target = self
-        item.button?.action = #selector(pressed(_:))
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        installed.append(.init(item: item, display: MenuStatusDisplay(performance: performance)))
-      }
-      installed[index].entry = segment.entry
-      let status = installed[index]
-      status.item.button?.toolTip = segment.entry.map { $0.name + " · 右键打开方舟快捷中心" } ?? "方舟快捷中心"
-      status.display.apply(segment.value, to: status.item, force: force)
+    if item == nil {
+      let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+      status.button?.target = self
+      status.button?.action = #selector(pressed(_:))
+      status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+      status.button?.toolTip = "方舟快捷中心"
+      item = status
     }
+    presentation = value
+    display.apply(value, to: item, force: force)
+  }
+
+  func target(at point: CGPoint?, in bounds: CGRect) -> (entry: String?, anchor: CGRect) {
+    guard let point else { return (nil, bounds) }
+    let regions = display.regions(in: bounds)
+    guard let index = regions.firstIndex(where: { $0.contains(point) }) else {
+      return (nil, CGRect(x: bounds.minX, y: bounds.minY,
+                          width: (regions.first?.minX ?? bounds.maxX) - bounds.minX, height: bounds.height))
+    }
+    let title = presentation.titles[index]
+    let separate = title.standalone == true || title.metric != nil
+    let entry = separate ? presentation.panels.first { $0.appId == title.appId } : nil
+    return (entry?.id, regions[index])
   }
 
   @objc private func pressed(_ sender: NSStatusBarButton) {
-    let entry = installed.first { $0.item.button === sender }?.entry
-    let right = NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true
-    toggle?(sender, right ? nil : entry?.id)
+    var point: CGPoint?
+    if let event = NSApp.currentEvent, event.type == .leftMouseUp, !event.modifierFlags.contains(.control) {
+      point = sender.convert(event.locationInWindow, from: nil)
+    }
+    let hit = target(at: point, in: sender.bounds)
+    toggle?(sender, hit.entry, hit.anchor)
   }
 }

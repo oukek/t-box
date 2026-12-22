@@ -38,8 +38,16 @@ struct IslandGeometry: Equatable {
     return CGRect(x: round(cutout.midX - width / 2), y: cutout.minY - height, width: width, height: height)
   }
 
+  // Keep layout and drop coordinates below the camera. Only the visible
+  // surface extends to the top of this display, including the menu bar.
+  func panelFrame(_ page: IslandPage) -> CGRect {
+    guard page != .rest else { return .zero }
+    let layout = frame(page.size)
+    return CGRect(x: layout.minX, y: layout.minY, width: layout.width, height: screen.maxY - layout.minY)
+  }
+
   func hotZone(wings: CGFloat = 0) -> CGRect {
-    CGRect(x: cutout.minX - wings, y: cutout.minY - 2, width: cutout.width + 2 * wings, height: cutout.height + 2)
+    CGRect(x: cutout.minX - wings, y: cutout.minY - 1, width: cutout.width + 2 * wings, height: cutout.height + 1)
   }
 
   /// Only inspect public window bounds and levels. This never requests a screenshot, app titles or AX access.
@@ -65,11 +73,19 @@ struct IslandGeometry: Equatable {
 enum IslandPage: Equatable {
   case rest, glance, home, edit, drop, alert, detail(String)
 
+  // Reserve the two flared corners outside the interactive content.
+  static let shoulder: CGFloat = 14
   var size: CGSize {
+    let content = contentSize
+    guard content != .zero else { return .zero }
+    return CGSize(width: content.width + 2 * Self.shoulder, height: content.height)
+  }
+
+  private var contentSize: CGSize {
     switch self {
     case .rest: return .zero
-    case .glance: return CGSize(width: 486, height: 70)
-    case .home: return CGSize(width: 758, height: 265)
+    case .glance: return CGSize(width: 366, height: 48)
+    case .home: return CGSize(width: 896, height: 340)
     case .edit: return CGSize(width: 686, height: 440)
     case .drop: return CGSize(width: 568, height: 180)
     case .alert: return CGSize(width: 472, height: 82)

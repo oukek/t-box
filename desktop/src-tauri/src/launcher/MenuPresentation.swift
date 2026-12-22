@@ -77,7 +77,17 @@ final class MenuStatusDisplay {
   private var config: MenuPresentation = .empty
   private var labels: [(Date, MacSnapshot) -> MenuBarReadout] = []
   private var rendered: [MenuBarReadout]?
-  private var showsTraffic = false
+  private var starts: [CGFloat] = []
+
+  func regions(in bounds: CGRect) -> [CGRect] {
+    guard !starts.isEmpty, let image = item?.button?.image else { return [] }
+    let origin = bounds.midX - image.size.width / 2
+    let edges = starts.map { $0 < 0 ? bounds.minX : origin + $0 } + [bounds.maxX]
+    return zip(edges, edges.dropFirst()).map { x, end in
+      CGRect(x: x, y: bounds.minY, width: end - x, height: bounds.height)
+    }
+  }
+
   private let performance: MacPerformance
   private let observer = UUID()
   private var subscription: AnyCancellable?
@@ -107,6 +117,7 @@ final class MenuStatusDisplay {
     config = value
     labels = []
     rendered = nil
+    starts = []
     guard item != nil else { return }
     for label in value.titles {
       if let metric = label.metric { labels.append({ _, snapshot in MenuBarReadout(metric, snapshot) }); continue }
@@ -124,7 +135,6 @@ final class MenuStatusDisplay {
       interval = min(interval ?? cadence, cadence)
     }
     let metrics = Set(value.titles.compactMap(\.metric))
-    showsTraffic = !metrics.isDisjoint(with: [.network, .upload, .download])
     if !metrics.isEmpty {
       performance.listen(observer, .init(gauges: metrics))
       subscription = performance.$snapshot.sink { [weak self] value in
@@ -153,8 +163,10 @@ final class MenuStatusDisplay {
     rendered = fields
     let text = String(fields.map(\.label).joined(separator: "  ").prefix(100))
     button.setAccessibilityLabel(["方舟快捷中心", text].joined(separator: " "))
-    if showsTraffic {
-      let image = MenuBarArtwork.image(fields, icon: config.icon ? artwork : nil)
+    if config.titles.contains(where: { $0.metric != nil || $0.standalone == true }) {
+      let layout = MenuBarArtwork.render(fields, icon: config.icon ? artwork : nil)
+      starts = layout.starts
+      let image = layout.image
       let length = image.size.width + 12
       if item.length != length { item.length = length }
       if !button.title.isEmpty { button.title = "" }

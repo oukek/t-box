@@ -12,7 +12,9 @@ func testMenuPanels(_ fixture: URL) async throws {
   status.apply(config, to: item)
   let moment = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 9, minute: 4, second: 5))!
   status.update(moment)
-  precondition(item.button?.image != nil && item.button?.title.contains("12月20日") == true && item.button?.title.contains("09:04") == true)
+  let label = item.button?.accessibilityLabel() ?? ""
+  precondition(item.button?.image?.isTemplate == true && label.contains("12月20日") && label.contains("09:04"))
+  precondition(status.regions(in: item.button!.bounds).count == 2)
   precondition(status.interval == 60)
   func apply(_ title: [String: String]) {
     let value: [String: Any] = ["panels": [], "titles": [title], "icon": false]
@@ -72,7 +74,7 @@ func testMenuPanels(_ fixture: URL) async throws {
   try await checkStatusMenuPlacement(state, button: item.button!)
   precondition(item.length == width && item.button?.image?.isTemplate == true)
   status.apply(config, to: item)
-  precondition(item.length == NSStatusItem.variableLength && item.button?.title.contains(":") == true)
+  precondition(item.length > 0 && item.button?.accessibilityLabel()?.contains(":") == true)
   state.begin(availableWidth: 540)
   precondition(state.session.request == nil && state.selected == nil)
   state.end()

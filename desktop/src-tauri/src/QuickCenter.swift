@@ -40,7 +40,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       chrome = WindowChrome.install(on: window, content: shell, host: true)
     }
     // Always provide a native way in while the hidden WebView starts or recovers.
-    status.toggle = { [weak self] button, entry in self?.toggleMenu(button, entry: entry) }
+    status.toggle = { [weak self] button, entry, rect in self?.toggleMenu(button, entry: entry, rect: rect) }
     enableStatus(true)
     shell.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arkQuick")
     NotificationCenter.default.addObserver(self, selector: #selector(dayChanged),
@@ -182,7 +182,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     launcher.toggle()
   }
 
-  private func toggleMenu(_ button: NSStatusBarButton? = nil, entry: String? = nil) {
+  private func toggleMenu(_ button: NSStatusBarButton? = nil, entry: String? = nil, rect: NSRect? = nil) {
     if popover.isShown {
       let same = menu.standalone == entry
       popover.close()
@@ -190,7 +190,7 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     }
     guard let anchor = button ?? status.primaryButton else { return }
     island.suppress(.popover, true)
-    QuickMenuPopover.show(popover, anchoredTo: anchor, state: menu, standalone: entry)
+    QuickMenuPopover.show(popover, anchoredTo: anchor, state: menu, standalone: entry, rect: rect)
     if !popover.isShown { island.suppress(.popover, false) }
   }
 

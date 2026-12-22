@@ -82,7 +82,7 @@ final class IslandSurfaces {
     let live = model.activities
     let current = (passive && model.volume != nil) || (show && (model.music.track?.playing == true ||
       live.focus != nil || live.live.tasks.contains(where: \.active) || live.pending != nil))
-    let wings: CGFloat = current && span >= 30 ? min(38, floor(span)) : 0
+    let wings: CGFloat = current && span >= 30 ? 30 : 0
     let frame = geometry.hotZone(wings: wings)
     if !cap.isVisible || abs(frame.width - capWidth) > 0.1 {
       capWidth = frame.width
@@ -92,12 +92,12 @@ final class IslandSurfaces {
     }
     let old = badge
     let reduced = model.preferences.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    if show && model.preferences.showSecondary && span >= wings + 34 {
+    if show && model.preferences.showSecondary && span >= wings + 28 {
       badge = .select(pending: live.pending, meeting: live.meeting?.start, focus: live.focus != nil,
                       music: model.music.track?.playing == true, task: live.live.tasks.contains(where: \.active))
     } else { badge = nil }
     if let badge {
-      let size = min(27, geometry.cutout.height - 3)
+      let size = min(22, geometry.cutout.height - 3)
       let rect = CGRect(x: floor(frame.minX - size - 5), y: floor(geometry.cutout.midY - size / 2), width: size, height: size)
       if !bubble.isVisible || old != badge || bubble.frame != rect {
         bubble.setFrame(rect, display: false)
@@ -117,8 +117,8 @@ final class IslandSurfaces {
     let reduced = model.preferences.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let duration = IslandTiming.duration(from: old, to: next, reduced: reduced)
     let oldSize = body.isVisible ? content.visibleSize : .zero
-    let target = next == .rest ? CGRect.zero : geometry.frame(next.size)
-    let neck = geometry.cutout.width
+    let target = geometry.panelFrame(next)
+    let neck = geometry.cutout.size
     if next == .rest {
       body.ignoresMouseEvents = true
       body.resignKey()
@@ -130,9 +130,17 @@ final class IslandSurfaces {
     }
     body.ignoresMouseEvents = false
     let interim = CGSize(width: max(oldSize.width, target.width), height: max(oldSize.height, target.height))
-    body.setFrame(geometry.frame(interim), display: false)
-    content.host(IslandRoot(model: model, page: next), size: target.size)
+    let envelope = CGRect(x: round(geometry.cutout.midX - interim.width / 2),
+                          y: geometry.screen.maxY - interim.height, width: interim.width, height: interim.height)
+    body.setFrame(envelope, display: false)
+    content.host(IslandRoot(model: model, page: next, cameraHeight: neck.height), size: target.size)
     body.orderFrontRegardless()
+    if next == .glance {
+      // Preserve active media controls and secondary badges above the black fill.
+      for overlay in [cap, bubble] where overlay.isVisible {
+        overlay.order(.above, relativeTo: body.windowNumber)
+      }
+    }
     if next.pinned { body.makeKey() }
     content.reveal(from: oldSize, to: target.size, neck: neck, duration: duration, reduced: reduced) { [weak self] in
       guard let self, self.model.page == next else { return }
@@ -146,7 +154,7 @@ final class IslandSurfaces {
   }
 
   static func dropTarget(at point: CGPoint, in rect: CGRect) -> IslandDrop? {
-    let area = rect.insetBy(dx: 18, dy: 14)
+    let area = rect.insetBy(dx: 18 + IslandPage.shoulder, dy: 14)
     guard area.contains(point), point.y <= rect.maxY - 52 else { return nil }
     let width = (area.width - 20) / 3
     for (i, target) in IslandDrop.allCases.enumerated() {

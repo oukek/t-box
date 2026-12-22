@@ -118,6 +118,10 @@ enum MenuBarArtwork {
   }
 
   static func image(_ fields: [MenuBarReadout], icon: NSImage?) -> NSImage {
+    render(fields, icon: icon).image
+  }
+
+  static func render(_ fields: [MenuBarReadout], icon: NSImage?) -> (image: NSImage, starts: [CGFloat]) {
     var cursor: CGFloat = icon == nil ? 0 : 18 + gap
     let offsets = fields.map { field in
       let x = cursor
@@ -145,6 +149,6 @@ enum MenuBarArtwork {
       return true
     }
     image.isTemplate = true
-    return image
+    return (image, offsets.map { $0 - gap / 2 })
   }
 }

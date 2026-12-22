@@ -110,7 +110,7 @@ enum QuickMenuPopover {
     NSSize(width: max(1, visibleFrame.width - 48), height: max(1, visibleFrame.height - 60))
   }
 
-  static func show(_ popover: NSPopover, anchoredTo button: NSStatusBarButton, state: QuickMenuState, standalone: String? = nil) {
+  static func show(_ popover: NSPopover, anchoredTo button: NSStatusBarButton, state: QuickMenuState, standalone: String? = nil, rect: NSRect? = nil) {
     let visible = button.window?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
     let room = visible.map(available(in:)) ?? NSSize(width: 810, height: 510)
     state.begin(availableWidth: room.width, standalone: standalone)
@@ -123,7 +123,7 @@ enum QuickMenuPopover {
     host.preferredContentSize = size
     popover.contentViewController = host
     popover.contentSize = size
-    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    popover.show(relativeTo: rect ?? button.bounds, of: button, preferredEdge: .minY)
     host.view.window?.makeKey()
   }
 }

@@ -17,6 +17,12 @@ const fixture = {
         displayEndDate: day,
         startAt: new Date(now + 25 * 60000).toISOString(),
         endAt: new Date(now + 55 * 60000).toISOString(),
+      }, {
+        event: { id: '8a398ed1-7caa-48e8-976b-01dc4d70e37a', kind: 'event', title: '与印厂确认交付时间' },
+        displayDate: day,
+        displayEndDate: day,
+        startAt: new Date(now + 90 * 60000).toISOString(),
+        endAt: new Date(now + 110 * 60000).toISOString(),
       }] } }
     }
     if (path.includes('/todos?')) {
@@ -37,8 +43,8 @@ const fixture = {
     if (method === 'list' && args?.preview) {
       return { titles: [{ id: crypto.randomUUID(), title: '冬日画册 · 素材清单', updated: new Date().toISOString(), pinned: true }], more: false, version: 1 }
     }
-    return { rows: ['核对印刷样张', '发送选片链接', '已归档'].map((title, index) => ({
-      item: { ...newItem('task', day), title, time: ['15:30', '17:00', '15:40'][index], done: index === 2 },
+    return { rows: ['核对印刷样张', '发送选片链接', '已归档', '校对目录页码', '更新封面底色'].map((title, index) => ({
+      item: { ...newItem('task', day), title, time: ['15:30', '17:00', '15:40', '17:30', '18:00'][index], done: index === 2 },
       revision: 1,
       created: new Date().toISOString(),
     })), version: 1, next: null }

@@ -36,8 +36,20 @@ struct IslandChecks {
     let value = geometry()!
     precondition(value.cutout.width == 185 && value.cutout.height == 32)
     for page: IslandPage in [.home, .edit, .glance, .detail("monitor"), .drop, .alert] {
-      let rect = value.frame(page.size)
-      precondition(screen.contains(rect) && rect.midX == value.cutout.midX && rect.maxY == value.cutout.minY)
+      let layout = value.frame(page.size)
+      let rect = value.panelFrame(page)
+      precondition(rect.minY == layout.minY && layout.maxY == value.cutout.minY && rect.contains(value.cutout))
+      precondition(rect.height == layout.height + value.cutout.height)
+      let path = IslandTrackingView.silhouette(rect.size, in: rect)
+      let flare = IslandPage.shoulder
+      for x in [rect.minX + flare / 2, rect.maxX - flare / 2] {
+        precondition(path.contains(.init(x: x, y: rect.maxY - 1)))
+        precondition(!path.contains(.init(x: x, y: rect.maxY - flare / 2)))
+      }
+      for x in [rect.minX + flare, rect.midX, rect.maxX - flare] {
+        precondition(path.contains(.init(x: x, y: screen.maxY - 0.5)))
+      }
+      precondition(screen.contains(rect) && rect.midX == value.cutout.midX && rect.maxY == screen.maxY)
     }
     let frame = value.frame(IslandPage.drop.size)
     let later = Date(timeIntervalSinceNow: 3600)

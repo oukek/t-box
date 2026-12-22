@@ -211,7 +211,9 @@ final class IslandController: NSObject {
     for window in [windows.cap, windows.body, windows.bubble] {
       window.pressed = { [weak self, weak window] event in
         guard let self, let window, !self.held else { return false }
-        if event.type == .rightMouseDown && (!self.model.page.pinned || window === self.surfaces?.cap || self.model.page == .home) {
+        let onCrown = window === self.surfaces?.cap ||
+          (window === self.surfaces?.body && event.locationInWindow.y >= window.frame.height - (self.geometry?.cutout.height ?? 0))
+        if event.type == .rightMouseDown && (!self.model.page.pinned || onCrown || self.model.page == .home) {
           self.model.move(.edit)
           return true
         }
@@ -225,7 +227,7 @@ final class IslandController: NSObject {
           }
           return true
         }
-        if window === self.surfaces?.cap {
+        if onCrown {
           self.toggle()
           return true
         }

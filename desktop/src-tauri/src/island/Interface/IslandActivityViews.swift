@@ -31,16 +31,16 @@ struct IslandCrown: View {
     HStack(spacing: 0) {
       if width > 0 { left.frame(width: width) }
       Spacer(minLength: 0)
-      if width > 0 { right.frame(width: width) }
+      if width > 0 { right.lineLimit(1).minimumScaleFactor(0.7).frame(width: width) }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       .foregroundColor(IslandColor.mint).font(.system(size: 13, weight: .medium))
-      .background(RoundedRectangle(cornerRadius: width == 0 ? 0 : 11, style: .continuous).fill(.black).padding(.top, -12))
+      .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(width == 0 ? 0.01 : 1)).padding(.top, -12))
       .accessibilityElement(children: .ignore).accessibilityLabel("打开方舟灵动岛")
   }
 
   @ViewBuilder private var left: some View {
     if let volume = model.volume { Image(systemName: volume.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") }
-    else if music.track?.playing == true { IslandAlbum(music: music, dimension: 22) }
+    else if music.track?.playing == true { IslandAlbum(music: music, dimension: 18) }
     else if live.focus != nil { Image(systemName: "timer").foregroundColor(IslandColor.gold) }
     else if let task = live.live.tasks.first(where: \.active) { Image(systemName: task.icon) }
     else if let item = live.pending { Image(systemName: item.icon) }
@@ -65,9 +65,9 @@ struct IslandGlance: View {
   @ObservedObject var live: IslandActivities
   @ObservedObject var monitor: MacPerformance
   var body: some View {
-    HStack(spacing: 14) {
-      HStack(spacing: 8) {
-        if music.track != nil { IslandAlbum(music: music, dimension: 32) }
+    HStack(spacing: 8) {
+      HStack(spacing: 6) {
+        if music.track != nil { IslandAlbum(music: music, dimension: 23) }
         else { Image(systemName: primary.0).font(.system(size: 18)).foregroundColor(IslandColor.gold) }
         VStack(alignment: .leading, spacing: 3) {
           Text(primary.1).font(.system(size: 12, weight: .semibold)).lineLimit(1)
@@ -77,7 +77,7 @@ struct IslandGlance: View {
             Text(primary.2).font(.system(size: 11)).lineLimit(1).foregroundColor(IslandColor.muted)
           }
         }
-      }.frame(width: 122, alignment: .leading)
+      }.frame(width: 98, alignment: .leading)
       Rectangle().fill(IslandColor.line).frame(width: 1, height: 25)
       IslandGauge(label: "CPU", value: monitor.snapshot.cpu, color: IslandColor.blue, small: true)
       IslandGauge(label: "内存", value: monitor.snapshot.memory?.ram.percent, color: IslandColor.mint, small: true)
@@ -85,7 +85,7 @@ struct IslandGlance: View {
       IslandRates(value: monitor.snapshot.traffic, vertical: true)
       Spacer(minLength: 0)
       Image(systemName: "chevron.down").foregroundColor(IslandColor.muted).font(.caption)
-    }.padding(.horizontal, 18).padding(.top, 13).contentShape(Rectangle())
+    }.padding(.horizontal, 12).contentShape(Rectangle())
       .accessibilityElement(children: .combine).accessibilityAction { model.move(.home) }
   }
   private var primary: (String, String, String) {
@@ -106,17 +106,17 @@ struct IslandGauge: View {
   let color: Color
   var small = false
   var body: some View {
-    HStack(spacing: small ? 6 : 9) {
+    HStack(spacing: small ? 4 : 9) {
       ZStack {
         Circle().stroke(.white.opacity(0.12), lineWidth: small ? 2.5 : 3)
         Circle().trim(from: 0, to: max(0, min(1, CGFloat(value ?? 0) / 100)))
           .stroke(color, style: .init(lineWidth: small ? 2.5 : 3, lineCap: .round)).rotationEffect(.degrees(-90))
-      }.frame(width: small ? 20 : 29, height: small ? 20 : 29)
+      }.frame(width: small ? 16 : 29, height: small ? 16 : 29)
       VStack(alignment: .leading, spacing: 2) {
         Text(label).font(.system(size: small ? 10 : 11)).foregroundColor(IslandColor.muted)
         Text(MacUnits.percent(value)).font(.system(size: small ? 13 : 17, weight: .semibold, design: .rounded))
           .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-      }.frame(minWidth: small ? 36 : 45, alignment: .leading)
+      }.frame(minWidth: small ? 32 : 45, alignment: .leading)
     }.accessibilityElement(children: .combine)
   }
 }
@@ -127,7 +127,7 @@ struct IslandRates: View {
   var vertical = false
   var body: some View {
     Group {
-      if vertical { VStack(alignment: .leading, spacing: 3) { rate(true); rate(false) }.frame(width: 86, alignment: .leading) }
+      if vertical { VStack(alignment: .leading, spacing: 3) { rate(true); rate(false) }.frame(width: 74, alignment: .leading) }
       else { HStack(spacing: 6) { rate(true); Spacer(minLength: 0); rate(false) } }
     }.monospacedDigit().font(.system(size: vertical ? 11 : 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
   }
@@ -153,6 +153,17 @@ struct IslandMetrics: View {
         }
         MacTrafficChart(samples: monitor.snapshot.history, fitSamples: true).frame(minHeight: 30, maxHeight: 55)
         IslandRates(value: monitor.snapshot.traffic)
+        if let disk = monitor.snapshot.disk {
+          Rectangle().fill(IslandColor.line).frame(height: 1)
+          VStack(spacing: 7) {
+            HStack {
+              Text("磁盘可用").foregroundColor(IslandColor.muted)
+              Spacer()
+              Text(MacUnits.size(disk.free) + " / " + MacUnits.size(disk.total)).monospacedDigit()
+            }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+            MacTrack(percent: disk.percent.map { 100 - $0 }, color: IslandColor.mint)
+          }
+        }
       }.contentShape(Rectangle()).frame(maxWidth: .infinity, maxHeight: .infinity)
     }.help("查看内存排行、磁盘、温度和风扇")
   }

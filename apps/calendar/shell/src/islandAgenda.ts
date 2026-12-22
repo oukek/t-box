@@ -78,7 +78,10 @@ export const islandAgenda: ShellSearchPanel['render'] = async ({ size, api, sign
       children.push({ kind: 'text', text: event.location.slice(0, 300), style: 'caption' })
     }
     children.push({ kind: 'button', action: 'open', text: '打开月历' })
-    for (const other of entries.filter((item) => item !== next).slice(0, 8)) {
+  }
+  if (size === 'compact' || size === 'detail') {
+    const limit = size === 'compact' ? 1 : 8
+    for (const other of entries.filter((item) => item !== next).slice(0, limit)) {
       const id = 'other-' + actions.length
       actions.push({ type: 'open', id, title: '查看日程', params: { view: 'month', date, eventId: other.event.id } })
       children.push({ kind: 'item', action: id, text: other.event.title.slice(0, 300), value: other.event.allDay ? '全天' : clock.format(Date.parse(other.startAt)) })

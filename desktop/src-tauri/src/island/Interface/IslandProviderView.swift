@@ -124,7 +124,11 @@ struct IslandProviderView: View {
         } else {
           Text(verbatim: tree.children?.first?.text ?? "")
         }
-      }.font(.system(size: compact ? 34 : 62, weight: .light, design: .rounded)).monospacedDigit().lineLimit(1)
+      }.font(.system(size: compact ? 44 : 62, weight: .light, design: .rounded)).monospacedDigit().lineLimit(1)
+      if compact, let info = session.activity {
+        Text(info.paused ? "已暂停" : "预计 " + info.end.formatted(date: .omitted, time: .shortened) + " 结束")
+          .font(.caption.monospacedDigit()).foregroundColor(IslandColor.muted)
+      }
       ForEach(Array((tree.children ?? []).dropFirst().enumerated()), id: \.offset) { _, group in
         if group.kind == .row {
           HStack(spacing: compact ? 3 : 9) {
@@ -184,7 +188,7 @@ struct IslandTasks: View {
     } else {
       ScrollView {
         VStack(spacing: 11) {
-          ForEach(jobs.prefix(compact ? 2 : 20)) { job in
+          ForEach(jobs.prefix(compact ? 3 : 20)) { job in
             HStack(spacing: 9) {
               Image(systemName: job.icon).foregroundColor(IslandColor.blue).font(.system(size: 18))
               VStack(alignment: .leading, spacing: 5) {

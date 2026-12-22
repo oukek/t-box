@@ -133,7 +133,7 @@ const panel: ShellSearchPanel = {
           : state.filter === 'due' ? !line.checked && !!line.date && line.date <= today : true)
     const last = Math.max(0, Math.ceil(filtered.length / pageSize) - 1)
     state.page = Math.max(0, Math.min(last, state.page + (action === 'next' ? 1 : action === 'previous' ? -1 : 0)))
-    state.visible = compact ? filtered.slice(0, state.undo ? 1 : 2) : filtered.slice(state.page * pageSize, (state.page + 1) * pageSize)
+    state.visible = compact ? filtered.slice(0, state.undo ? 3 : 4) : filtered.slice(state.page * pageSize, (state.page + 1) * pageSize)
     if (!compact) {
       children.push({ kind: 'row', children: [
         ...surface === 'island' ? [] : [{ kind: 'text' as const, style: 'title' as const, text: '待办事项' }, button('reload', '刷新')],

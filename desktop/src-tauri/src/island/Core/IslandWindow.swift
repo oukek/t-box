@@ -45,7 +45,7 @@ final class IslandWindow: NSPanel {
 }
 
 /// The only permanent tracking window is the area of the physical cutout. Never put
-/// a wide transparent window across the menu bar. Tracking continues on the panel below.
+/// a wide transparent window across the menu bar. Only the visible animated panel covers menu items.
 @available(macOS 12, *)
 @MainActor
 final class IslandTrackingView: NSView {
@@ -171,47 +171,42 @@ final class IslandTrackingView: NSView {
   }
 
   /// Shape is evaluated in the final content's coordinate space. The text is never scaled.
-  static func silhouette(_ size: CGSize, in bounds: CGRect, neck: CGFloat) -> CGPath {
+  static func silhouette(_ size: CGSize, in bounds: CGRect) -> CGPath {
     let w = max(1, size.width)
     let h = max(1, size.height)
-    let left = bounds.midX - w / 2, right = bounds.midX + w / 2
+    let flare = min(IslandPage.shoulder, h * 0.3, w * 0.2)
+    let left = bounds.midX - w / 2 + flare, right = bounds.midX + w / 2 - flare
     let top = bounds.maxY, bottom = top - h
-    let radius = min(23, h * 0.37)
-    let seam = max(0, min(13, (w - neck) / 4, h * 0.24))
-    let a = bounds.midX - min(neck, w) / 2, b = bounds.midX + min(neck, w) / 2
+    let radius = min(23, h * 0.37, (right - left) / 2)
+    // Keep the entire top edge flush with the menu bar during the reveal.
     let path = CGMutablePath()
-    path.move(to: CGPoint(x: a, y: top))
-    path.addLine(to: CGPoint(x: b, y: top))
-    path.addCurve(to: CGPoint(x: b + seam, y: top - seam), control1: CGPoint(x: b, y: top - seam * 0.66),
-                  control2: CGPoint(x: b + seam * 0.34, y: top - seam))
-    path.addLine(to: CGPoint(x: right - radius, y: top - seam))
-    path.addCurve(to: CGPoint(x: right, y: top - seam - radius), control1: CGPoint(x: right - radius * 0.36, y: top - seam),
-                  control2: CGPoint(x: right, y: top - seam - radius * 0.36))
+    let tangent = flare * 0.45
+    path.move(to: CGPoint(x: left - flare, y: top))
+    path.addLine(to: CGPoint(x: right + flare, y: top))
+    path.addCurve(to: CGPoint(x: right, y: top - flare), control1: CGPoint(x: right + tangent, y: top),
+                  control2: CGPoint(x: right, y: top - tangent))
     path.addLine(to: CGPoint(x: right, y: bottom + radius))
     path.addCurve(to: CGPoint(x: right - radius, y: bottom), control1: CGPoint(x: right, y: bottom + radius * 0.36),
                   control2: CGPoint(x: right - radius * 0.36, y: bottom))
     path.addLine(to: CGPoint(x: left + radius, y: bottom))
     path.addCurve(to: CGPoint(x: left, y: bottom + radius), control1: CGPoint(x: left + radius * 0.36, y: bottom),
                   control2: CGPoint(x: left, y: bottom + radius * 0.36))
-    path.addLine(to: CGPoint(x: left, y: top - seam - radius))
-    path.addCurve(to: CGPoint(x: left + radius, y: top - seam), control1: CGPoint(x: left, y: top - seam - radius * 0.36),
-                  control2: CGPoint(x: left + radius * 0.36, y: top - seam))
-    path.addLine(to: CGPoint(x: a - seam, y: top - seam))
-    path.addCurve(to: CGPoint(x: a, y: top), control1: CGPoint(x: a - seam * 0.34, y: top - seam),
-                  control2: CGPoint(x: a, y: top - seam * 0.66))
+    path.addLine(to: CGPoint(x: left, y: top - flare))
+    path.addCurve(to: CGPoint(x: left - flare, y: top), control1: CGPoint(x: left, y: top - tangent),
+                  control2: CGPoint(x: left - tangent, y: top))
     path.closeSubpath()
     return path
   }
 
-  func reveal(from old: CGSize, to next: CGSize, neck: CGFloat, duration: TimeInterval,
+  func reveal(from old: CGSize, to next: CGSize, neck: CGSize, duration: TimeInterval,
               reduced: Bool, done: @escaping () -> Void) {
     let ticket = UUID()
     animationID = ticket
     let closing = next == .zero
-    let end = closing ? CGSize(width: neck, height: 1) : next
-    let start = old == .zero ? CGSize(width: neck, height: 1) : old
-    let from = Self.silhouette(start, in: bounds, neck: neck)
-    let to = Self.silhouette(end, in: bounds, neck: neck)
+    let end = closing ? neck : next
+    let start = old == .zero ? neck : old
+    let from = Self.silhouette(start, in: bounds)
+    let to = Self.silhouette(end, in: bounds)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     maskLayer.frame = bounds

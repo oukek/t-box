@@ -77,7 +77,8 @@ extension IslandModel {
     if sessions.slots.mapValues(\.id) != old { objectWillChange.send() }
     let detail = active == .detail("monitor")
     let gauges = active == .glance || keys.contains("monitor")
-    let sampling = MacPerformance.Demand(gauges: [.memory, .cpu, .network])
+    var sampling = MacPerformance.Demand(gauges: [.memory, .cpu, .network])
+    if active == .home && keys.contains("monitor") { sampling.gauges.insert(.disk) }
     monitor.listen(demand, !usable || page == .drop ? nil : detail ? .panel : gauges ? sampling : nil)
     let showWeather = usable && (active == .detail("weather") || keys.contains("weather"))
     if showWeather { weather.refresh() } else if weather.busy || !weather.places.isEmpty { weather.cancel() }

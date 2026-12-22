@@ -4,6 +4,7 @@ import SwiftUI
 struct IslandRoot: View {
   @ObservedObject var model: IslandModel
   let page: IslandPage
+  let cameraHeight: CGFloat
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -14,13 +15,15 @@ struct IslandRoot: View {
           .clipShape(Capsule()).overlay(Capsule().stroke(IslandColor.line)).padding(.bottom, 9)
           .allowsHitTesting(false).transition(.opacity)
       }
-    }.foregroundColor(.white).accentColor(IslandColor.mint).buttonStyle(.plain)
+    }.padding(.top, cameraHeight)
+      .foregroundColor(.white).accentColor(IslandColor.mint).buttonStyle(.plain)
       .simultaneousGesture(DragGesture(minimumDistance: 15).onEnded { gesture in
         // Restrict the gesture to the header to preserve text selection, slider and file drags.
-        guard model.page == page, page.pinned, page != .edit, gesture.startLocation.y <= 40,
+        guard model.page == page, page.pinned, page != .edit, gesture.startLocation.y <= cameraHeight + 40,
           gesture.translation.height < -26, abs(gesture.translation.width) < -gesture.translation.height else { return }
         model.move(.rest)
       })
+      .padding(.horizontal, IslandPage.shoulder)
       .font(.system(size: 13)).background(
         LinearGradient(colors: [.black, Color(red: 0.039, green: 0.041, blue: 0.051), Color(red: 0.054, green: 0.059, blue: 0.071)],
                        startPoint: .top, endPoint: .bottom))
@@ -56,7 +59,7 @@ struct IslandDashboard: View {
       Rectangle().fill(IslandColor.line).frame(height: 1).padding(.horizontal, 20)
       IslandDock(model: model, files: model.files, activity: model.activities)
         .frame(height: 50).padding(.horizontal, 15)
-    }.padding(.top, 13).padding(.bottom, 1)
+    }.padding(.top, 4).padding(.bottom, 1)
   }
 }
 
@@ -138,7 +141,7 @@ struct IslandColumn: View {
     case "monitor": IslandMetrics(monitor: model.monitor) { model.activate(key) }
     case "today":
       if let first = model.session(slot + ".first") {
-        IslandProviderView(model: model, session: first, role: .schedule, compact: true).frame(height: 56)
+        IslandProviderView(model: model, session: first, role: .schedule, compact: true).frame(height: 82)
       }
       if let second = model.session(slot + ".second") {
         Rectangle().fill(IslandColor.line).frame(height: 1)
