@@ -25,7 +25,8 @@ struct MacTrashChange {
   /// Initial snapshot establishes a baseline. Existing contents must never
   /// generate an uninstall notification when switching accounts or relaunching.
   static func inspect(_ folder: URL, previous: Set<MacFileMark.Identity>?, limit: MacTrashLimit, residual: Bool) throws -> Self {
-    guard let root = MacFileMark.read(folder), root.directory, !root.placeholder, MacFileSafety.canonical(folder) else {
+    let root = try MacFileMark.checked(folder)
+    guard root.directory, !root.placeholder, MacFileSafety.canonical(folder) else {
       throw MacReviewError.noAccess
     }
     let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
@@ -66,6 +67,7 @@ final class MacTrashWatch: ObservableObject {
   @Published private(set) var limit = MacTrashLimit.off
   @Published private(set) var residual = false
   @Published private(set) var issue = ""
+  private(set) var needsAccess = false
   @Published private(set) var preparing = false
   @Published private(set) var pending = [MacInstalledApp]()
   @Published private(set) var snoozedUntil: Date?
@@ -116,6 +118,7 @@ final class MacTrashWatch: ObservableObject {
     worker = nil
     previous = nil
     dirty = false
+    needsAccess = false
     issue = ""
   }
 
@@ -123,11 +126,26 @@ final class MacTrashWatch: ObservableObject {
   func snooze() { snoozedUntil = Date().addingTimeInterval(3600) }
   func dismissPending() { pending = [] }
 
+  private func unavailable(_ ticket: UUID, denial: MacFileAccessIssues.Denial?) {
+    guard ticket == revision else { return }
+    stop()
+    needsAccess = denial == .policy
+    switch denial {
+    case .policy: issue = "当前无法访问废纸篓。已调整访问范围时，请先重新检查。"
+    case .filesystem: issue = "废纸篓目录的读写权限受限，请检查该目录的所有者和权限。"
+    case nil: issue = "废纸篓暂时不可用，提醒已暂停。目录恢复后可重新检查。"
+    }
+  }
+
   private func listen() {
     guard preferences != nil, limit != .off || residual else { return }
-    let fd = open(folder.path, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC | O_DIRECTORY)
-    guard fd != -1 else { issue = "无法读取废纸篓，请检查完全磁盘访问权限。"; return }
     let ticket = revision
+    let fd = open(folder.path, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC | O_DIRECTORY)
+    guard fd != -1 else {
+      let code = errno
+      unavailable(ticket, denial: MacFileAccessIssues.denial(NSError(domain: NSPOSIXErrorDomain, code: Int(code))))
+      return
+    }
     let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
       eventMask: [.write, .delete, .rename, .revoke], queue: .main)
     source.setCancelHandler { close(fd) }
@@ -153,19 +171,18 @@ final class MacTrashWatch: ObservableObject {
     worker = Task.detached(priority: .utility) { [weak self] in
       if last != nil { try? await Task.sleep(nanoseconds: 450_000_000) }
       guard !Task.isCancelled else { return }
-      let change = try? MacTrashChange.inspect(folder, previous: last, limit: limit, residual: residual)
-      if !Task.isCancelled { await self?.finish(ticket, change) }
+      do {
+        let change = try MacTrashChange.inspect(folder, previous: last, limit: limit, residual: residual)
+        if !Task.isCancelled { await self?.finish(ticket, change) }
+      } catch {
+        if !Task.isCancelled { await self?.unavailable(ticket, denial: MacFileAccessIssues.denial(error)) }
+      }
     }
   }
 
-  private func finish(_ ticket: UUID, _ change: MacTrashChange?) {
+  private func finish(_ ticket: UUID, _ change: MacTrashChange) {
     guard ticket == revision else { return }
     worker = nil
-    guard let change else {
-      stop()
-      issue = "无法读取废纸篓，请检查完全磁盘访问权限。"
-      return
-    }
     previous = change.identities
     if preparing { preparing = false }
     issue = change.incomplete ? "部分废纸篓内容不可读，阈值仅计算可读取的部分。" : ""

@@ -46,7 +46,7 @@ struct MacTrashSettings: View {
         MacChoice(label: "提醒检查应用残留", on: residual) { residual.toggle() }
         Text("将应用移到废纸篓后，提醒检查关联文件")
       }
-      Text("仅在方舟运行且当前账号已登录时检查，可能需要完全磁盘访问权限。")
+      Text("仅在方舟运行且当前账号已登录时检查。")
         .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
       if let until = model.snoozedUntil, until > Date() {
         Text("已暂停至 \(until, style: .time)，保存设置后恢复提醒。").foregroundColor(.secondary)
@@ -54,7 +54,12 @@ struct MacTrashSettings: View {
       if !model.issue.isEmpty {
         MacCard {
           Text(verbatim: model.issue).fixedSize(horizontal: false, vertical: true)
-          Button("完全磁盘访问权限") { MacSettings.open(.disk) { [weak model = model] in model?.recheck() } }
+          HStack {
+            Button("重新检查") { model.recheck() }
+            if model.needsAccess {
+              Button("查看磁盘访问") { MacSettings.open(.disk) { [weak model = model] in model?.recheck() } }
+            }
+          }
         }
       }
       HStack {

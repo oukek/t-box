@@ -309,7 +309,7 @@ enum MacTrash {
         outcome.stopped = true
         break
       } catch {
-        if MacFileAccessIssues.denied(error) { outcome.access.add(item.url, modifyingApp: true) }
+        if let denial = MacFileAccessIssues.denial(error) { outcome.access.add(item.url, denial: denial, modifyingApp: true) }
         let message = (error as? MacReviewError)?.localizedDescription ?? "无法移到废纸篓，请检查权限或磁盘状态"
         outcome.failures.append(item.name + " · " + message)
       }

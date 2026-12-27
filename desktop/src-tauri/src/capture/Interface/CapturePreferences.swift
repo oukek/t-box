@@ -123,7 +123,8 @@ extension CaptureController {
     panel.host(CapturePreferences(settings: settings, privacy: { [weak panel] microphone in
       guard let panel else { return }
       panel.orderOut(nil)
-      MacSettings.open(microphone ? .microphone : .screen, from: panel)
+      let active = microphone ? AVCaptureDevice.authorizationStatus(for: .audio) == .authorized : CGPreflightScreenCaptureAccess()
+      MacSettings.open(microphone ? .microphone : .screen, from: panel, active: active)
     }, recover: recover, close: close), centeredOn: screen.visibleFrame.center, in: screen.visibleFrame)
     panel.dismiss = close
     panel.onKey = { event in

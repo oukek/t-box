@@ -68,6 +68,17 @@ extension MacToolChecks {
     precondition(watcher.running)
     watcher.configure(nil)
     precondition(!watcher.running)
+    // A missing Trash directory is not evidence of a missing permission.
+    let emptyHome = root.appendingPathComponent("new-home", isDirectory: true)
+    let fresh = MacTrashWatch(home: emptyHome)
+    fresh.configure(prefs)
+    precondition(!fresh.running && !fresh.needsAccess && !fresh.issue.isEmpty)
+    precondition(!fresh.issue.contains("权限"))
+    try fm.createDirectory(at: emptyHome.appendingPathComponent(".Trash"), withIntermediateDirectories: true)
+    fresh.recheck()
+    try await until("Trash did not recover after the folder was created") { fresh.running && !fresh.preparing }
+    precondition(!fresh.needsAccess && fresh.issue.isEmpty && fresh.pending.isEmpty)
+    fresh.configure(nil)
     let hub = MacToolsHub()
     hub.select(owner: suite)
     precondition(hub.navigate(.large))

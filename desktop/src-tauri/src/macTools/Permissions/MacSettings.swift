@@ -55,7 +55,16 @@ enum MacSettings {
       }
     }
 
-    var acceptsApp: Bool { [.disk, .screen, .appManagement].contains(self) }
+    enum Addition: Equatable { case none, picker, pickerAndDrag }
+
+    // macOS 27.3 moved Full Disk Access to a picker. Don't offer a drop
+    // target on systems where Settings silently ignores the file URL.
+    func addition(on version: OperatingSystemVersion) -> Addition {
+      let modern = version.majorVersion > 27 || version.majorVersion == 27 && version.minorVersion >= 3
+      if self == .files && version.majorVersion >= 27 { return .picker }
+      guard self == .disk || self == .screen || self == .appManagement && version.majorVersion >= 13 else { return .none }
+      return modern ? .picker : .pickerAndDrag
+    }
 
     func location(major: Int) -> String {
       let modern = major >= 13
@@ -86,10 +95,14 @@ enum MacSettings {
         return "在列表中找到要检查的应用，按需调整它的权限。方舟的使用提醒不需要你给方舟开启这项权限。"
       }
       switch self {
-      case .disk, .screen, .appManagement:
-        return "找到「\(app)」并打开开关。未列出时可拖入图标或点「＋」添加。若系统要求重新打开，请先保存工作。"
+      case .disk:
+        return "已列出「\(app)」时直接查看开关。只需扫描指定目录，可在「文件与文件夹」中单独允许。"
+      case .screen:
+        return major >= 14 ? "需要截图时，请允许「\(app)」录制屏幕。仅允许录音无法截图。" : "找到「\(app)」，允许录制屏幕。"
+      case .appManagement:
+        return "仅在需要移除其他应用时检查「\(app)」的开关。只查看应用列表无需开启。"
       case .files:
-        if major >= 27 { return "点开「\(app)」的详情，允许要扫描的目录或磁盘。未列出时可点「＋」添加，也可回方舟重新选择文件夹。" }
+        if major >= 27 { return "点开「\(app)」的详情，只允许要扫描的文件夹。也可以回方舟重新选择目录。" }
         return "展开「\(app)」，允许要扫描的目录或磁盘。未列出时请回到方舟，重新选择该文件夹。"
       case .photos:
         return "找到「\(app)」，选择允许访问的照片。若列表中没有方舟，请先在「相似照片」中点「系统照片图库」。"
@@ -107,7 +120,7 @@ enum MacSettings {
       case .login:
         return "在登录时打开或允许在后台的列表中找到「\(app)」，确认允许启动。"
       case .notifications:
-        return "选中「\(app)」，开启「允许通知」。若未列出，请先在方舟中请求系统提醒权限。"
+        return "选中「\(app)」管理系统提醒。若未列出，请先在方舟中请求系统提醒权限。"
       case .keyboard:
         return "如果按 ⌃空格时切换了输入法，可更改或取消「选择上一个输入法」的快捷键。也可以保留系统设置，返回方舟换一个组合键。"
       case .automation:
@@ -158,16 +171,16 @@ enum MacSettings {
 
   @available(macOS 12, *)
   @discardableResult
-  @MainActor static func open(_ pane: Pane, reviewing: Bool = false, onReturn: (() -> Void)? = nil) -> Bool {
-    open(pane, from: NSApp.keyWindow ?? NSApp.mainWindow, reviewing: reviewing, onReturn: onReturn)
+  @MainActor static func open(_ pane: Pane, reviewing: Bool = false, active: Bool = false, onReturn: (() -> Void)? = nil) -> Bool {
+    open(pane, from: NSApp.keyWindow ?? NSApp.mainWindow, reviewing: reviewing, active: active, onReturn: onReturn)
   }
 
   @available(macOS 12, *)
   @discardableResult
-  @MainActor static func open(_ pane: Pane, from source: NSWindow?, reviewing: Bool = false,
+  @MainActor static func open(_ pane: Pane, from source: NSWindow?, reviewing: Bool = false, active: Bool = false,
                               onReturn: (() -> Void)? = nil) -> Bool {
     cancel()
-    let session = MacSettingsVisit(pane: pane, source: source, reviewing: reviewing, onReturn: onReturn)
+    let session = MacSettingsVisit(pane: pane, source: source, reviewing: reviewing, active: active, onReturn: onReturn)
     visit = session
     return session.begin()
   }

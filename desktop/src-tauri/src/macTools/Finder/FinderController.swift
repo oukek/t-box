@@ -69,7 +69,7 @@ final class FinderController: NSObject, ObservableObject {
   func manage() {
     let window = NSApp.keyWindow ?? NSApp.mainWindow
     let open: () -> Void = { [weak self, weak window] in
-      MacSettings.open(.finder, from: window) { [weak self] in self?.refresh() }
+      MacSettings.open(.finder, from: window, active: FIFinderSyncController.isExtensionEnabled) { [weak self] in self?.refresh() }
     }
     guard canConfigure, !openingSettings else { return }
     guard !FIFinderSyncController.isExtensionEnabled else {

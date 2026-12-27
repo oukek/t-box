@@ -52,6 +52,7 @@ final class MacSettingsVisit: NSObject {
   private let pane: MacSettings.Pane
   private weak var source: NSWindow?
   private let reviewing: Bool
+  private let active: Bool
   private var onReturn: (() -> Void)?
   private var panel: NSPanel?
   private var timer: Timer?
@@ -62,10 +63,11 @@ final class MacSettingsVisit: NSObject {
   private var lastFrame: CGRect?
   static let settingsID = "com.apple.systempreferences"
 
-  init(pane: MacSettings.Pane, source: NSWindow?, reviewing: Bool = false, onReturn: (() -> Void)? = nil) {
+  init(pane: MacSettings.Pane, source: NSWindow?, reviewing: Bool = false, active: Bool = false, onReturn: (() -> Void)? = nil) {
     self.pane = pane
     self.source = source?.sheetParent ?? source
     self.reviewing = reviewing
+    self.active = active
     self.onReturn = onReturn
   }
 
@@ -144,7 +146,10 @@ final class MacSettingsVisit: NSObject {
     let action = transition.next(front: front, visible: visible, elapsed: elapsed)
     switch action {
     case .wait: break
-    case .guide: show(near: frame)
+    case .guide:
+      // Keep watching for a return to the originating window, even when
+      // the user is managing an enabled permission and needs no onboarding.
+      if !active || panel != nil { show(near: frame) }
     case .hide: panel?.orderOut(nil)
     case .pause:
       panel?.orderOut(nil)

@@ -55,23 +55,25 @@ extension CaptureController {
         guard let self else { return }
         let ticket = self.generation
         MacSettings.open(.screen, from: nil) { [weak self] in
-          guard let self, self.generation == ticket, self.settings != nil,
-                self.message == nil, self.editors.isEmpty, self.activity == nil else { return }
-          guard CGPreflightScreenCaptureAccess() else { self.permission(command); return }
-          self.showMessage(title: "屏幕录制权限已开启", detail: "切换到要截取的内容后，再开始截图。",
-            actions: [.init("取消") {}, .init("开始截图", CaptureTheme.mint) { [weak self] in self?.begin(command) }])
+          Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard let self, self.generation == ticket, self.settings != nil,
+                  self.message == nil, self.editors.isEmpty, self.activity == nil,
+                  self.screenTask == nil, CGPreflightScreenCaptureAccess() else { return }
+            self.showMessage(title: "屏幕录制权限已开启", detail: "切换到要截取的内容后，再开始截图。",
+              actions: [.init("取消") {}, .init("开始截图", CaptureTheme.mint) { [weak self] in self?.begin(command) }])
+          }
         }
       })
       actions.append(.init("重新检查", CaptureTheme.mint) { [weak self] in self?.begin(command) })
     } else {
       actions.append(.init("请求授权", CaptureTheme.mint) { [weak self] in
         UserDefaults.standard.set(true, forKey: "ark.capture.didAskForScreen")
-        _ = CGRequestScreenCaptureAccess()
-        self?.begin(command)
+        if CGRequestScreenCaptureAccess() { self?.begin(command) }
       })
     }
-    showMessage(title: "需要屏幕录制权限", detail: prompted
-      ? "请在「隐私与安全性」的屏幕录制权限中允许方舟，再点重新检查。系统提示时请退出并重新打开方舟。"
+    showMessage(title: prompted ? "当前无法录制屏幕" : "需要屏幕录制权限", detail: prompted
+      ? "请检查「\(MacSettings.Pane.screen.title)」中允许的是屏幕录制。已开启可先重新检查。系统要求重启时，请保存工作，在菜单栏点「退出方舟」后重新打开。"
       : "截图、取色或录屏需要读取屏幕内容。图片在本机处理。仅在你点击翻译后发送确认过的文字，录屏需另行确认。", actions: actions)
   }
 

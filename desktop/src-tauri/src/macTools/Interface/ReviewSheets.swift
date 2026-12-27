@@ -89,7 +89,7 @@ struct MacReviewSheet: View {
       Text(verbatim: progress.summary).font(.headline)
       reasons(progress.reasons)
       if model.returnedFromSettings {
-        Text("如已调整权限，请按原范围重新扫描。若系统提示重新打开方舟，请先保存工作。")
+        Text("以上为上次扫描的结果。重新扫描后会更新，已允许的权限无需重复设置。")
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
     case .rescan:
@@ -208,7 +208,7 @@ struct MacReviewSheet: View {
       Spacer()
       Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
     case .issues(let progress):
-      accessActions(progress.access)
+      if !model.returnedFromSettings { accessActions(progress.access) }
       Spacer()
       Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
       if model.returnedFromSettings {

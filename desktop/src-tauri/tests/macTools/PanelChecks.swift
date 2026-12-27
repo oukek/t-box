@@ -176,7 +176,9 @@ extension MacToolChecks {
           size: CGSize(width: 934, height: 650), dark: false)
       }
       let permissions = MacPermissionsView(finder: finder, trash: hub.trash, inspect: {
-        MacPermissionSnapshot(disk: .restricted, states: [.photos: "部分照片", .microphone: "未允许", .screen: "可录制"])
+        MacPermissionSnapshot(states: [.disk: MacDiskAccess.available.status, .files: .managed("按文件夹授权"),
+          .photos: .active("部分照片"), .microphone: .disabled("未允许"), .screen: .active("可录屏"),
+          .notifications: .notRequested, .login: .enabled])
       })
       for dark in [true, false] {
         try await render(permissions, directory: folder, file: dark ? "permissions-narrow" : "permissions",
@@ -225,6 +227,11 @@ extension MacToolChecks {
     window.orderFrontRegardless()
     defer { window.close() }
     try await Task.sleep(nanoseconds: 300_000_000)
+    try capture(view, directory: directory, file: file)
+  }
+
+  @MainActor static func capture(_ view: NSView, directory: URL, file: String) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     view.layoutSubtreeIfNeeded()
     guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { preconditionFailure("Bitmap") }
     view.cacheDisplay(in: view.bounds, to: bitmap)

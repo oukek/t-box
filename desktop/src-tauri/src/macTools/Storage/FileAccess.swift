@@ -13,14 +13,6 @@ enum MacDiskAccess: Equatable {
     close(fd)
     return .available
   }
-
-  var label: String {
-    switch self {
-    case .available: return "废纸篓可访问"
-    case .restricted: return "访问受限"
-    case .unknown: return "请在系统中确认"
-    }
-  }
 }
 
 /// A bounded, session-only summary. Paths never leave the native tool window.
@@ -30,19 +22,28 @@ struct MacFileAccessIssues {
   private(set) var needsDisk = false
   private(set) var needsFolders = false
   private(set) var needsAppManagement = false
-  var primary: MacSettings.Pane? { panes.first }
+  enum Denial { case filesystem, policy }
 
-  static func denied(_ error: Error) -> Bool {
+  /// EACCES is typically ownership, mode or ACL. Even EPERM is only a hint
+  /// to check the specific location, never proof a system switch is off.
+  static func denial(_ error: Error) -> Denial? {
     var cause: NSError? = error as NSError
+    var reported: Denial?
     for _ in 0..<5 {
-      guard let current = cause else { return false }
-      if current.domain == NSPOSIXErrorDomain && (current.code == EPERM || current.code == EACCES) { return true }
+      guard let current = cause else { break }
+      if current.domain == NSPOSIXErrorDomain {
+        if current.code == EACCES { return .filesystem }
+        if current.code == EPERM { return .policy }
+        return nil
+      }
       if current.domain == NSCocoaErrorDomain &&
-        (current.code == NSFileReadNoPermissionError || current.code == NSFileWriteNoPermissionError) { return true }
+        (current.code == NSFileReadNoPermissionError || current.code == NSFileWriteNoPermissionError) { reported = .policy }
       cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
     }
-    return false
+    return reported
   }
+
+  static func denied(_ error: Error) -> Bool { denial(error) != nil }
 
   static func target(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser,
                      modifyingApp: Bool = false) -> MacSettings.Pane? {
@@ -60,9 +61,9 @@ struct MacFileAccessIssues {
     return nil
   }
 
-  mutating func add(_ url: URL, modifyingApp: Bool = false) {
+  mutating func add(_ url: URL, denial: Denial, modifyingApp: Bool = false) {
     count += 1
-    switch Self.target(url, modifyingApp: modifyingApp) {
+    switch denial == .policy ? Self.target(url, modifyingApp: modifyingApp) : nil {
     case .appManagement: needsAppManagement = true
     case .disk: needsDisk = true
     case .files: needsFolders = true
@@ -91,9 +92,9 @@ struct MacFileAccessIssues {
     guard count > 0 else { return [] }
     var lines = [String]()
     if needsAppManagement { lines.append("若移除应用程序时受限，请检查「App 管理」及应用程序目录的写入权限。") }
-    if needsDisk { lines.append("检查废纸篓、应用资料等受保护目录时，可查看「完全磁盘访问权限」。开关已打开时无需重复添加。") }
+    if needsDisk { lines.append("有受保护的位置未能读取。已允许访问时无需重复添加方舟，请核对具体路径。") }
     if needsFolders { lines.append("可在「文件与文件夹」中允许所选目录或磁盘，也可以重新选择文件夹。") }
-    lines.append("系统保护、文件所有权或只读磁盘仍可能限制访问。")
+    lines.append("文件所有权、目录的读写权限或系统保护也会限制访问。")
     return lines + examples.map { "· " + $0 }
   }
 }
@@ -114,9 +115,9 @@ extension MacScanProgress {
   }
 
   mutating func skip(_ error: Error, at url: URL, otherwise reason: String) {
-    if MacFileAccessIssues.denied(error) {
+    if let denial = MacFileAccessIssues.denial(error) {
       skipped += 1
-      access.add(((error as NSError).userInfo[NSFilePathErrorKey] as? String).map { URL(fileURLWithPath: $0) } ?? url)
+      access.add(((error as NSError).userInfo[NSFilePathErrorKey] as? String).map { URL(fileURLWithPath: $0) } ?? url, denial: denial)
     } else { skip(reason) }
   }
 }

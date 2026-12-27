@@ -85,14 +85,6 @@ struct MacReviewView: View {
             }.buttonStyle(LauncherButtonStyle())
           }.padding(.top, 18).frame(maxWidth: 480)
         }
-        if [.space, .clean, .privacy].contains(tool) {
-          MacCard {
-            Label("需要检查受保护的目录？", systemImage: "lock.shield").font(.headline)
-            Text("普通文件夹可以直接扫描。检查废纸篓或应用资料时，可能还需在系统设置中允许方舟访问。")
-              .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("完全磁盘访问权限") { MacSettings.open(.disk) }.buttonStyle(LauncherButtonStyle())
-          }.padding(.top, 4).frame(maxWidth: 480)
-        }
       }.frame(maxWidth: .infinity)
     }
   }
@@ -143,13 +135,9 @@ struct MacReviewView: View {
     HStack(spacing: 8) {
       Image(systemName: value.access.count > 0 ? "lock.trianglebadge.exclamationmark" : "info.circle")
         .foregroundColor(value.access.count > 0 ? .orange : .secondary)
-      Text(verbatim: value.summary).fixedSize(horizontal: false, vertical: true)
+      Text(verbatim: (model.returnedFromSettings ? "上次扫描 · " : "") + value.summary).fixedSize(horizontal: false, vertical: true)
       Button("查看原因") { model.sheet = .issues(value) }.buttonStyle(.plain).foregroundColor(LauncherStyle.accent)
       Spacer()
-      if let pane = value.access.primary {
-        Button(pane.title) { MacSettings.open(pane, onReturn: model.permissionReturn()) }
-          .buttonStyle(LauncherButtonStyle())
-      }
     }.font(.callout).foregroundColor(.secondary)
   }
 

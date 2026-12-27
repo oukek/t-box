@@ -85,7 +85,9 @@ struct MacApplicationsView: View {
               }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: 240)
             HStack {
-              ForEach(access.panes) { pane in Button(pane.title) { MacSettings.open(pane) } }
+              ForEach(access.panes) { pane in
+                Button(pane.title) { MacSettings.open(pane) { accessDetails = false; refresh = UUID() } }
+              }
               Spacer()
               Button("关闭") { accessDetails = false }.keyboardShortcut(.cancelAction)
               Button("刷新") { accessDetails = false; refresh = UUID() }

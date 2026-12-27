@@ -6,9 +6,11 @@ extension MacToolChecks {
     checkSettingsNavigation()
     checkSettingsTransition()
     checkSettingsGeometry()
+    checkPermissionStatus()
     let home = try fixture()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: home) }
+    if CommandLine.arguments.contains("--windows") { try await checkPermissionReturn(home: home) }
     let trash = home.appendingPathComponent(".Trash", isDirectory: true)
     precondition(MacDiskAccess.probe(home: home) == .unknown)
     try write("sample", trash.appendingPathComponent("file"))
@@ -21,6 +23,14 @@ extension MacToolChecks {
     let denial = NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
     let wrapped = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSUnderlyingErrorKey: denial])
     let root = FileManager.default.homeDirectoryForCurrentUser
+    let acl = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+    let noRead = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError, userInfo: [NSUnderlyingErrorKey: acl])
+    var local = MacScanProgress()
+    local.skip(noRead, at: root.appendingPathComponent("Library/Other"), otherwise: "unexpected")
+    local.skip(acl, at: root.appendingPathComponent("Downloads/locked"), otherwise: "unexpected")
+    precondition(local.access.count == 2 && local.access.panes.isEmpty)
+    precondition(!local.reasons.joined().contains("完全磁盘访问权限"))
+    precondition(MacFileAccessIssues.denial(wrapped) == .policy)
     var progress = MacScanProgress()
     progress.skip(wrapped, at: root.appendingPathComponent("Library/Mail"), otherwise: "unclassified")
     for n in 0..<8 {
@@ -115,21 +125,120 @@ extension MacToolChecks {
         }
         if pane == .notifications { precondition(urls.first?.query == "id=cn.tboxos.desktop") }
         if pane == .keyboard {
-          precondition(urls.first?.query == "Shortcuts" && !pane.acceptsApp)
+          precondition(urls.first?.query == "Shortcuts")
           precondition(pane.location(major: major).hasSuffix("→ 输入法"))
           precondition(pane.instructions(app: "方舟", reviewing: false, major: major).contains("⌃空格"))
         }
         precondition(!pane.location(major: major).isEmpty)
       }
     }
-    precondition(MacSettings.Pane.disk.acceptsApp && !MacSettings.Pane.files.acceptsApp)
-    precondition(!MacSettings.Pane.microphone.acceptsApp && !MacSettings.Pane.photos.acceptsApp)
+    let prior = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 9)
+    let current = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+    let future = OperatingSystemVersion(majorVersion: 28, minorVersion: 0, patchVersion: 0)
+    for pane in MacSettings.Pane.allCases {
+      let canAdd = [MacSettings.Pane.files, .screen, .disk, .appManagement].contains(pane)
+      for version in [current, future] {
+        precondition(pane.addition(on: version) == (canAdd ? .picker : .none))
+        precondition(!pane.instructions(app: "Fixture", reviewing: false, major: version.majorVersion).contains("拖入"))
+      }
+    }
+    precondition(MacSettings.Pane.disk.addition(on: prior) == .pickerAndDrag)
+    precondition(MacSettings.Pane.files.addition(on: .init(majorVersion: 26, minorVersion: 6, patchVersion: 0)) == .none)
+    precondition(MacGuideFeedback.drop([]) == .rejected && MacGuideFeedback.drop(.copy) == .dropped)
+    precondition(MacGuideFeedback.rejected.hint(draggable: false).contains("＋"))
+    precondition(!MacGuideFeedback.dropped.hint(draggable: false).contains("已允许"))
     precondition(MacSettings.Pane.finder.location(major: 27) == "通用 → 登录项 → 文件提供程序")
     precondition(MacSettings.Pane.finder.location(major: 14).hasSuffix("扩展 → 访达"))
     precondition(MacSettings.Pane.screen.displayTitle(major: 12) == "屏幕录制")
     precondition(MacSettings.Pane.screen.displayTitle(major: 27) == "录屏与系统录音")
     precondition(MacSettings.Pane.disk.directions(major: 27)?.contains("完全磁盘访问权限") == true)
     precondition(MacSettings.Pane.screen.instructions(app: "Fixture", reviewing: true).contains("Fixture") == false)
+  }
+
+  @MainActor private static func checkPermissionStatus() {
+    for state in [MacPermissionStatus.allowed, .enabled, .active("部分照片"), .active("静默送达"), MacDiskAccess.available.status] {
+      precondition(state.active && state.button == "管理")
+    }
+    precondition(!MacDiskAccess.available.status.label.contains("已允许"))
+    precondition(MacDiskAccess.restricted.status.button == "检查" && !MacDiskAccess.restricted.status.active)
+    precondition(MacDiskAccess.unknown.status.button == "查看" && !MacDiskAccess.unknown.status.active)
+    precondition(MacPermissionStatus.notRequested.button == "查看")
+    precondition(MacPermissionStatus.disabled("未允许").button == "去开启")
+    var snapshot = MacPermissionSnapshot()
+    precondition(snapshot[.appManagement].button == "查看")
+    snapshot.states[.screen] = .active("可录屏")
+    precondition(snapshot[.screen].active)
+    snapshot.states[.screen] = .check("当前不可录屏")
+    precondition(!snapshot[.screen].active && snapshot[.screen].button == "检查")
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    board.setString("unchanged", forType: .string)
+    precondition(MacGuideFeedback.copyPath(URL(fileURLWithPath: "/tmp/Other.app"), to: board) == .failed)
+    precondition(board.string(forType: .string) == "unchanged")
+    if Bundle.main.bundleURL.pathExtension == "app" {
+      precondition(MacGuideFeedback.copyPath(Bundle.main.bundleURL, to: board) == .copied)
+      precondition(board.string(forType: .string) == Bundle.main.bundleURL.path)
+      precondition(board.types?.contains(.init("org.nspasteboard.TransientType")) == true)
+    }
+  }
+
+  // Simulate a slow OS callback arriving after the next foreground read.
+  // Only the test process receives the events. No system permission is requested.
+  @MainActor private final class PermissionReads {
+    var reads = 0
+    var delayed: CheckedContinuation<Void, Never>?
+    var discarded = false
+
+    func read() async -> MacPermissionSnapshot {
+      reads += 1
+      let id = reads
+      if id == 1 {
+        await withCheckedContinuation { delayed = $0 }
+        discarded = Task.isCancelled
+      }
+      let disk: MacDiskAccess = id == 2 ? .available : .restricted
+      return MacPermissionSnapshot(states: [.disk: disk.status,
+        .microphone: id == 2 ? .allowed : .disabled("未允许")])
+    }
+  }
+
+  @MainActor private static func checkPermissionReturn(home: URL) async throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let probe = PermissionReads()
+    let permissions = MacPermissionsView(finder: FinderController(mailbox: nil, board: board),
+      trash: MacTrashWatch(home: home), inspect: { await probe.read() })
+    let rect = NSRect(x: 0, y: 0, width: 635, height: 837)
+    let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let view = NSHostingView(rootView: permissions.frame(width: rect.width, height: rect.height)
+      .background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, .light))
+    panel.appearance = NSAppearance(named: .aqua)
+    panel.isReleasedWhenClosed = false
+    panel.ignoresMouseEvents = true
+    panel.alphaValue = 0
+    panel.contentView = view
+    panel.orderFrontRegardless()
+    defer { panel.close() }
+    try await until("Initial permission check missing") { probe.delayed != nil }
+    for _ in 0..<3 {
+      NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+      try await Task.sleep(nanoseconds: 30_000_000)
+    }
+    try await until("No foreground recheck") { probe.reads >= 2 }
+    probe.delayed?.resume()
+    probe.delayed = nil
+    try await until("Superseded permission check was not cancelled") { probe.discarded }
+    try await Task.sleep(nanoseconds: 150_000_000)
+    precondition(probe.reads == 2, "Foreground notifications should coalesce")
+    let previews = ProcessInfo.processInfo.environment["ARK_MAC_TOOLS_PREVIEWS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    if let previews { try capture(view, directory: previews, file: "permissions-return") }
+    NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    try await until("Permission revocation was not rechecked") { probe.reads == 3 }
+    if let previews {
+      try await Task.sleep(nanoseconds: 150_000_000)
+      try capture(view, directory: previews, file: "permissions-revoked")
+    }
+    print("Permissions · foreground updates coalesced, stale read cancelled, simulated revocation rechecked")
   }
 
   private static func checkSettingsTransition() {
