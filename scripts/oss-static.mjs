@@ -3,6 +3,7 @@ import { extname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { createOssClient, ossClientOptions, putOssObject } from '../deploy/oss/client.mjs'
 import { collectBuildFiles, sha256, validAppId } from './application-builds.mjs'
+import { isTransientReadCode, readErrorCode, retryableStatus } from './release-read.mjs'
 
 export function ossSettings(bucket, origin, env = process.env) {
   const clientOptions = ossClientOptions(bucket, env)
@@ -42,14 +43,11 @@ class PublicFileError extends Error {
   }
 }
 
-const transientCodes = new Set(['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET', 'EAI_AGAIN', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'TimeoutError', 'AbortError'])
-const publicReadCodes = new Set([...transientCodes, 'ENOTFOUND', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'DEPTH_ZERO_SELF_SIGNED_CERT'])
-
 async function verifyPublicFileOnce(url, bytes, request) {
   const response = await request(url, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30_000) })
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => {})
-    throw new PublicFileError(`Published static entry/file is not publicly reachable (HTTP ${response.status}); check OSS website index, subdirectory index, domain and HTTPS settings`, [408, 429, 500, 502, 503, 504].includes(response.status))
+    throw new PublicFileError(`Published static entry/file is not publicly reachable (HTTP ${response.status}); check OSS website index, subdirectory index, domain and HTTPS settings`, retryableStatus(response.status))
   }
   const reader = response.body.getReader()
   const chunks = []
@@ -80,12 +78,12 @@ async function verifyPublicFile(url, bytes, request, pause) {
       await verifyPublicFileOnce(url, bytes, request)
       return
     } catch (error) {
-      const code = [error?.cause?.code, error?.code, error?.cause?.name, error?.name].find((value) => publicReadCodes.has(value)) || 'NetworkError'
+      const code = readErrorCode(error)
       const local = error instanceof PublicFileError
       const detail = local ? error.message : `HTTPS read failed (code=${code}); check runner connectivity, custom domain DNS, CDN routing/access controls and HTTPS`
-      if (!(local ? error.retryable : transientCodes.has(code)) || attempt === 3) {
+      if (!(local ? error.retryable : isTransientReadCode(code)) || attempt === 3) {
         const failure = new Error(`Public static verification failed after ${attempt} attempt(s): ${url.href}. ${detail}`)
-        if (!local && transientCodes.has(code)) {
+        if (!local && isTransientReadCode(code)) {
           failure.code = code
         }
         throw failure
@@ -135,7 +133,7 @@ export async function publishFiles(files, settings, {
         await verifyPublicFile(url, bytes, request, pause)
         return
       } catch (error) {
-        if (!transientCodes.has(error.code)) {
+        if (!isTransientReadCode(error.code)) {
           throw error
         }
         fallbackReason = error.message

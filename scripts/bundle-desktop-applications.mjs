@@ -2,20 +2,32 @@
 import { createHash } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { deploymentEnvironment } from '../deploy/settings.mjs'
+import { isTransientReadCode, readRelease, readReleaseJson, ReleaseReadError } from './release-read.mjs'
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
-async function read(url, limit) {
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30000) })
-  if (!response.ok) {
-    throw new Error('无法获取已发布的应用资源 ' + url)
+export async function bundleDesktopApplications(directory, origin, releases, guests, { request, pause, warn = console.warn, deployment } = {}) {
+  // Only the build's anonymous reads can change hosts. Keep the published
+  // entry URL and digest as the authority for both sources.
+  let resourceOrigin = origin
+  async function download(appId, digest, name, limit, read = readRelease) {
+    const key = '/' + appId + '/' + digest + '/' + name
+    const get = () => read(resourceOrigin + key, { request, pause, warn, label: appId + '/' + name, limit })
+    try {
+      return await get()
+    } catch (error) {
+      if (!deployment || resourceOrigin !== origin || !(error instanceof ReleaseReadError) || !isTransientReadCode(error.code)) {
+        throw error
+      }
+      const settings = deploymentEnvironment(deployment)
+      if (settings.APP_ARTIFACT_ORIGIN !== origin) {
+        throw error
+      }
+      resourceOrigin = 'https://' + settings.APPS_OSS_BUCKET + '.' + new URL(settings.OSS_ENDPOINT).hostname
+      warn('::warning::' + error.message + '，本次构建改从公开 OSS 读取内置应用并校验摘要，应用访问地址保持不变')
+      return get()
+    }
   }
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (bytes.length > limit) {
-    throw new Error('应用资源过大')
-  }
-  return bytes
-}
-export async function bundleDesktopApplications(directory, origin, releases, guests) {
   const present = new Set()
   await rm(directory, { recursive: true, force: true })
   await mkdir(directory, { recursive: true })
@@ -24,7 +36,7 @@ export async function bundleDesktopApplications(directory, origin, releases, gue
     if (!/^[a-z][\w-]{0,63}$/.test(appId) || !/^[a-f0-9]{64}$/.test(digest) || runtime.entryUrl !== origin + '/' + appId + '/' + digest + '/') {
       throw new Error('已发布的桌面资源地址无效 ' + appId)
     }
-    const manifest = JSON.parse(await read(runtime.entryUrl + 'artifact.json', 1024 * 1024))
+    const manifest = await download(appId, digest, 'artifact.json', 1024 * 1024, readReleaseJson)
     const files = Object.entries(manifest.files)
     if (manifest.protocol !== 1 || manifest.appId !== appId || manifest.digest !== digest || !manifest.files['index.html'] || files.length > 2000 || hash(JSON.stringify(manifest.files)) !== digest) {
       throw new Error('资源清单校验失败 ' + appId)
@@ -35,7 +47,7 @@ export async function bundleDesktopApplications(directory, origin, releases, gue
       if (!name.split('/').every((part) => /^[\w@-][\w.@-]*$/.test(part))) {
         throw new Error('资源路径无效')
       }
-      const bytes = await read(runtime.entryUrl + name, Math.min(remaining, 5 * 1024 * 1024))
+      const bytes = await download(appId, digest, name, Math.min(remaining, 5 * 1024 * 1024))
       if (hash(bytes) !== checksum) {
         throw new Error('文件摘要不匹配 ' + name)
       }

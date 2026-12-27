@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createOssClient, ossClientOptions } from '../deploy/oss/client.mjs'
 import { withFinder } from '../desktop/finder-bundle.mjs'
 import { bundleDesktopApplications } from './bundle-desktop-applications.mjs'
+import { readRelease, readReleaseJson, ReleaseReadError } from './release-read.mjs'
 import { releaseVersions } from './release-versions.mjs'
 
 const env = process.env
@@ -47,7 +48,14 @@ async function api(route, body) {
   if (url.protocol !== 'https:' || !env.APP_IMPORT_TOKEN) {
     throw new Error('请配置 HTTPS API 和构建凭证')
   }
-  const response = await fetch(url, { method: body ? 'POST' : 'GET', redirect: 'error', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + env.APP_IMPORT_TOKEN }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(180000) })
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + env.APP_IMPORT_TOKEN }
+  if (!body) {
+    const label = route.endsWith('/status') ? '桌面候选登记状态' : route
+    const result = await readReleaseJson(url, { label, headers, timeout: 180000 })
+    return result.data
+  }
+  // Never automatically replay a reservation or a candidate submission.
+  const response = await fetch(url, { method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(180000) })
   const result = await response.json()
   if (!response.ok) {
     throw new Error(result?.error?.message || '桌面发布接口请求失败')
@@ -80,11 +88,7 @@ async function reserve() {
   await appendFile(env.GITHUB_ENV, 'BUILD_NEW_UI=' + Boolean(r.ui) + '\nDESKTOP_SUBMITTED=' + status.desktop + '\nWEB_SUBMITTED=' + status.web + '\n')
   if (!r.ui && !status.desktop) {
     // Use the exact approved bytes for the bundled fallback when only the core is rebuilt.
-    const response = await fetch(base.url, { redirect: 'error', signal: AbortSignal.timeout(90000) })
-    if (!response.ok) {
-      throw new Error('已发布界面下载失败')
-    }
-    const bytes = Buffer.from(await response.arrayBuffer())
+    const bytes = await readRelease(base.url, { label: '已发布的主界面包', timeout: 90000, limit: 32 * 1024 * 1024 })
     if (sha(bytes) !== base.ui.digest) {
       throw new Error('线上界面摘要不匹配')
     }
@@ -136,12 +140,14 @@ async function buildCore() {
     throw new Error('核心构建需要 Apple Silicon macOS 和签名配置')
   }
   const bundled = path.join(work, 'applications')
+  console.info('读取 Mac 内置应用目录')
   const releases = await api('/system-builds/desktop/applications')
-  const guestResponse = await fetch(env.API_BASE_URL + '/app-market/local', { redirect: 'error', signal: AbortSignal.timeout(30000) })
-  if (!guestResponse.ok) {
-    throw new Error('无法读取公开本地应用目录')
-  }
-  await bundleDesktopApplications(bundled, env.APP_ARTIFACT_ORIGIN, releases, await guestResponse.json())
+  const guests = await readReleaseJson(env.API_BASE_URL + '/app-market/local', { label: '/app-market/local' })
+  console.info('下载并核对 ' + releases.length + ' 个内置应用的发布资源')
+  await bundleDesktopApplications(bundled, env.APP_ARTIFACT_ORIGIN, releases, guests, {
+    deployment: { DEPLOY_DOMAIN: env.DEPLOY_DOMAIN, OSS_REGION: env.OSS_REGION },
+  })
+  console.info('内置应用校验完成，开始构建 Mac 安装包')
   const macOS = { signingIdentity: env.APPLE_SIGNING_IDENTITY }
   if (env.APPLE_PUSH_PROFILE_BASE64) {
     if (!/^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID || '')) {
@@ -216,7 +222,11 @@ async function submit() {
 const commands = { reserve, 'build-ui': buildUi, 'sign-ui': signUi, 'build-core': buildCore, submit }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   commands[process.argv[2]]().catch((error) => {
-    console.error(error.message)
+    if (env.GITHUB_ACTIONS === 'true' && error instanceof ReleaseReadError) {
+      console.error('::error::' + error.message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A'))
+    } else {
+      console.error(error.message)
+    }
     process.exitCode = 1
   })
 }
