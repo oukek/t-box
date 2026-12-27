@@ -19,13 +19,13 @@ function button(action: string, text: string): SearchPanelNode {
 
 export const calculatorPanel: ShellSearchPanel = {
   previewOnSelect: true,
-  menu: {},
+  menu: { island: { label: '快捷计算', symbol: 'widget', accepts: ['formula'] } },
   prefix: '=',
   pattern: formula,
   async render({ query: text, action, storage, memory, surface }) {
     // Menus have no expression field. History and Continue must feed the same
     // keypad as buttons, including when the host refreshes without a query.
-    const input = surface === 'menu' ? '' : text
+    const input = surface === 'menu' ? '' : surface === 'island' ? text.trim().replace(/^=/, '') : text
     if (surface === 'menu' && text && !action) {
       memory.set('keypad', text)
     }

@@ -5,10 +5,11 @@ import AppKit
 extension IslandModel {
   var catalog: [IslandModule] {
     IslandModule.builtins.filter { $0.id != "today" || sessions.provider(.schedule) != nil || sessions.provider(.tasks) != nil } +
-      sessions.sources.map { IslandModule($0.key, $0.label, $0.icon) }
+      IslandModule.widgets.filter { $0.id != "month" || sessions.provider(.schedule) != nil } +
+      extensions.catalog + sessions.sources.map { IslandModule($0.key, $0.label, $0.icon) }
   }
   var shortcutCatalog: [IslandModule] {
-    (IslandModule.additional + IslandModule.builtins + applicationActions).filter {
+    (IslandModule.additional + IslandModule.builtins + extensions.catalog + sessions.sources.map { IslandModule($0.key, $0.label, $0.icon) } + applicationActions).filter {
       switch $0.id {
       case "compose": return sessions.provider(.notes) != nil
       case "focus": return sessions.provider(.focus) != nil
@@ -32,6 +33,7 @@ extension IslandModel {
   }
   func source(_ key: String) -> IslandProvider? {
     switch key {
+    case "month": return sessions.provider(.schedule)
     case "focus": return sessions.provider(.focus)
     case "compose": return sessions.provider(.notes)
     case "today": return sessions.provider(.schedule) ?? sessions.provider(.tasks)
@@ -41,29 +43,48 @@ extension IslandModel {
   func session(_ key: String) -> ApplicationPanel? { sessions.slots[key]?.session }
 
   func refreshOverview() {
-    let next = preferences.visibleColumns(available: Set(catalog.map(\.id)))
-    if columns != next { columns = next }
     let active = page == .drop ? dragReturn ?? .rest : page
-    let keys = active == .home ? columns.map(resolve) : []
+    let settings = active == .edit ? editor.draft : scenePreferences
+    let available = Set(catalog.map(\.id))
+    var next = settings.layout
+    if settings.stacks == nil && active != .edit {
+      next.stacks = settings.visibleColumns(available: available).map { [$0] }
+    }
+    let all = next.stacks.flatMap { $0 }
+    if columns != all { columns = all }
+    if layout != next { layout = next }
+    if active == .home && !all.contains("native.mirror") && mirror.active != nil { mirror.stop() }
+    let showing = active == .home || active == .edit
+    let keys = showing ? all.map(resolve) : []
     if resolvedColumns != keys { resolvedColumns = keys }
+    var pluginKeys = active == .home ? keys : []
+    if case .detail(let key) = active { pluginKeys = [key] }
+    extensions.retain(usable ? pluginKeys : [], model: self)
     let watching = trackActivities
     var slots: [(String, IslandProvider, String, String)] = []
     if watching {
       for role in [IslandRole.schedule, .focus] {
         if let provider = sessions.provider(role),
-          role == .schedule ? columns.contains("today") || columns.contains(provider.key) :
+          role == .schedule ? columns.contains("today") || columns.contains("month") || columns.contains(provider.key) :
             columns.contains("now") || columns.contains(provider.key) || preferences.shortcuts.contains("focus") || activities.focus != nil {
           slots.append(("live." + role.rawValue, provider, "activity", ""))
         }
       }
     }
     if usable {
-      for (index, key) in keys.enumerated() {
-        let name = "column.\(index)"
-        if key == "today" {
-          if let calendar = sessions.provider(.schedule) { slots.append((name + ".first", calendar, "compact", "")) }
-          if let tasks = sessions.provider(.tasks) { slots.append((name + ".second", tasks, "compact", "")) }
-        } else if let provider = source(key) { slots.append((name, provider, "compact", "")) }
+      if showing {
+        for (column, stack) in next.stacks.enumerated() {
+          for (row, raw) in stack.enumerated() {
+            let key = resolve(raw)
+            let name = IslandLayout.slot(column, row)
+            if key == "today" {
+              if let calendar = sessions.provider(.schedule) { slots.append((name + ".first", calendar, "compact", "")) }
+              if let tasks = sessions.provider(.tasks) { slots.append((name + ".second", tasks, "compact", "")) }
+            } else if let provider = source(key) {
+              slots.append((name, provider, key == "month" ? "menu" : "compact", ""))
+            }
+          }
+        }
       }
       if case .detail(let key) = active, let provider = source(key) {
         slots.append(("detail", provider, "detail", key == "compose" ? "compose" : detailQuery))
@@ -76,10 +97,14 @@ extension IslandModel {
     }
     if sessions.slots.mapValues(\.id) != old { objectWillChange.send() }
     let detail = active == .detail("monitor")
-    let gauges = active == .glance || keys.contains("monitor")
-    var sampling = MacPerformance.Demand(gauges: [.memory, .cpu, .network])
-    if active == .home && keys.contains("monitor") { sampling.gauges.insert(.disk) }
-    monitor.listen(demand, !usable || page == .drop ? nil : detail ? .panel : gauges ? sampling : nil)
+    var gauges: Set<MacGauge> = []
+    if active == .glance || keys.contains("monitor") { gauges.formUnion([.memory, .cpu, .network]) }
+    if keys.contains("monitor") || keys.contains("disk") { gauges.insert(.disk) }
+    if keys.contains("rates") { gauges.insert(.network) }
+    if keys.contains("thermal") { gauges.formUnion([.temperature, .fan]) }
+    if keys.contains("memory") { gauges.insert(.memory) }
+    let sampling: MacPerformance.Demand? = gauges.isEmpty ? nil : .init(gauges: gauges)
+    monitor.listen(demand, !usable || page == .drop ? nil : detail ? .panel : sampling)
     let showWeather = usable && (active == .detail("weather") || keys.contains("weather"))
     if showWeather { weather.refresh() } else if weather.busy || !weather.places.isEmpty { weather.cancel() }
     devices.listen(visible: usable && (active == .detail("devices") || keys.contains("devices")), bluetooth: preferences.bluetooth)
@@ -94,6 +119,7 @@ extension IslandModel {
       choose?(identifier)
       return
     }
+    detailQuery = ""
     let key = resolve(identifier)
     switch key {
     case "launcher", "capture", "show":
@@ -130,7 +156,7 @@ extension IslandModel {
         slot.session.invoke(action)
       } else {
         detailQuery = current.id
-        activate("today")
+        move(.detail("today"))
       }
     } else if primary && alert.destination == "jobs", let id = alert.action {
       perform("result", id: id)

@@ -4,6 +4,10 @@ struct MacNetworkApp: Identifiable {
   let id: String
   let traffic: MacTraffic
 
+  static func sample() async throws -> [Self] {
+    try decode(await MacSystemQuery.traffic.run())
+  }
+
   // nettop emits one header per sample. Ignore missing rows and reset counters
   // instead of reporting a process lifetime's traffic as the current rate.
   static func decode(_ data: Data) throws -> [Self] {

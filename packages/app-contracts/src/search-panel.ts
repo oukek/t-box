@@ -38,7 +38,12 @@ export interface PanelMenu {
   /** A title opens only its provider, anchored to that title. */
   standalone?: boolean
   /** Data-only, user-selectable widget. Does not grant access to native services. */
-  island?: { label: string, symbol: 'calendar' | 'timer' | 'checklist' | 'note' | 'chart' | 'widget' }
+  island?: {
+    label: string
+    mini?: { text: string, progress?: number, effect?: 'pulse' | 'spark' }
+    symbol: 'calendar' | 'timer' | 'checklist' | 'note' | 'chart' | 'widget'
+    accepts?: readonly ('text' | 'url' | 'formula' | 'json' | 'color' | 'timestamp')[]
+  }
 }
 
 // This is the complete grammar shared with the Mac status formatter and settings preview.
@@ -60,8 +65,15 @@ export function validPanelMenu(value: unknown): value is PanelMenu {
   const safe = (text: unknown, size: number) => typeof text === 'string' && !!text.trim() && text.length <= size &&
     !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text)
   if ((standalone !== undefined && typeof standalone !== 'boolean') ||
-    (island !== undefined && (!island || !safe(island.label, 20) || Object.keys(island).length !== 2 ||
-      !['calendar', 'timer', 'checklist', 'note', 'chart', 'widget'].includes(island.symbol)))) {
+    (island !== undefined && (!island || !safe(island.label, 20) || Object.keys(island).some((key) => !['label', 'symbol', 'accepts', 'mini'].includes(key)) ||
+      (island.mini !== undefined && (!island.mini || !safe(island.mini.text, 4) ||
+        Object.keys(island.mini).some((key) => !['text', 'progress', 'effect'].includes(key)) ||
+        (island.mini.effect !== undefined && !['pulse', 'spark'].includes(island.mini.effect)) ||
+        (island.mini.progress !== undefined && (!Number.isInteger(island.mini.progress) || island.mini.progress < 0 || island.mini.progress > 100)))) ||
+        (island.accepts !== undefined && (!Array.isArray(island.accepts) || island.accepts.length > 6 ||
+          new Set(island.accepts).size !== island.accepts.length ||
+            island.accepts.some((type) => !['text', 'url', 'formula', 'json', 'color', 'timestamp'].includes(type)))) ||
+            !['calendar', 'timer', 'checklist', 'note', 'chart', 'widget'].includes(island.symbol)))) {
     return false
   }
   return titles === undefined || (Array.isArray(titles) && titles.length <= 8 && titles.every((item) => {

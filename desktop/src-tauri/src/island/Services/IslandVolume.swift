@@ -74,3 +74,20 @@ final class IslandVolume {
     return Reading(percent: hasVolume ? Int((min(1, max(0, volume)) * 100).rounded()) : nil, muted: hasMute && mute != 0)
   }
 }
+
+@available(macOS 12, *)
+extension IslandVolume {
+  static func adjust(_ delta: Float32) -> Bool {
+    var device = AudioObjectID(0)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    var path = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+      mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &path, 0, nil, &size, &device) == noErr else { return false }
+    path = .init(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioDevicePropertyScopeOutput, mElement: 0)
+    var level: Float32 = 0
+    size = UInt32(MemoryLayout<Float32>.size)
+    guard AudioObjectGetPropertyData(device, &path, 0, nil, &size, &level) == noErr else { return false }
+    level = min(1, max(0, level + delta))
+    return AudioObjectSetPropertyData(device, &path, 0, nil, size, &level) == noErr
+  }
+}

@@ -57,7 +57,7 @@ extension IslandChecks {
     precondition(abs(screen.frame.midX - geometry.cutout.midX) < 1.1)
     precondition(!performance.active && !performance.needsProcesses && model.sessions.slots.count == 2)
     let activeApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
-    var pointer = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+    var pointer = CGPoint(x: screen.frame.midX, y: geometry.screen.maxY)
     controller.pointerLocation = { pointer }
     controller.pointer(true)
     try await wait(45)
@@ -122,6 +122,19 @@ extension IslandChecks {
     model.move(.edit)
     try await wait(330)
     try capture(window, output, "edit")
+    model.arrange("month", column: 1, before: "today")
+    model.arrange("clock", column: 0)
+    model.arrange("thermal", column: 2)
+    model.arrange("disk", column: 2, before: "thermal")
+    precondition(model.editor.draft.layout.stacks[2] == ["monitor", "disk", "thermal"])
+    model.arrange("thermal", column: 0, before: "clock")
+    precondition(model.layout.stacks[0] == ["now", "thermal", "clock"])
+    model.arrange("thermal", column: 0, removing: true)
+    let beforeLimit = model.layout
+    model.arrange("monitor", column: 1)
+    precondition(model.layout == beforeLimit && !model.notice.isEmpty)
+    model.editor.draft.stacks = nil
+    model.refreshOverview()
     model.editor.draft.assign("weather", at: 1)
     model.editor.slot = 1
     model.editor.tab = 1
@@ -132,6 +145,47 @@ extension IslandChecks {
       model.editor.slot == 1 && model.editor.tab == 1)
     escape(window)
     precondition(model.page == .home && model.preferences.columns[1] == "today")
+    var custom = model.preferences
+    custom.stacks = [["native.context","native.workspace"],["native.developer","native.meeting"],["native.text","native.translate"]]
+    custom.scenes = IslandScenes(gestures: ["double":"native.workspace"])
+    model.save(custom)
+    precondition(model.gesture("double") && model.page == .detail("native.workspace"))
+    model.move(.home)
+    try await wait(335)
+    try capture(window, output, "extensions")
+    model.move(.drop)
+    model.receiveText("#FF6600", target: .application)
+    precondition(model.page == .detail("native.text") && model.input == "#FF6600")
+    precondition(IslandText.suggestions(model.input).first?.1 == "rgb(255, 102, 0)")
+    precondition(IslandText.kinds("（12+7）*2").contains("formula"))
+    precondition(IslandText.kinds("https://example.org/").contains("url"))
+    precondition(IslandText.suggestions("{\"a\": 1}").count == 2)
+    model.move(.drop)
+    model.receiveText("private", target: .shelf)
+    precondition(model.workspace.groups[0].count == 1)
+    model.workspace.prune(Date().addingTimeInterval(86401))
+    precondition(model.workspace.groups[0].isEmpty)
+    model.workspace.add("owner")
+    let library = PluginLibrary(base: output.appendingPathComponent("test-extensions"))
+    let worker = ProcessInfo.processInfo.environment["ARK_ISLAND_WORKER"].map { URL(fileURLWithPath:$0) }
+    let plugins = LauncherPlugins(runner: PluginRunner(executable:worker), library:library)
+    plugins.select(owner:owner)
+    model.extensions.plugins = plugins
+    plugins.onChange = { [weak model] in model?.reloadExtensions() }
+    let manifest = PluginManifest(id:"demo.text", name:"Demo", version:"1.0.0", runtime:.javascript, entry:"main.js", keyword:"testdemo", island:.init(label:"文本", accepts:["text"], mini:.init(text:"文")))
+    try manifest.validate()
+    let code = "export function search(query) { return {view:{kind:'text',text:query || 'Demo'}} }"
+    try library.install(.init(manifest:manifest,code:Data(code.utf8),html:nil), grants:[])
+    precondition(model.receivers("hello").contains { $0.id == "plugin:demo.text" })
+    model.deliver("hello", to:"plugin:demo.text")
+    if worker != nil {
+      for _ in 0..<70 where model.extensions.result("plugin:demo.text") == nil { try await wait(50) }
+      precondition(model.extensions.result("plugin:demo.text") == "hello",
+        "Plugin test: \(model.page), query=\(model.detailQuery), \(library.diagnostics), result=\(model.extensions.result("plugin:demo.text") ?? "missing")")
+    }
+    try library.uninstall("demo.text")
+    precondition(!model.catalog.contains { $0.id == "plugin:demo.text" } && model.detailQuery.isEmpty)
+    model.save(IslandPreferences())
     model.activate("monitor")
     precondition(performance.needsProcesses)
     try await wait(410)
@@ -291,6 +345,7 @@ extension IslandChecks {
     controller.updateEnvironment()
     precondition(controller.supported && controller.commands.count == 2)
     controller.select("other-" + owner)
+    precondition(model.workspace.groups[0].isEmpty && model.input.isEmpty && model.meetingStart == nil)
     precondition(model.sessions.slots.isEmpty && model.files.selected.isEmpty && model.activities.meeting == nil && !model.camera.running && model.draftNote == nil)
     controller.reset()
     precondition(!performance.active && controller.windowIDs.isEmpty)

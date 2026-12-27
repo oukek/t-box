@@ -284,3 +284,7 @@ pnpm ark build examples/macos-launcher/rust-count
 清单上限 16 KiB，入口上限 4 MiB，HTML 上限 96 KiB，模板展开后最多 128 KiB。单次执行输入、输出各限 128 KiB。QuickJS 引擎内存上限 24 MiB，执行时间约 350 毫秒。Wasm 线性内存上限 24 MiB，按 800 万 fuel 限制计算量。父进程在 2.5 秒后中止未结束的执行器。
 
 执行器使用一次性子进程和受限语言运行时，未启用单独的 macOS App Sandbox。只导入信任的插件，谨慎授予网络和本地存储权限。当前不支持直接运行本机 Python、Node.js、原生 Rust 程序或 WASI 模块。
+
+## 在灵动岛中使用
+
+JavaScript、Python 和 Rust 共用 [灵动岛注册协议](macos-island.md#注册接收方)，在 plugin.json 顶层增加 `"island": { "label": "文字工具", "accepts": ["text"] }`。安装后，从灵动岛模块库拖入卡片即可。用户明确选择该插件作为接收方时，文字通过已有的 query 参数进入 search。不要在首次渲染时执行有外部影响的操作。

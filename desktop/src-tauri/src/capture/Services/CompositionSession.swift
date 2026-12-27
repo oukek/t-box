@@ -137,29 +137,39 @@ extension CaptureController {
         editor.panel.makeKeyAndOrderFront(nil)
       }
       guard response == .OK else { return }
-      let urls = panel.urls, existing = session?.items ?? []
-      session?.busy = true
-      let work = Task.detached(priority: .userInitiated) { try CompositionItem.load(urls, addingTo: existing) }
-      self.screenTask = Task { [weak self, weak session, weak editor] in
-        let result = await withTaskCancellationHandler(operation: { await work.result }, onCancel: { work.cancel() })
-        guard let self, self.generation == ticket, !Task.isCancelled else { return }
-        self.screenTask = nil
-        if !existing.isEmpty && (editor?.composition !== session || session == nil) { return }
-        session?.busy = false
-        switch result {
-        case .success(let items):
-          if let session { session.append(items) }
-          else if let first = items.first {
-            self.present([FrozenScreen(display: display, image: first.image, windows: [])], live: false, intent: .screenshot)
-            self.editors.first?.compose(.layout, loaded: items)
-          }
-        case .failure(let error):
-          if let session { session.error = error.localizedDescription }
-          else {
-            self.showMessage(title: "无法添加图片", detail: error.localizedDescription, actions: [
-              .init("取消") {}, .init("重新选择", CaptureTheme.mint) { [weak self] in self?.begin(.combine) },
-            ])
-          }
+      self.loadComposition(panel.urls, display: display, editor: editor, session: session)
+    }
+  }
+
+  func combine(_ urls: [URL]) {
+    guard settings != nil, !raiseIfActive(), let display = preferredScreen.flatMap(CaptureDisplay.init) else { return }
+    loadComposition(urls, display:display, editor:nil, session:nil)
+  }
+
+  private func loadComposition(_ urls: [URL], display: CaptureDisplay, editor: CaptureEditor?, session: CompositionSession?) {
+    let ticket = generation
+    let existing = session?.items ?? []
+    session?.busy = true
+    let work = Task.detached(priority: .userInitiated) { try CompositionItem.load(urls, addingTo: existing) }
+    self.screenTask = Task { [weak self, weak session, weak editor] in
+      let result = await withTaskCancellationHandler(operation: { await work.result }, onCancel: { work.cancel() })
+      guard let self, self.generation == ticket, !Task.isCancelled else { return }
+      self.screenTask = nil
+      if !existing.isEmpty && (editor?.composition !== session || session == nil) { return }
+      session?.busy = false
+      switch result {
+      case .success(let items):
+        if let session { session.append(items) }
+        else if let first = items.first {
+          self.present([FrozenScreen(display: display, image: first.image, windows: [])], live: false, intent: .screenshot)
+          self.editors.first?.compose(.layout, loaded: items)
+        }
+      case .failure(let error):
+        if let session { session.error = error.localizedDescription }
+        else {
+          self.showMessage(title: "无法添加图片", detail: error.localizedDescription, actions: [
+            .init("取消") {}, .init("重新选择", CaptureTheme.mint) { [weak self] in self?.begin(.combine) },
+          ])
         }
       }
     }

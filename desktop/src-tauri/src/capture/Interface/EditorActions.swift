@@ -8,7 +8,10 @@ extension CaptureEditor {
       guard case .clearPanel = action else { return }
     }
     let prior = accessoryKind
-    clearAccessory()
+    switch action {
+    case .recognize(false), .document: clearAccessory(keepingRecognition: true)
+    default: clearAccessory()
+    }
     let send: (CaptureAction) -> Void = { [weak self] in self?.perform($0) }
     defer { canvas.needsDisplay = true }
     switch action {

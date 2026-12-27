@@ -19,6 +19,8 @@ final class PluginRunner {
   private let executable: URL?
   init(executable: URL? = Bundle.main.executableURL) { self.executable = executable }
 
+  func independent() -> PluginRunner { PluginRunner(executable: executable) }
+
   func cancel() {
     if let running, running.isRunning { running.terminate() }
     running = nil

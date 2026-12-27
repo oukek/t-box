@@ -19,6 +19,7 @@ fn build_compositor() {
         "src/QuickCenter.swift",
         "src/windows/WindowChrome.swift",
         "src/windows/QuickPanels.swift",
+        "src/windows/AutomaticUpdates.swift",
         "src/windows/WindowMaterial.swift",
         "src/windows/PanelDragArea.swift",
         "src/launcher/LauncherCatalog.swift",

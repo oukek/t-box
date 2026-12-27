@@ -52,9 +52,9 @@ final class CaptureController: NSObject, CaptureEditorDelegate {
     super.init()
     let workspace = NSWorkspace.shared.notificationCenter
     for name in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
-      workspace.addObserver(self, selector: #selector(secureStop), name: name, object: nil)
+      workspace.addObserver(self, selector: #selector(stopForLock), name: name, object: nil)
     }
-    DistributedNotificationCenter.default().addObserver(self, selector: #selector(secureStop),
+    DistributedNotificationCenter.default().addObserver(self, selector: #selector(stopForLock),
       name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(displayChanged),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -78,6 +78,11 @@ final class CaptureController: NSObject, CaptureEditorDelegate {
     history = nil
     archive = nil
     recoveryChanged?(false)
+  }
+
+  @objc nonisolated private func stopForLock() {
+    if Thread.isMainThread { MainActor.assumeIsolated { secureStop() } }
+    else { DispatchQueue.main.async { [weak self] in self?.secureStop() } }
   }
 
   @objc private func secureStop() {

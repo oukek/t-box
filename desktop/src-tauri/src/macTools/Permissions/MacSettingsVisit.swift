@@ -98,7 +98,10 @@ final class MacSettingsVisit: NSObject {
     timer?.fireDate = Date().addingTimeInterval(0.08)
   }
 
-  @objc private func abandon() { finish(restore: false) }
+  @objc nonisolated private func abandon() {
+    if Thread.isMainThread { MainActor.assumeIsolated { finish(restore: false) } }
+    else { DispatchQueue.main.async { [weak self] in self?.finish(restore: false) } }
+  }
 
   func finish(restore: Bool, keepKeyWindow: Bool = false) {
     guard !ended else { return }

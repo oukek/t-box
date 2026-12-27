@@ -19,6 +19,8 @@ struct CaptureToolbar: View {
   let redo: Bool
   let send: (CaptureAction) -> Void
 
+  var prepareText: (() -> Void)? = nil
+
   private var divider: some View { Rectangle().fill(Color.white.opacity(0.16)).frame(width: 1, height: 18).padding(.horizontal, 3) }
   private var tools: [CaptureTool] {
     switch layout {
@@ -33,11 +35,11 @@ struct CaptureToolbar: View {
   // Symbols, translations and fonts affect the actual width. Never clip a command
   // at the edge of the screen. The overflow menu exposes every editing tool.
   @MainActor
-  static func host(fitting width: CGFloat, doc: CaptureDocument, live: Bool, send: @escaping (CaptureAction) -> Void) -> NSView {
+  static func host(fitting width: CGFloat, doc: CaptureDocument, live: Bool, send: @escaping (CaptureAction) -> Void, prepareText: (() -> Void)? = nil) -> NSView {
     var layout = Layout.full
     while true {
       let view: NSView = NSHostingView(rootView: CaptureToolbar(layout: layout, selected: doc.tool, style: doc.style,
-        live: live, undo: doc.canUndo, redo: doc.canRedo, send: send))
+        live: live, undo: doc.canUndo, redo: doc.canRedo, send: send, prepareText: prepareText))
       guard view.fittingSize.width > width, let next = Layout(rawValue: layout.rawValue + 1) else { return view }
       layout = next
     }
@@ -61,7 +63,7 @@ struct CaptureToolbar: View {
         }
         if layout.rawValue <= Layout.compact.rawValue {
           divider
-          CaptureIcon(title: "提取文字  X", symbol: "text.viewfinder") { send(.recognize(false)) }
+          CaptureIcon(title: "提取文字  X", symbol: "text.viewfinder") { send(.recognize(false)) }.onHover { if $0 { prepareText?() } }
           if layout == .full {
             CaptureIcon(title: "敏感遮挡  K", symbol: "eye.slash") { send(.document(.protect)) }
           }

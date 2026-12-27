@@ -30,6 +30,7 @@ final class QuickPanels: NSObject, NSWindowDelegate {
   var event: ((String, String) -> Void)?
   var owner = "guest"
 
+  var hasOpenPanels: Bool { !windows.isEmpty }
   func contains(_ id: String) -> Bool { windows[id] != nil }
 
   func refresh(_ icon: (String?, String) -> NSImage?) {

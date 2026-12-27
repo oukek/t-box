@@ -31,6 +31,17 @@ enum PluginPermission: String, Codable, CaseIterable {
   }
 }
 
+struct IslandMini: Codable, Hashable {
+  let text: String
+  var progress: Int?
+  var effect: String?
+  var valid: Bool {
+    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf16.count <= 4 &&
+      !text.contains(where: \.isNewline) && (progress.map { (0...100).contains($0) } ?? true) &&
+      (effect.map { ["spark", "pulse"].contains($0) } ?? true)
+  }
+}
+
 struct PluginManifest: Codable, Equatable {
   let id: String
   let name: String
@@ -44,6 +55,12 @@ struct PluginManifest: Codable, Equatable {
   var permissions: [PluginPermission]?
   var domains: [String]?
   var ui: String?
+  struct Island: Codable, Equatable {
+    let label: String
+    var accepts: [String]?
+    var mini: IslandMini?
+  }
+  var island: Island?
   var previewOnSelect: Bool?
 
   var keywords: [String] { [keyword] + (aliases ?? []) }
@@ -58,6 +75,13 @@ struct PluginManifest: Codable, Equatable {
   }
 
   func validate() throws {
+    if let island {
+      let types = island.accepts ?? []
+      guard island.mini?.valid != false, !island.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        island.label.utf16.count <= 20, !island.label.contains(where: \.isNewline),
+        types.count == Set(types).count, Set(types).isSubset(of: ["text","url","formula","json","timestamp","color"])
+        else { throw LauncherPluginError.message("灵动岛模块配置无效") }
+    }
     let files = [entry, ui].compactMap { $0 }
     let validFiles = files.allSatisfy { $0.range(of: #"^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,95}$"#, options: .regularExpression) != nil }
     guard id.range(of: #"^[a-z][a-z0-9.-]{1,63}$"#, options: .regularExpression) != nil,

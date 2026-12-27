@@ -38,6 +38,7 @@ struct IslandChecks {
     for page: IslandPage in [.home, .edit, .glance, .detail("monitor"), .drop, .alert] {
       let layout = value.frame(page.size)
       let rect = value.panelFrame(page)
+      if page == .edit { precondition(rect.minY == screen.minY + 24) }
       precondition(rect.minY == layout.minY && layout.maxY == value.cutout.minY && rect.contains(value.cutout))
       precondition(rect.height == layout.height + value.cutout.height)
       let path = IslandTrackingView.silhouette(rect.size, in: rect)

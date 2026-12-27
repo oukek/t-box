@@ -26,16 +26,22 @@ const gitLabels = { success: '成功', skipped: '跳过', failure: '失败', in_
 const node = computed(() => state.value?.nodes.find((n) => n.id === selected.value))
 const done = computed(() => state.value?.nodes.filter((n) => n.status === 'done').length || 0)
 const live = computed(() => state.value?.nodes.find((n) => ['failed', 'running', 'confirm'].includes(n.status)))
-const canStart = computed(() => state.value && !state.value.complete && !state.value.blocked && !state.value.busy)
+const canStart = computed(() => state.value && !state.value.plan.previewOnly && !state.value.complete && !state.value.blocked && !state.value.busy)
 const canRetry = computed(() => canStart.value && state.value.resume && state.value.nodes.some((n) => ['failed', 'paused'].includes(n.status)))
 const status = computed(() => {
   const s = state.value
+  if (s?.plan.previewOnly) {
+    return '仅供预览'
+  }
   return !s ? '正在读取计划' : s.complete ? '计划已完成' : s.blocked ? '计划已变更' : s.prompt ? '等待你的确认' : s.busy ? '正在执行' : s.failed ? '执行已停止' : s.resume ? '等待继续' : '等待开始'
 })
 const detail = computed(() => {
   const s = state.value
   if (!s) {
     return ''
+  }
+  if (s.plan.previewOnly) {
+    return '请从下方发布清单指定的独立工作台开始发布。'
   }
   if (s.complete) {
     return s.plan.ios ? s.plan.ios.upload ? 'iOS 已上传，待苹果处理；请在 TestFlight 验证后到 App Store Connect 选择构建并提交审核，尚未上架。' : 'iOS IPA 已生成，可在 Actions 下载；尚未上传 App Store Connect。' : '请重新编写 release-plan.json，准备下一次发布。'
@@ -237,7 +243,7 @@ onBeforeUnmount(() => {
             @click="start(false, true)"
           >使用修复后的代码…</button>
           <button
-            v-if="state?.prompt && !state.blocked"
+            v-if="state?.prompt && !state.plan.previewOnly && !state.blocked"
             :disabled="!connected || !!error"
             @click="confirmPrompt"
           >查看并确认</button>

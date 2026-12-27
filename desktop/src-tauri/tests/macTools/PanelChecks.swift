@@ -157,6 +157,13 @@ extension MacToolChecks {
         try await render(QuickMenu(state: menu), directory: folder, file: dark ? "menu-dark" : "menu",
           size: CGSize(width: 811, height: 510), dark: dark)
       }
+      menu.begin(standalone: tool.id)
+      for width: CGFloat in [510, 340] {
+        let size = CGSize(width: width, height: 510)
+        try await render(QuickMenu(state: menu, available: size), directory: folder,
+                         file: "monitor-menu-\(Int(width))", size: size, dark: false)
+      }
+      menu.begin(availableWidth: 940)
       let group = try fixture()
       let board = NSPasteboard.withUniqueName()
       defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: group) }

@@ -68,6 +68,16 @@ extension MacToolChecks {
     window.deminiaturize(nil)
     try await until("Restoring did not resume process sampling") { !window.isMiniaturized && host.performance.needsProcesses }
     host.performance.listen(status, nil)
+    host.show(.space)
+    try await until("Disk page did not subscribe to capacity changes") {
+      !host.performance.needsProcesses && host.performance.snapshot.disk != nil
+    }
+    window.miniaturize(nil)
+    try await until("Minimized disk page kept sampling") { window.isMiniaturized && !host.performance.active }
+    window.deminiaturize(nil)
+    try await until("Restored disk page lost its subscription") {
+      !window.isMiniaturized && host.performance.snapshot.disk != nil
+    }
     host.show(.clean)
     try await until("Leaving monitor did not release the process subscription") { !host.performance.needsProcesses }
     precondition(host.window === window && host.page == .clean)

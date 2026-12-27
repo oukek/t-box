@@ -11,6 +11,48 @@ private final class IslandPageScheme: NSObject, WKURLSchemeHandler {
 }
 
 extension IslandChecks {
+  /// Recreate Foundation's midnight delivery on a worker queue without changing
+  /// the Mac's clock. Exercise the real WebKit calls, including live providers.
+  @MainActor private static func clockNotifications(_ shell: WKWebView, _ model: IslandModel) async throws {
+    let send = model.call
+    var panels = 0
+    model.call = { method, id, input, reply in
+      precondition(Thread.isMainThread)
+      if method == "island" { panels += 1 }
+      send?(method, id, input, reply)
+    }
+    defer { model.call = send }
+    _ = try await shell.evaluateJavaScript("""
+      window.clockChanges = 0;
+      window.addEventListener('ark:day-changed', () => window.clockChanges++);
+      true
+      """)
+    let notices: [Notification.Name] = [.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange]
+    let active = model.sessions.slots.values.contains { $0.session.request != nil && $0.session.fields.isEmpty }
+    for (index, name) in notices.enumerated() {
+      let previous = panels
+      await withCheckedContinuation { done in
+        DispatchQueue.global(qos: .userInteractive).async {
+          precondition(!Thread.isMainThread)
+          NotificationCenter.default.post(name: name, object: nil)
+          done.resume()
+        }
+      }
+      let count = try await shell.callAsyncJavaScript("""
+        for (let attempt = 0; window.clockChanges < expected && attempt < 80; ++attempt)
+          await new Promise(done => setTimeout(done, 25))
+        return window.clockChanges
+        """, arguments: ["expected": index + 1], in: nil, contentWorld: .page)
+      precondition(count as? Int == index + 1)
+      if active {
+        try await until("Clock change refreshed active panels") {
+          panels > previous && model.sessions.slots.values.allSatisfy { !$0.session.busy && $0.session.error.isEmpty }
+        }
+      }
+    }
+    print("✓ Background midnight, time zone and clock changes delivered to WebKit on main; \(panels) panel queries")
+  }
+
   @MainActor static func until(_ message: String, _ condition: () -> Bool) async throws {
     let deadline = ProcessInfo.processInfo.systemUptime + 6
     while !condition() {
@@ -55,6 +97,7 @@ extension IslandChecks {
       """)
     precondition(advertised as? Int == (controller.supported ? 2 : 0))
     guard controller.supported && model.available else {
+      try await clockNotifications(shell, model)
       print("• Native WebKit suppression verified, no available camera cutout on this display")
       return
     }
@@ -71,10 +114,46 @@ extension IslandChecks {
     try await until("Four embedded renderers") {
       model.sessions.slots.count == 5 && model.sessions.slots.values.allSatisfy { !$0.session.busy }
     }
+    try await clockNotifications(shell, model)
     if model.sessions.slots.values.contains(where: { $0.session.content == nil }) {
       let error = try await invoke("return window.lastError || 'unexpected empty result'")
       throw NSError(domain: "WebKit render: " + String(describing: error), code: 2)
     }
+    let initial = model.preferences
+    model.move(.edit)
+    model.arrange("today", column: 0, before: "now")
+    model.arrange("month", column: 1)
+    model.arrange("thermal", column: 2)
+    model.arrange("clock", column: 2)
+    let stacked = model.editor.draft
+    try await until("Calendar preview with loaded schedule") {
+      let rows = model.session("column.1")?.content?.view.children?.last?.children ?? []
+      return rows.contains { $0.text == "冬日画册评审" }
+    }
+    try await wait(420)
+    try capture(try panel(), output, "layout-preview")
+    model.save(stacked)
+    try await wait(420)
+    let board = try panel()
+    precondition(IslandPreferences.read(model.owner).layout == stacked.layout)
+    precondition(board.frame == controller.geometry!.panelFrame(.home, layout: stacked.layout))
+    precondition(board.frame.maxY == controller.geometry!.screen.maxY)
+    try capture(board, output, "stacked")
+    let month = model.session("column.1")!
+    let beforeMonth = month.content?.view.children?.first?.children?.first?.text
+    month.invoke("next")
+    try await until("Month switched") { !month.busy && month.content?.view.children?.first?.children?.first?.text != beforeMonth }
+    try await until("Calendar detail after switching month") {
+      guard let summary = month.content?.view.children?.last?.children?.first?.value else { return false }
+      return !month.busy && !summary.contains("正在读取")
+    }
+    precondition(model.session("column.0.first")?.activity?.action == "join")
+    model.move(.edit)
+    model.save(initial)
+    try await until("Restored original layout") {
+      model.session("column.1.second")?.content != nil && model.session("column.1.first")?.activity != nil
+    }
+    precondition(month.request == nil)
     let todo = model.session("column.1.second")!
     let calendar = model.session("column.1.first")!
     todo.invoke("toggle-0")

@@ -24,11 +24,11 @@ function makeAttempt(value: string): Attempt {
   }
 }
 
-export async function quickNote({ api, fields, action, signal, memory, retryScope }: Parameters<ShellSearchPanel['render']>[0]) {
+export async function quickNote({ api, fields, action, signal, memory, retryScope, query }: Parameters<ShellSearchPanel['render']>[0]) {
   const scope = retryScope ?? memory
   // Never expose an old submission to a fresh renderer. The native editor restores
   // its own draft, and only another explicit save of the same text can reuse the key.
-  const value = fields.note ?? ''
+  const value = fields.note ?? (query === 'compose' ? '' : query)
   const children: SearchPanelNode[] = [{ kind: 'field', text: '记下想法，第一行作为标题', id: 'note', value }]
   const panel: SearchPanel = {
     view: { kind: 'column', children },

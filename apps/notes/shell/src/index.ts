@@ -34,14 +34,14 @@ function paragraphs(note: Reading) {
 
 const panel: ShellSearchPanel = {
   previewOnSelect: true,
-  menu: { island: { label: '备忘录', symbol: 'note' } },
+  menu: { island: { label: '备忘录', symbol: 'note', accepts: ['text'] } },
   islandRole: 'notes',
   selectionOnly: true,
   usesApi: true,
   async render(request) {
     const { api, action, memory, signal, surface, size, query } = request
     const compact = surface === 'island' && size === 'compact'
-    if (surface === 'island' && (query === 'compose' || action === 'new-note' || action === 'save-note')) {
+    if (surface === 'island' && (query === 'compose' || !!query || action === 'new-note' || action === 'save-note')) {
       return quickNote(request)
     }
     const children: SearchPanelNode[] = []

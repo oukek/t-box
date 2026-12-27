@@ -3,14 +3,19 @@ import SwiftUI
 @available(macOS 12, *)
 struct MacNetworkView: View {
   @ObservedObject var monitor: MacPerformance
+  @ObservedObject private var details: MacLiveDetails
   var preview = false
-  @State private var traffic: [MacNetworkApp]?
   @State private var quality: MacQuality?
   @State private var issue = ""
   @State private var action: Task<Void, Never>?
   @State private var ticket = UUID()
   @State private var confirm = false
-  @State private var measuring = false
+
+  init(monitor: MacPerformance, preview: Bool = false) {
+    self.monitor = monitor
+    self.details = monitor.details
+    self.preview = preview
+  }
 
   var body: some View {
     ScrollView {
@@ -25,7 +30,7 @@ struct MacNetworkView: View {
             HStack {
               Label("网络质量", systemImage: "speedometer").font(.headline)
               Spacer()
-              if measuring && action != nil {
+              if action != nil {
                 Button("取消测速") { cancel() }
               } else {
                 Button("开始测速") { confirm = true }.disabled(action != nil)
@@ -35,7 +40,7 @@ struct MacNetworkView: View {
               MacInfoLine("下载 / 上传", String(format: "%.1f / %.1f Mbps", quality.down, quality.up))
               MacInfoLine("空闲延迟", quality.latency.map { String(format: "%.1f ms", $0) })
               MacInfoLine("负载响应", quality.responsiveness.map { String(format: "%.0f 次/分", $0) })
-            } else if measuring && action != nil {
+            } else if action != nil {
               ProgressView("正在测速…").controlSize(.small)
             } else {
               Text("使用 macOS 网络质量工具测量上传、下载和负载下的响应能力。")
@@ -44,12 +49,13 @@ struct MacNetworkView: View {
           }
         }
         MacCard {
-          HStack {
-            Label("进程流量", systemImage: "arrow.up.arrow.down").font(.headline)
-            Spacer()
-            Button("重新采样") { run(test: false) }.disabled(action != nil)
-          }
-          if let traffic {
+          Label("进程流量", systemImage: "arrow.up.arrow.down").font(.headline)
+          switch details.traffic {
+          case .waiting:
+            ProgressView("采样中…").controlSize(.small)
+          case .unavailable:
+            Text("暂时无法读取进程流量，将自动重试").foregroundStyle(.secondary)
+          case .rows(let traffic):
             if traffic.isEmpty {
               Text("本次采样未发现有外部流量的进程").foregroundColor(.secondary)
             } else {
@@ -69,7 +75,6 @@ struct MacNetworkView: View {
               }
             }
           }
-          if !measuring && action != nil { ProgressView("采样中…").controlSize(.small) }
           Text("按 1 秒采样区间排序，仅统计可读进程的外部流量。").foregroundColor(.secondary).font(.caption)
         }
       }.buttonStyle(LauncherButtonStyle(primary: true)).padding(16)
@@ -84,10 +89,9 @@ struct MacNetworkView: View {
       .overlay {
         if confirm {
           MacDecision(title: "开始网络测速？", detail: "将连接 Apple 的测试服务并产生较大上下行流量。使用手机热点或按量计费网络时请谨慎。",
-            confirm: "开始测速", cancel: { confirm = false }, perform: { confirm = false; run(test: true) })
+            confirm: "开始测速", cancel: { confirm = false }, perform: { confirm = false; measureQuality() })
         }
       }
-      .onAppear { if !preview { run(test: false) } }
       .onDisappear { cancel() }
   }
 
@@ -97,23 +101,21 @@ struct MacNetworkView: View {
     action = nil
   }
 
-  private func run(test: Bool) {
+  private func measureQuality() {
     guard action == nil else { return }
     let check = UUID()
     ticket = check
     issue = ""
-    measuring = test
-    if test { quality = nil } else { traffic = nil }
+    quality = nil
     action = Task {
       defer { if ticket == check { action = nil } }
       do {
-        let response = try await (test ? MacSystemQuery.quality : .traffic).run()
+        let response = try await MacSystemQuery.quality.run()
         guard ticket == check else { return }
-        if test { quality = try MacQuality.decode(response) }
-        else { traffic = try MacNetworkApp.decode(response) }
+        quality = try MacQuality.decode(response)
       } catch {
         guard ticket == check, !Task.isCancelled else { return }
-        issue = test ? "网络测速未完成，请检查连接后重试" : "无法读取进程流量，请稍后重新采样"
+        issue = "网络测速未完成，请检查连接后重试"
       }
     }
   }

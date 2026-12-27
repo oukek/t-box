@@ -48,14 +48,7 @@ struct IslandDashboard: View {
   @ObservedObject var model: IslandModel
   var body: some View {
     VStack(spacing: 0) {
-      HStack(alignment: .top, spacing: 0) {
-        ForEach(Array(model.resolvedColumns.enumerated()), id: \.offset) { index, key in
-          if index > 0 { Rectangle().fill(IslandColor.line).frame(width: 1).padding(.vertical, 4) }
-          IslandColumn(model: model, key: key, slot: "column.\(index)")
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.horizontal, 18).clipped()
-        }
-      }.padding(.vertical, 13)
+      IslandBoard(model: model).padding(.vertical, 13)
       Rectangle().fill(IslandColor.line).frame(height: 1).padding(.horizontal, 20)
       IslandDock(model: model, files: model.files, activity: model.activities)
         .frame(height: 50).padding(.horizontal, 15)
@@ -112,15 +105,26 @@ struct IslandColumn: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      if key != "music" {
+      if key == "month" {
+        if let session = model.session(slot) {
+          ApplicationPanelView(session: session, previewing: true)
+        } else { IslandEmpty(icon: "calendar", text: "月历暂不可用") }
+      } else if IslandModule.widgets.contains(where: { $0.id == key }) {
+        IslandSmallWidget(model: model, monitor: model.monitor, key: key)
+      } else if key == "music" {
+        widget
+      } else if model.catalog.contains(where: { $0.id == key }) || key == "focus" {
+
         HStack(spacing: 5) {
           heading
           if key == "today", let tasks = model.sessions.provider(.tasks), model.sessions.provider(.schedule) != nil {
             IslandButton(tasks.label, tasks.icon, compact: true, iconOnly: true) { model.activate(tasks.key) }
           }
         }.frame(height: 21)
+        widget
+      } else {
+        IslandEmpty(icon: "square.dashed", text: "模块暂不可用")
       }
-      widget
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 
@@ -138,7 +142,8 @@ struct IslandColumn: View {
 
   @ViewBuilder private var widget: some View {
     switch key {
-    case "monitor": IslandMetrics(monitor: model.monitor) { model.activate(key) }
+    case let k where k.hasPrefix("native.") || k.hasPrefix("plugin:"): model.extensions.view(k, model: model, compact: true)
+    case "monitor": IslandMetrics(model: model, monitor: model.monitor)
     case "today":
       if let first = model.session(slot + ".first") {
         IslandProviderView(model: model, session: first, role: .schedule, compact: true).frame(height: 82)
@@ -150,7 +155,7 @@ struct IslandColumn: View {
     case "music": IslandPlayerView(music: model.music, model: model, compact: true)
     case "jobs": IslandTasks(model: model, activities: model.activities, compact: true)
     case "tray": IslandShelf(model: model, files: model.files, compact: true)
-    case "weather": IslandForecast(weather: model.weather, compact: true)
+    case "weather": IslandForecast(weather: model.weather, compact: true, animate: model.motionAllowed)
     case "devices": IslandBattery(model: model, devices: model.devices, compact: true)
     case "camera", "prompter", "clipboard", "inbox":
       IslandPrivateCard(model: model, key: key, activity: model.activities)
@@ -197,14 +202,19 @@ struct IslandDetail: View {
   }
   @ViewBuilder private var content: some View {
     switch key {
+    case let k where k.hasPrefix("native.") || k.hasPrefix("plugin:"): model.extensions.view(k, model: model, compact: false)
     case "monitor":
-      MacPerformancePanel(monitor: model.monitor) { tool in model.move(.rest); model.choose?(tool.id) }
+      MacPerformancePanel(monitor: model.monitor) { tool in
+        model.move(.rest)
+        if tool == .clean { model.startCleanup?() }
+        else { model.choose?(tool.id) }
+      }
     case "tray": IslandShelf(model: model, files: model.files)
     case "jobs": IslandTasks(model: model, activities: model.activities)
     case "inbox": IslandInbox(model: model, activity: model.activities)
-    case "clipboard": IslandClipboard(history: model.clipboard)
+    case "clipboard": IslandClipboard(model: model, history: model.clipboard)
     case "music": IslandPlayerView(music: model.music, model: model)
-    case "weather": IslandForecast(weather: model.weather)
+    case "weather": IslandForecast(weather: model.weather, animate: model.motionAllowed)
     case "devices": IslandBattery(model: model, devices: model.devices)
     case "camera": IslandCameraView(camera: model.camera, model: model)
     case "prompter": IslandScriptView(service: model.voice, model: model)

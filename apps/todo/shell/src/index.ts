@@ -19,7 +19,7 @@ const sessions = new WeakMap<Map<string, string>, State>()
 const pageSize = 8
 const panel: ShellSearchPanel = {
   previewOnSelect: true,
-  menu: { island: { label: '待办事项', symbol: 'checklist' } },
+  menu: { island: { label: '待办事项', symbol: 'checklist', accepts: ['text'] } },
   islandRole: 'tasks',
   usesApi: true,
   async render({ query, action, fields, api, signal, memory, surface, size }) {
@@ -49,7 +49,7 @@ const panel: ShellSearchPanel = {
       children.push({ kind: 'row', children: [button('save', '添加', true), button('back', '取消')] })
       return present('save')
     }
-    if (action === 'create') {
+    if (action === 'create' || (!action && surface === 'island' && size === 'detail' && query.trim())) {
       return newTask()
     }
     let message = ''

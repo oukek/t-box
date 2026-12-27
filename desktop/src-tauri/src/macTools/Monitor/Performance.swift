@@ -41,31 +41,26 @@ final class MacSampler: MacSampling, @unchecked Sendable {
   private var previousCPU: MacCPUTicks?
   private var previousTraffic: MacNetworkCounters?
   private let sensors = MacSensors()
-  private var lastSensors: TimeInterval = -.infinity
-  private var lastDisk: TimeInterval = -.infinity
+  private var readingSensors = false
   private var value = MacSnapshot()
 
   func reset() {
     previousCPU = nil
     previousTraffic = nil
-    lastSensors = -.infinity
-    lastDisk = -.infinity
+    readingSensors = false
     sensors.close()
     value = MacSnapshot()
   }
 
   func read(_ metrics: Set<MacGauge>, processOwners: [pid_t: MacAppUsage.App]?, includeApps: Bool) -> MacSnapshot {
-    let now = ProcessInfo.processInfo.systemUptime
     if metrics.contains(.cpu) {
       let next = MacCPUTicks.read()
       value.cpu = previousCPU.flatMap { old in next?.usage(since: old) }
       previousCPU = next
     } else { previousCPU = nil; value.cpu = nil }
-    if metrics.contains(.memory) { value.memory = MacMemory.read() }
-    if metrics.contains(.gpu) { value.gpu = MacHardware.gpuLoad() }
-    if metrics.contains(.disk) || metrics.contains(.available) {
-      if now - lastDisk > 4 { value.disk = MacCapacity.disk(); lastDisk = now }
-    }
+    value.memory = metrics.contains(.memory) ? MacMemory.read() : nil
+    value.gpu = metrics.contains(.gpu) ? MacHardware.gpuLoad() : nil
+    value.disk = metrics.isDisjoint(with: [.disk, .available]) ? nil : MacCapacity.disk()
     if !metrics.isDisjoint(with: [.network, .upload, .download]) {
       let next = MacNetworkCounters.read()
       value.traffic = previousTraffic.flatMap { old in next?.rate(since: old) }
@@ -80,10 +75,12 @@ final class MacSampler: MacSampling, @unchecked Sendable {
       value.traffic = nil
     }
     if metrics.contains(.temperature) || metrics.contains(.fan) {
-      if now - lastSensors > 3 { value.sensors = sensors.sample(); lastSensors = now }
-    } else if lastSensors.isFinite {
+      value.sensors = sensors.sample()
+      readingSensors = true
+    } else if readingSensors {
       sensors.close()
-      lastSensors = -.infinity
+      readingSensors = false
+      value.sensors = .init()
     }
     if let processOwners {
       value.apps = MacAppUsage.group(MacProcessInfo.sample(), apps: processOwners)
@@ -101,13 +98,15 @@ final class MacPerformance: ObservableObject {
   struct Demand: Equatable {
     var gauges: Set<MacGauge>
     var apps = false
+    var hardware = false
+    var networkApps = false
     static let panel = Self(gauges: Set(MacGauge.allCases), apps: true)
 
     static func forTool(_ tool: MacTool?) -> Self? {
       switch tool {
       case .monitor: return .panel
-      case .network: return .init(gauges: [.network])
-      case .hardware: return .init(gauges: [.temperature, .fan])
+      case .network: return .init(gauges: [.network], networkApps: true)
+      case .hardware: return .init(gauges: [.temperature, .fan, .disk], hardware: true)
       case .space: return .init(gauges: [.disk])
       default: return nil
       }
@@ -115,6 +114,7 @@ final class MacPerformance: ObservableObject {
   }
 
   @Published private(set) var snapshot = MacSnapshot()
+  let details = MacLiveDetails()
   @Published private(set) var releasing = false
   @Published private(set) var message = ""
   @Published private(set) var readyAt = Date.distantPast
@@ -126,6 +126,7 @@ final class MacPerformance: ObservableObject {
   private var timer: Timer?
   private var revision: UInt = 0
   private var collecting = false
+  private var refreshPending = false
   private var suspended = false
   private var lastApps: TimeInterval = -.infinity
   private var releaseJob: Task<Void, Never>?
@@ -159,13 +160,21 @@ final class MacPerformance: ObservableObject {
     message = ""
   }
 
-  @objc private func sleep() {
+  @objc nonisolated private func sleep() {
+    DispatchQueue.main.async { [weak self] in self?.suspend() }
+  }
+
+  private func suspend() {
     suspended = true
     releaseJob?.cancel()
     updateTimer()
   }
 
-  @objc private func wake() {
+  @objc nonisolated private func wake() {
+    DispatchQueue.main.async { [weak self] in self?.resume() }
+  }
+
+  private func resume() {
     suspended = false
     updateTimer()
   }
@@ -179,9 +188,12 @@ final class MacPerformance: ObservableObject {
   private func updateTimer() {
     revision &+= 1
     lastApps = -.infinity
+    details.observe(hardware: !suspended && subscribers.values.contains(where: \.hardware),
+                    network: !suspended && subscribers.values.contains(where: \.networkApps))
     if suspended || subscribers.isEmpty {
       timer?.invalidate()
       timer = nil
+      refreshPending = false
       snapshot = MacSnapshot()
       queue.async { [sampler] in sampler.reset() }
       return
@@ -205,12 +217,18 @@ final class MacPerformance: ObservableObject {
   }
 
   func sample(force: Bool = false) {
-    guard active, !collecting else { return }
+    guard active else { return }
+    details.sampleHardware()
+    guard !collecting else {
+      if force { refreshPending = true }
+      return
+    }
     let ticket = revision
     let metrics = Set(subscribers.values.flatMap(\.gauges))
     let include = needsProcesses
     let now = ProcessInfo.processInfo.systemUptime
-    let owners = include && (force || now - lastApps >= 2.5) ? MacAppUsage.applications() : nil
+    // Skip the extra CPU/network warm-up tick, not a regular one-second tick.
+    let owners = include && (force || now - lastApps >= 0.7) ? MacAppUsage.applications() : nil
     if owners != nil { lastApps = now }
     collecting = true
     queue.async { [weak self, sampler] in
@@ -218,8 +236,10 @@ final class MacPerformance: ObservableObject {
       DispatchQueue.main.async {
         guard let self else { return }
         self.collecting = false
+        let refresh = self.refreshPending
+        self.refreshPending = false
         if self.revision == ticket { self.snapshot = data }
-        else { self.sample() }
+        if self.revision != ticket || refresh { self.sample(force: refresh) }
       }
     }
   }

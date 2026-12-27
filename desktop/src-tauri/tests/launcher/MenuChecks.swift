@@ -87,6 +87,10 @@ func testMenuPanels(_ fixture: URL) async throws {
   }
   state.session.invoke("next")
   precondition(state.session.error.isEmpty && !state.session.busy)
+  state.query = "日历"
+  state.refreshForClockChange()
+  precondition(state.query == "日历" && state.selected == "provider-0" && state.session.content != nil)
+  state.query = ""
   state.activate(rows[2])
   precondition(state.selected == "provider-1" && state.session.content != nil && chosen.isEmpty)
   state.activate(rows[2])
@@ -96,6 +100,8 @@ func testMenuPanels(_ fixture: URL) async throws {
   }
   state.select("provider-2")
   precondition(state.session.busy)
+  state.refreshForClockChange()
+  precondition(state.session.busy && state.selected == "provider-2")
   state.select("provider-4")
   precondition(state.session.content != nil && state.session.name == "计算器")
   stale?(raw["first"])
@@ -112,7 +118,65 @@ func testMenuPanels(_ fixture: URL) async throws {
   precondition(state.selected == "provider-0")
   state.end()
   precondition(state.session.content == nil && state.session.request == nil && state.selected == nil)
+  try await checkHostActions(state, config, output)
   print("Menu bar · registered app previews, status formats, timer cadence, scoped actions, reload, late results and removal passed")
+}
+
+// Exercise the SwiftUI controls in an isolated menu. Not connected to NSApp.terminate.
+@MainActor
+private func checkHostActions(_ state: QuickMenuState, _ config: MenuPresentation, _ output: String?) async throws {
+  let monitor = MenuPresentation.Entry(id: MacTool.monitor.id, appId: MacTool.monitor.provider, name: "系统监控")
+  state.configure(MenuPresentation(panels: config.panels + [monitor], selected: config.selected,
+                                   icon: config.icon, titles: config.titles))
+  var chosen = [String]()
+  state.choose = { chosen.append($0) }
+  state.startCleanup = { chosen.append("scan") }
+  defer { state.end(); state.choose = nil; state.startCleanup = nil }
+  let modes: [(String, String?, CGSize)] = [
+    ("combined", nil, CGSize(width: 900, height: 600)),
+    ("compact", nil, CGSize(width: 324, height: 370)),
+    ("date", config.selected, CGSize(width: 424, height: 510)),
+    ("monitor", monitor.id, CGSize(width: 510, height: 380)),
+  ]
+  for (name, id, available) in modes {
+    state.begin(availableWidth: available.width, standalone: id)
+    state.refreshForClockChange()
+    precondition(state.standalone == id)
+    let host = NSHostingView(rootView: QuickMenu(state: state, available: available)
+      .environment(\.colorScheme, .light).background(Color.white))
+    let win = NSPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                      styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+    win.isReleasedWhenClosed = false
+    win.contentView = host
+    win.center()
+    win.orderFrontRegardless()
+    defer { win.close(); state.end() }
+    try await Task.sleep(nanoseconds: 170_000_000)
+    host.layoutSubtreeIfNeeded()
+    guard host.bounds.height <= available.height && host.bounds.width <= available.width else {
+      throw NSError(domain: "Menu outside available area: \(name) \(host.bounds)", code: 1)
+    }
+    if let output, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output)
+        .appendingPathComponent("actions-\(name).png"))
+    }
+    // Hit-test inside this panel only. No event tap or system-wide mouse events.
+    let footerWidth: CGFloat = name == "combined" ? 300 : host.bounds.width
+    for command in (name == "monitor" ? ["scan", "show", "quit"] : ["show", "quit"]) {
+      chosen = []
+      let point = NSPoint(x: command == "show" ? 62 : footerWidth - 62, y: command == "scan" ? host.bounds.height - 33 : 24)
+      for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+        let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        win.sendEvent(event)
+      }
+      try await Task.sleep(nanoseconds: 60_000_000)
+      guard chosen == [command] else { throw NSError(domain: "Missing menu control \(name) / \(command)", code: 2) }
+    }
+  }
+  print("Menu bar · cleanup scan pressed in monitor, Open and Quit pressed in combined, narrow, date and monitor panels")
 }
 
 // Render the actual SwiftUI tree. Checking that content != nil alone would miss

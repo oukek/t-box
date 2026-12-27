@@ -38,12 +38,20 @@ extension MacToolChecks {
         arguments: ["scope": scope], in: nil, contentWorld: .page)
     }
     try await load("localhost")
+    let now = Date()
+    precondition(AutomaticUpdates.idle(visible: false, minimized: false, inactiveSince: nil))
+    precondition(AutomaticUpdates.idle(visible: true, minimized: true, inactiveSince: nil))
+    precondition(!AutomaticUpdates.idle(visible: true, minimized: false, inactiveSince: nil))
+    precondition(AutomaticUpdates.idle(visible: true, minimized: false, inactiveSince: now.addingTimeInterval(-300), now: now))
     let verified = try await invoke("""
       window.pressureEvents = 0
       window.addEventListener("ark-memory-pressure", () => window.pressureEvents++)
       const owner = "test:" + scope
-      const sync = {method: "sync", owner, scope, enabled: false, keys: {}, rows: [], additional: []}
+      const sync = {method: "sync", owner, scope, enabled: true, keys: {}, rows: [], additional: []}
       await call(sync)
+      if ((await call({method:"automaticUpdates"})).enabled) return false
+      if (!(await call({method:"automaticUpdates", enabled:true})).enabled) return false
+      if (!(await call({method:"automaticUpdates"})).enabled) return false
       const rows = await call({method: "commands", scope})
       const launcher = rows.find(row => row.id === "launcher")
       if (launcher?.defaultKey !== "Ctrl+Space" || typeof launcher.systemUsesDefaultKey !== "boolean") return false
@@ -65,6 +73,17 @@ extension MacToolChecks {
       return tools.length === 14 && tools.some(tool => tool.id === "machine:finder" && tool.nativeMenu) && await call({method:"macTools", scope})
       """)
     precondition(verified as? Bool == true)
+    let main = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 580), styleMask: [.titled], backing: .buffered, defer: false)
+    main.contentView = shell
+    precondition(!arkAllowAutomaticUpdate())
+    tools.window?.orderOut(nil)
+    precondition(arkAllowAutomaticUpdate())
+    center.island.model.draftNote = ["note": "未保存"]
+    precondition(!arkAllowAutomaticUpdate())
+    center.island.model.draftNote = nil
+    let disabled = try await invoke("return (await call({method:'automaticUpdates',enabled:false})).enabled")
+    precondition(disabled as? Bool == false && !arkAllowAutomaticUpdate())
+    tools.window?.orderFrontRegardless()
     let toolWindow = NSApp.windows.first { $0.title == "方舟 · Mac 工具" && $0.isVisible }
     precondition(toolWindow != nil)
     let unsolicited = try await invoke("return window.pressureEvents")
@@ -76,6 +95,25 @@ extension MacToolChecks {
     precondition(trims as? Int == 1 && tools.performance.message.contains("仅回收方舟缓存"))
     let displayed = try await invoke("return await call({method:'macPermissions', scope})")
     precondition(displayed as? Bool == true && tools.page == .permissions && tools.window === toolWindow)
+    tools.review.areas = [.log]
+    center.menu.openMonitorTool(.clean)
+    precondition(tools.page == .clean && tools.window === toolWindow)
+    guard case .cleanup(let areas) = tools.review.request, areas == [.log] else {
+      preconditionFailure("Menu cleanup must start the configured review")
+    }
+    try await until("Read-only cleanup review") { tools.review.progress == nil }
+    precondition(tools.review.report != nil && tools.review.sheet == nil)
+    center.island.model.startCleanup?()
+    precondition(tools.review.progress == nil && tools.review.report != nil)
+    center.menu.openMonitorTool(.clean)
+    precondition(tools.review.progress == nil && tools.review.report != nil && tools.review.sheet == nil)
+    tools.review.reset()
+    center.island.model.startCleanup?()
+    guard case .cleanup(let islandAreas) = tools.review.request, islandAreas == [.log] else {
+      preconditionFailure("Island cleanup must start the same configured review")
+    }
+    try await until("Island cleanup review") { tools.review.progress == nil }
+    precondition(tools.review.report != nil && tools.review.sheet == nil)
     let switched = try await invoke("""
       const different = "00000000-0000-4000-8000-000000000001"
       await call({method:"sync", owner:"next:"+scope, scope:different, enabled:false, keys:{}, rows:[]})

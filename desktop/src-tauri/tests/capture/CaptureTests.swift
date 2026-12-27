@@ -28,6 +28,7 @@ enum CaptureTests {
       return
     }
     _ = NSApplication.shared
+    if CommandLine.arguments.contains("--benchmark-ocr") { await compareRecognition() }
     let fixture = CommandLine.arguments.firstIndex(of: "--fixture").map { URL(fileURLWithPath: CommandLine.arguments[$0 + 1]) }
     if let i = CommandLine.arguments.firstIndex(of: "--probe") {
       let duration = CommandLine.arguments.firstIndex(of: "--duration").flatMap { Int(CommandLine.arguments[$0 + 1]) } ?? 0
@@ -55,6 +56,7 @@ enum CaptureTests {
     if #available(macOS 12.3, *) { try await checkMicrophoneAccess() }
     if #available(macOS 12.3, *), CommandLine.arguments.contains("--own-window") { try await checkScreen() }
     await Task.detached { checkVision() }.value
+    await checkRecognitionReuse()
     if let i = CommandLine.arguments.firstIndex(of: "--movies") {
       let directory = URL(fileURLWithPath: CommandLine.arguments[i + 1])
       try await checkMovies(directory)

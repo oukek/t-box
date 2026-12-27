@@ -40,9 +40,14 @@ struct IslandGeometry: Equatable {
 
   // Keep layout and drop coordinates below the camera. Only the visible
   // surface extends to the top of this display, including the menu bar.
-  func panelFrame(_ page: IslandPage) -> CGRect {
+  func panelFrame(_ page: IslandPage, layout dashboard: IslandLayout? = nil) -> CGRect {
     guard page != .rest else { return .zero }
-    let layout = frame(page.size)
+    var size = page.size
+    if page == .home, let dashboard {
+      size = dashboard.size
+      size.width += 2 * IslandPage.shoulder
+    }
+    let layout = frame(size)
     return CGRect(x: layout.minX, y: layout.minY, width: layout.width, height: screen.maxY - layout.minY)
   }
 
@@ -73,6 +78,8 @@ struct IslandGeometry: Equatable {
 enum IslandPage: Equatable {
   case rest, glance, home, edit, drop, alert, detail(String)
 
+  var isDetail: Bool { if case .detail = self { return true }; return false }
+
   // Reserve the two flared corners outside the interactive content.
   static let shoulder: CGFloat = 14
   var size: CGSize {
@@ -86,13 +93,14 @@ enum IslandPage: Equatable {
     case .rest: return .zero
     case .glance: return CGSize(width: 366, height: 48)
     case .home: return CGSize(width: 896, height: 340)
-    case .edit: return CGSize(width: 686, height: 440)
+    case .edit: return CGSize(width: 1080, height: CGFloat.greatestFiniteMagnitude)
     case .drop: return CGSize(width: 568, height: 180)
     case .alert: return CGSize(width: 472, height: 82)
     case .detail(let key):
       switch key {
+      case "native.translate", "native.workspace", "native.mirror", "native.developer": return CGSize(width: 612, height: 494)
       case "monitor": return CGSize(width: 606, height: 500)
-      case "tray": return CGSize(width: 568, height: 296)
+      case "tray": return CGSize(width: 664, height: 335)
       case "clipboard": return CGSize(width: 664, height: 388)
       case "prompter", "camera": return CGSize(width: 576, height: 384)
       case "music": return CGSize(width: 528, height: 370)

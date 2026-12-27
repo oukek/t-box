@@ -34,3 +34,7 @@ JS、TS、Python 使用 `ark.utf8Length(value)` 检查 UTF-8 字节数，Rust �
 | get | 指定 HTTPS URL，用户逐次确认，正文经 context.data 返回 | network.get |
 
 网络和文件限 32 KiB UTF-8 文本。网络需清单 `domains` 精确列出小写域名，仅默认 HTTPS 端口，无重定向。点击前后处理好权限缺失或用户取消。只有宿主可以执行系统操作。
+
+### 灵动岛
+
+JS、Python 和 Rust 的 plugin.json 可选顶层字段 `"island":{"label":"文本工具","accepts":["text"],"mini":{"text":"Aa","effect":"spark"}}`。label 限 20 个 UTF-16 单元。accepts 可省略，可用 text、url、formula、json、color、timestamp，不可重复。mini 可省略，text 最长 4 个 UTF-16 单元，progress 为可选整数 0–100，effect 可选 spark 或 pulse。使用已有 search 和 onAction 契约。安装并启用后，用户在灵动岛模块库添加卡片。紧凑卡片优先使用声明式 UI，HTML 只在详情显示。未选择接收方时插件不能读取拖放或剪贴板内容，用户明确投递的文本作为 query。不要在首次渲染时写入、发送或执行外部操作。插件停用、权限变化、收起面板和切换账号后旧回调失效。

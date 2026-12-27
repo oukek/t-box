@@ -14,6 +14,8 @@ final class IslandController: NSObject {
   private var leave: DispatchWorkItem?
   private var alert: DispatchWorkItem?
   private var checkSpace: DispatchWorkItem?
+  private var click: DispatchWorkItem?
+  private var lastScroll: TimeInterval = 0
   private var held = false
   private var fullScreen = false
   private var recentering = false
@@ -48,6 +50,7 @@ final class IslandController: NSObject {
 
   func select(_ owner: String) {
     guard !owner.isEmpty else { reset(); return }
+    model.extensions.frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     model.select(owner)
     updateEnvironment()
   }
@@ -74,7 +77,11 @@ final class IslandController: NSObject {
     center.addObserver(self, selector: #selector(displayChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
     center.addObserver(self, selector: #selector(environment(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
     center.addObserver(self, selector: #selector(environment(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
+    for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+      center.addObserver(self, selector: #selector(displayChanged), name: name, object: nil)
+    }
     let workspace = NSWorkspace.shared.notificationCenter
+    workspace.addObserver(self, selector: #selector(displayChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
                  NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
                  NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
@@ -85,9 +92,28 @@ final class IslandController: NSObject {
       DistributedNotificationCenter.default().addObserver(self, selector: #selector(environment(_:)), name: .init(name), object: nil)
     }
   }
-  @objc private func displayChanged() { updateEnvironment() }
-  @objc private func environment(_ notification: Notification) {
-    switch notification.name {
+  // Thermal, power, and workspace notifications can arrive off the main
+  // thread. Menu tracking on main must still suppress the panel synchronously.
+  @objc nonisolated private func displayChanged() {
+    if Thread.isMainThread { MainActor.assumeIsolated { updateEnvironment() } }
+    else { DispatchQueue.main.async { [weak self] in self?.updateEnvironment() } }
+  }
+
+  @objc nonisolated private func environment(_ notification: Notification) {
+    let name = notification.name
+    if Thread.isMainThread {
+      MainActor.assumeIsolated {
+        environmentChanged(name, app: notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+      }
+    } else {
+      DispatchQueue.main.async { [weak self] in
+        self?.environmentChanged(name, app: name == NSWorkspace.didActivateApplicationNotification ? NSWorkspace.shared.frontmostApplication : nil)
+      }
+    }
+  }
+
+  private func environmentChanged(_ name: Notification.Name, app: NSRunningApplication?) {
+    switch name {
     case .init("com.apple.screenIsLocked"): suppress(.locked, true)
     case .init("com.apple.screenIsUnlocked"): suppress(.locked, false)
     case NSWorkspace.willSleepNotification: suppress(.sleeping, true)
@@ -100,7 +126,11 @@ final class IslandController: NSObject {
       if !held && !model.page.pinned { suppress(.menu, true) }
     case NSMenu.didEndTrackingNotification: suppress(.menu, false)
     case NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification:
-      if notification.name == NSWorkspace.activeSpaceDidChangeNotification { suppress(.changingSpace, true) }
+      if let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+        model.extensions.frontmost = app.bundleIdentifier
+        if model.page == .home || model.page == .edit || model.page.pinned { model.refreshOverview(); model.objectWillChange.send() }
+      }
+      if name == NSWorkspace.activeSpaceDidChangeNotification { suppress(.changingSpace, true) }
       checkSpace?.cancel()
       let job = DispatchWorkItem { [weak self] in
         guard let self else { return }
@@ -133,6 +163,7 @@ final class IslandController: NSObject {
       disposeWindows()
       return
     }
+    model.maximumHeight = next.cutout.minY - next.screen.minY - 24
     model.setAvailable(true)
     if !model.preferences.enabled && model.page != .edit { disposeWindows(); return }
     if surfaces == nil {
@@ -170,6 +201,7 @@ final class IslandController: NSObject {
     surfaces = nil
   }
   private func cancelWaits() {
+    click?.cancel(); click = nil
     hover?.cancel(); hover = nil
     leave?.cancel(); leave = nil
     alert?.cancel(); alert = nil
@@ -190,6 +222,7 @@ final class IslandController: NSObject {
 
   private func wire(_ windows: IslandSurfaces) {
     model.files.anchor = windows.content
+    model.extensions.window = windows.body
     windows.body.escape = { [weak self] in self?.model.back() }
     windows.body.specialKey = { [weak self] event in
       guard let self else { return false }
@@ -213,6 +246,22 @@ final class IslandController: NSObject {
         guard let self, let window, !self.held else { return false }
         let onCrown = window === self.surfaces?.cap ||
           (window === self.surfaces?.body && event.locationInWindow.y >= window.frame.height - (self.geometry?.cutout.height ?? 0))
+        if onCrown && event.type == .scrollWheel {
+          guard event.momentumPhase.isEmpty, event.timestamp - self.lastScroll > 0.18 else { return true }
+          let horizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+          let shift = event.modifierFlags.contains(.shift)
+          let direction = horizontal ? (event.scrollingDeltaX > 0 ? "left" : "right") :
+            (event.scrollingDeltaY > 0 ? (shift ? "shiftUp" : "up") : (shift ? "shiftDown" : "down"))
+          if self.model.gesture(direction) { self.lastScroll = event.timestamp; return true }
+        }
+        if onCrown && event.type == .leftMouseDown && self.model.preferences.scenes?.gestures["double"] != nil {
+          self.click?.cancel()
+          if event.clickCount == 2 && self.model.gesture("double") { return true }
+          let work = DispatchWorkItem { [weak self] in self?.toggle() }
+          self.click = work
+          DispatchQueue.main.asyncAfter(deadline:.now() + NSEvent.doubleClickInterval,execute:work)
+          return true
+        }
         if event.type == .rightMouseDown && (!self.model.page.pinned || onCrown || self.model.page == .home) {
           self.model.move(.edit)
           return true
@@ -239,6 +288,13 @@ final class IslandController: NSObject {
       area.pointer = { [weak self] inside in self?.pointer(inside) }
       area.dragging = { [weak self] location, entering in self?.drag(location, entering: entering) }
       area.exited = { [weak self] in self?.dragExit() }
+      area.textMode = { [weak self] value in
+        if self?.model.textDrag != value { self?.model.textDrag = value }
+      }
+      area.textDropped = { [weak self] value, target in
+        self?.leave?.cancel()
+        self?.model.receiveText(value, target: target)
+      }
       area.dropped = { [weak self] files, target in
         self?.leave?.cancel()
         self?.model.drop(files, at: target)
@@ -248,11 +304,12 @@ final class IslandController: NSObject {
 
   func pointer(_ inside: Bool) {
     guard !held, model.usable, !model.pinned else { return }
-    hover?.cancel()
-    leave?.cancel()
+    hover?.cancel(); hover = nil
+    leave?.cancel(); leave = nil
     if inside {
       guard model.preferences.hover, model.page == .rest, NSEvent.pressedMouseButtons == 0 else { return }
       let task = DispatchWorkItem { [weak self] in
+        self?.hover = nil
         guard let self, self.model.page == .rest, self.model.usable, NSEvent.pressedMouseButtons == 0,
           self.surfaces?.contains(self.pointerLocation()) == true else { return }
         self.model.move(.glance)
@@ -261,6 +318,7 @@ final class IslandController: NSObject {
       DispatchQueue.main.asyncAfter(deadline: .now() + Double(model.preferences.hoverDelay) / 1000, execute: task)
     } else if model.page == .glance {
       let task = DispatchWorkItem { [weak self] in
+        self?.leave = nil
         guard let self, self.model.page == .glance, self.surfaces?.contains(self.pointerLocation()) == false else { return }
         self.model.move(.rest)
       }
@@ -290,8 +348,15 @@ extension IslandController {
     var previousDrag = NSPasteboard(name: .drag).changeCount
     let observe: (NSEvent) -> Void = { [weak self] event in
       guard let self, !self.held, let screens = self.surfaces else { return }
-      let mouse = NSEvent.mouseLocation
+      let mouse = self.pointerLocation()
       switch event.type {
+      case .mouseMoved:
+        // AppKit may skip mouseEntered at the camera or on the last screen pixel.
+        guard self.model.page == .rest || self.model.page == .glance else { return }
+        let inside = screens.contains(mouse)
+        if inside && self.model.page == .rest && self.hover == nil { self.pointer(true) }
+        if !inside && (self.hover != nil || (self.model.page == .glance && self.leave == nil)) { self.pointer(false) }
+        if inside && self.leave != nil { self.pointer(true) }
       case .leftMouseDragged:
         if self.model.page == .drop {
           if !screens.contains(mouse, margin: 12) { self.dragExit() }
@@ -299,7 +364,8 @@ extension IslandController {
         }
         guard self.model.usable, self.geometry?.cutout.insetBy(dx: -24, dy: -18).contains(mouse) == true else { return }
         let board = NSPasteboard(name: .drag)
-        guard board.changeCount != previousDrag, board.availableType(from: [.fileURL]) != nil else { return }
+        guard board.changeCount != previousDrag, let kind = board.availableType(from: [.fileURL,.URL,.string]) else { return }
+        self.model.textDrag = kind != .fileURL
         _ = self.drag(mouse, entering: true)
       case .leftMouseUp:
         if self.model.page == .drop { self.dragExit() }
@@ -310,7 +376,7 @@ extension IslandController {
         }
       }
     }
-    let events = taps.union([.leftMouseDragged, .leftMouseUp])
+    let events = taps.union([.leftMouseDragged, .leftMouseUp, .mouseMoved])
     if let token = NSEvent.addGlobalMonitorForEvents(matching: events, handler: observe) { monitors.append(token) }
     if let token = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in observe(event); return event }) {
       monitors.append(token)

@@ -4,6 +4,7 @@ import SwiftUI
 struct IslandForecast: View {
   @ObservedObject var weather: IslandWeather
   var compact = false
+  var animate = false
   @State private var query = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -30,7 +31,7 @@ struct IslandForecast: View {
         }
       } else if let observation = weather.weather {
         HStack(spacing: 13) {
-          Image(systemName: observation.description.1).symbolRenderingMode(.multicolor).font(.system(size: compact ? 25 : 42))
+          IslandSky(symbol: observation.description.1, active: animate, size: compact ? 25 : 42)
           VStack(alignment: .leading, spacing: 5) {
             Text(observation.city.name + " · " + observation.description.0).lineLimit(1)
             Text("\(Int(observation.value.rounded()))°").font(.system(size: compact ? 30 : 42, weight: .light)).monospacedDigit()

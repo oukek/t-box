@@ -179,6 +179,16 @@ test('joint release verifies exact core version and cannot reuse a UI-only candi
   }
 })
 
+test('preview workspaces cannot submit or reuse a publishing confirmation', async () => {
+  const { assertReleaseSource, planKey } = await import('./local-release-plan.mjs')
+  const plan = { branch: 'main', ui: '1.2.3', deployApi: false, applications: {}, notes: '测试更新' }
+  const preview = { ...plan, previewOnly: true }
+  assert.equal(planKey(plan), planKey({ ...plan, previewOnly: false }))
+  assert.notEqual(planKey(plan), planKey(preview))
+  assert.throws(() => assertReleaseSource(preview), /仅供预览/)
+  assert.doesNotThrow(() => assertReleaseSource(plan))
+})
+
 test('first application release registers its backend before importing the OSS build', async () => {
   const { releaseGraph } = await import('./local-release-graph.mjs')
   const steps = [{ key: 'moments', kind: 'app' }, { key: 'api', kind: 'api' }, { key: 'ui', kind: 'ui' }]

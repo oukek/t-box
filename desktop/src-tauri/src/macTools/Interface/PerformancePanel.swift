@@ -78,9 +78,15 @@ struct MacPerformancePanel: View {
   private var value: MacSnapshot { monitor.snapshot }
 
   var body: some View {
+    GeometryReader { viewport in
+      panel(width: viewport.size.width)
+    }
+  }
+
+  private func panel(width: CGFloat) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
-        memory
+        memory(width: width)
         sensors
         HStack(spacing: 14) {
           Button { open(.network) } label: { MacTrafficLine(value: value) }
@@ -117,27 +123,37 @@ struct MacPerformancePanel: View {
       }
   }
 
-  private var memory: some View {
-    VStack(alignment: .leading, spacing: 9) {
+  private func memory(width: CGFloat) -> some View {
+    let capacity = value.memory.map {
+      MacUnits.size($0.ram.used, binary: true) + " / " + MacUnits.size($0.ram.total, binary: true)
+    }
+    return VStack(alignment: .leading, spacing: 9) {
       HStack(spacing: 8) {
         VStack(alignment: .leading, spacing: 4) {
           HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("内存").font(.system(size: 13, weight: .semibold))
             Text(MacUnits.percent(value.memory?.ram.percent)).font(.system(size: 21, weight: .bold, design: .rounded))
-            if let m = value.memory {
-              Text(MacUnits.size(m.ram.used, binary: true) + " / " + MacUnits.size(m.ram.total, binary: true))
+            if let capacity, !compact || width >= 460 {
+              Text(capacity)
                 .font(.system(size: 11.5)).lineLimit(1).minimumScaleFactor(0.75).foregroundColor(.secondary)
             }
-          }.monospacedDigit()
+          }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
           Text("内存压力 " + (value.memory?.state ?? "采样中")).font(.system(size: 11.5))
             .foregroundColor(value.memory?.pressure == 1 ? LauncherStyle.accent : .secondary)
-        }
+            .lineLimit(1).minimumScaleFactor(0.8)
+        }.help(capacity ?? "内存采样中")
         Spacer(minLength: 0)
         let remaining = max(0, Int(ceil(monitor.readyAt.timeIntervalSinceNow)))
         Button { monitor.releaseMemory() } label: {
           Label(monitor.releasing ? "释放中…" : remaining > 0 ? "\(remaining) 秒" : "释放内存", systemImage: "sparkles")
-        }.buttonStyle(LauncherButtonStyle(primary: true)).disabled(monitor.releasing || remaining > 0)
+        }.buttonStyle(LauncherButtonStyle(primary: true)).fixedSize().disabled(monitor.releasing || remaining > 0)
           .help("短时申请并归还内存，促使系统回收可释放缓存。不会关闭应用。")
+        if compact {
+          Button { open(.clean) } label: {
+            Label("清理垃圾", systemImage: "trash")
+          }.buttonStyle(LauncherButtonStyle()).fixedSize()
+            .help("扫描所选范围，确认后才会移到废纸篓")
+        }
       }
       MacTrack(percent: value.memory?.ram.percent, color: (value.memory?.pressure ?? 1) > 1 ? .orange : LauncherStyle.accent)
     }
@@ -162,11 +178,11 @@ struct MacPerformancePanel: View {
       HStack {
         Text("磁盘").foregroundColor(.secondary)
         Spacer(minLength: 3)
-        Text("已用 " + MacUnits.percent(value.disk?.percent))
+        Text("已用 " + MacUnits.diskPercent(value.disk?.percent)).monospacedDigit()
       }.font(.system(size: 11.5))
       MacTrack(percent: value.disk?.percent, color: .blue)
-      Text("可用 " + (value.disk.map { MacUnits.size($0.free) } ?? "—")).font(.system(size: 12, weight: .medium))
-    }
+      Text("可用 " + (value.disk?.freeLabel ?? "—")).font(.system(size: 12, weight: .medium)).monospacedDigit()
+    }.help(value.disk?.availability ?? "磁盘空间")
   }
 
   @ViewBuilder private var processes: some View {
@@ -174,8 +190,6 @@ struct MacPerformancePanel: View {
       Text("内存占用排名").font(.system(size: 13, weight: .semibold))
       Spacer()
       if compact {
-        Button("智能清理") { open(.clean) }.buttonStyle(.plain).foregroundColor(LauncherStyle.accent)
-        Divider().frame(height: 12)
         Button("查看全部") { open(.monitor) }.buttonStyle(.plain).foregroundColor(LauncherStyle.accent)
       } else {
         MacFilter(prompt: "搜索应用或进程", text: $query).frame(maxWidth: 220)

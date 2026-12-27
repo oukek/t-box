@@ -40,7 +40,7 @@ enum MenuBarReadout: Equatable {
     case .memory: self = .text("内存 " + MacUnits.percent(snapshot.memory?.ram.percent), reserve: "内存 100%")
     case .cpu: self = .text("CPU " + MacUnits.percent(snapshot.cpu), reserve: "CPU 100%")
     case .gpu: self = .text("GPU " + MacUnits.percent(snapshot.gpu), reserve: "GPU 100%")
-    case .disk: self = .text("磁盘 " + MacUnits.percent(snapshot.disk?.percent), reserve: "磁盘 100%")
+    case .disk: self = .text("磁盘 " + MacUnits.diskPercent(snapshot.disk?.percent), reserve: "磁盘 100.0%")
     case .fan:
       let rpm = snapshot.sensors.fans.max().map(String.init) ?? "—"
       self = .text(snapshot.sensors.fanless ? "无风扇" : rpm + "rpm", reserve: "88888rpm")
@@ -48,7 +48,7 @@ enum MenuBarReadout: Equatable {
       let degrees = snapshot.sensors.cpu.map { String(Int($0.rounded())) } ?? "—"
       self = .text(degrees + "°C", reserve: "888°C")
     case .available:
-      self = .text("余 " + (snapshot.disk.map { MacUnits.size($0.free, compact: true) } ?? "—"), reserve: "余 8888M")
+      self = .text("余 " + (snapshot.disk.map { MacUnits.diskSize($0.free, compact: true) } ?? "—"), reserve: "余 8888.8G")
     }
   }
 

@@ -31,6 +31,11 @@ struct MacToolsRegression {
     try await MacToolChecks.reclaim()
     try await MacToolChecks.panel()
     if CommandLine.arguments.contains("--windows") { try await MacToolChecks.integration() }
+    if CommandLine.arguments.contains("--live") {
+      try await MacToolChecks.liveCatalog()
+      try await MacToolChecks.liveSpace()
+      try await MacToolChecks.liveDetails()
+    }
     #if MAC_TOOLS_BRIDGE
     try await MacToolChecks.bridge()
     #endif

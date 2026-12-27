@@ -18,6 +18,24 @@ export function object(value) {
 }
 export function validateManifest(m) {
   ensure(object(m), 'plugin.json 需要是对象')
+  if (m.island !== undefined) {
+    ensure(object(m.island), 'island 需要是对象')
+    ensure(Object.keys(m.island).every((key) => ['label', 'accepts', 'mini'].includes(key)), 'island 包含不支持的字段')
+    ensure(
+      typeof m.island.label === 'string' && m.island.label.trim() && m.island.label.length <= 20 && !/[\r\n]/.test(m.island.label),
+      'island.label 需要 1 至 20 个字符',
+    )
+    const mini = m.island.mini
+    if (mini !== undefined) {
+      ensure(object(mini) && Object.keys(mini).every((key) => ['text', 'effect', 'progress'].includes(key)) &&
+        typeof mini.text === 'string' && mini.text.trim() && mini.text.length <= 4 && !/[\r\n]/.test(mini.text) &&
+        (mini.effect === undefined || ['pulse', 'spark'].includes(mini.effect)) &&
+        (mini.progress === undefined || (Number.isInteger(mini.progress) && mini.progress >= 0 && mini.progress <= 100)), '无效的灵动岛迷你活动')
+    }
+    const types = m.island.accepts ?? []
+    ensure(Array.isArray(types) && types.length <= 6 && new Set(types).size === types.length &&
+      types.every((type) => ['text', 'url', 'formula', 'json', 'color', 'timestamp'].includes(type)), '无效的灵动岛投递类型')
+  }
   ensure(m.previewOnSelect === undefined || typeof m.previewOnSelect === 'boolean', 'previewOnSelect 必须为布尔值')
   ensure(typeof m.id === 'string' && /^[a-z][a-z0-9.-]{1,63}$/.test(m.id), '插件 id 为 2 至 64 位，必须以小写字母开头，只用小写字母、数字、点和连字符')
   ensure(typeof m.name === 'string' && m.name.trim() && !/[\r\n]/.test(m.name) && [...m.name].length <= 48, 'name 需要是 1 至 48 个字符的单行名称')

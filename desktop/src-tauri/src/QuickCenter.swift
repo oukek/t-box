@@ -18,7 +18,8 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   let panels = QuickPanels()
   private let keys = GlobalKeys()
   private let macTools: MacToolsHub
-  private lazy var menu = QuickMenuState(performance: macTools.performance)
+  private let updates: AutomaticUpdates
+  private(set) lazy var menu = QuickMenuState(performance: macTools.performance)
   private var commands: [QuickRow] = []
   private var revision = 0
   private let launcher = LauncherController()
@@ -33,7 +34,15 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
   init(_ shell: WKWebView, macTools tools: MacToolsHub? = nil) {
     macTools = tools ?? MacToolsHub()
     self.shell = shell
+    updates = AutomaticUpdates(shell: shell)
+    if CaptureShortcut.supported {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled, ProcessInfo.processInfo.thermalState.rawValue < 2 else { return }
+        ScreenRecognition.warmUp()
+      }
+    }
     super.init()
+    updates.safeToRestart = { [weak self] in self?.canRestart == true }
     macTools.finder.start()
     panels.event = { [weak self] id, token in self?.deliver(id, token: token) }
     if let window = shell.window {
@@ -43,15 +52,17 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     status.toggle = { [weak self] button, entry, rect in self?.toggleMenu(button, entry: entry, rect: rect) }
     enableStatus(true)
     shell.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arkQuick")
-    NotificationCenter.default.addObserver(self, selector: #selector(dayChanged),
-      name: .NSCalendarDayChanged, object: nil)
-    for name in [NSNotification.Name.NSSystemTimeZoneDidChange, NSNotification.Name.NSSystemClockDidChange] {
-      NotificationCenter.default.addObserver(self, selector: #selector(dayChanged), name: name, object: nil)
+    for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange] {
+      NotificationCenter.default.addObserver(self, selector: #selector(clockChanged(_:)), name: name, object: nil)
     }
     popover.delegate = self
     popover.behavior = .transient
     popover.animates = false
+    island.model.extensions.plugins = launcher.plugins
+    island.model.extensions.combine = { [weak self] urls in self?.capture.combine(urls) }
+    island.model.extensions.editImage = { [weak self] data, text in self?.capture.edit(data, recognize: text) }
     launcher.plugins.onChange = { [weak self] in
+      self?.island.model.reloadExtensions()
       self?.launcher.refreshPlugins()
       self?.shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:commands-changed'))")
     }
@@ -59,7 +70,10 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     launcher.choose = { [weak self] id in self?.select(id) }
     launcher.visibilityChanged = { [weak self] visible in self?.island.suppress(.launcher, visible) }
     launcher.results.performance = macTools.performance
-    launcher.results.openTool = { [weak self] destination in self?.select(destination.id) }
+    launcher.results.openTool = { [weak self] destination in
+      if destination == .clean { self?.startCleanup() }
+      else { self?.select(destination.id) }
+    }
     macTools.performance.trimLocal = { [weak self] in
       self?.launcher.results.invalidateIcons()
       self?.shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark-memory-pressure'))")
@@ -104,6 +118,9 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       self.island.close()
       self.macTools.finder.submit(request)
     }
+    island.model.extensions.translation = capture.translation
+    island.model.startCleanup = { [weak self] in self?.startCleanup() }
+    menu.startCleanup = { [weak self] in self?.startCleanup() }
     island.model.choose = { [weak self] id in self?.select(id) }
     island.model.showHost = { [weak self] in self?.show() }
     macTools.islandSupported = island.supported
@@ -122,6 +139,22 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     menu.session.close = { [weak self] _ in self?.popover.close() }
     menu.choose = { [weak self] id in self?.select(id) }
     keys.invoke = { [weak self] id in self?.select(id) }
+  }
+
+  private func startCleanup() {
+    guard !scope.isEmpty else { return }
+    select(MacTool.clean.id)
+    macTools.scanCleanupIfIdle()
+  }
+
+  private var canRestart: Bool {
+    guard !scope.isEmpty, !popover.isShown, !panels.hasOpenPanels, NSApp.modalWindow == nil,
+      capture.activity == nil, capture.screenTask == nil, capture.countdown == nil,
+      capture.editors.isEmpty, capture.savePanel == nil, capture.pins.isEmpty,
+      island.model.page == .rest, island.model.draftNote == nil, !island.model.transaction,
+      !island.model.files.busy, !macTools.review.working, macTools.review.progress == nil,
+      !macTools.photos.removing, !macTools.performance.releasing else { return false }
+    return !NSApp.windows.contains { $0 !== shell?.window && $0.canBecomeKey && ($0.isVisible || $0.isMiniaturized) }
   }
 
   func reset(reloading: Bool = false) {
@@ -150,16 +183,18 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
     status.apply(menu.presentation, enabled: enabled)
   }
 
-  @objc private func dayChanged() {
+  // Foundation posts its midnight notification from a worker queue. Objective-C
+  // selectors don't hop to the main actor, even on a @MainActor class.
+  @objc nonisolated private func clockChanged(_ notification: Notification) {
+    DispatchQueue.main.async { [weak self] in self?.dayChanged() }
+  }
+
+  private func dayChanged() {
     guard !scope.isEmpty else { return }
     status.apply(menu.presentation, enabled: statusEnabled, force: true)
     island.model.refresh()
     shell?.evaluateJavaScript("window.dispatchEvent(new Event('ark:day-changed'))")
-    if popover.isShown {
-      let selected = menu.standalone
-      menu.end()
-      menu.begin(standalone: selected)
-    }
+    menu.refreshForClockChange()
     launcher.update(commands, revision: revision)
     panels.refresh(icon)
   }
@@ -266,6 +301,10 @@ final class QuickCenter: NSObject, WKScriptMessageHandlerWithReply, NSWindowDele
       origin.host == "localhost", origin.port == 0, let data = message.body as? [String: Any],
       let method = data["method"] as? String else { replyHandler(nil, "无效来源"); return }
     switch method {
+    case "automaticUpdates":
+      if let enabled = data["enabled"] as? Bool { updates.setEnabled(enabled) }
+      replyHandler(["enabled": updates.enabled, "idle": updates.permitted], nil)
+      return
     case "chrome":
       guard let chrome else { replyHandler(false, nil); return }
       if let width = data["width"] as? CGFloat, let height = data["height"] as? CGFloat,

@@ -4,8 +4,9 @@ import type { DesktopOffer, DesktopProgress } from './desktopTransfer'
 import { compareSystemVersions } from '@t-box/app-contracts'
 import { Modal } from '@t-box/ui-kit'
 import ProgressBar from '@t-box/ui-kit/ProgressBar.vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { activateRelease } from './activate'
+import { automaticUpdateReady, automaticUpdates, loadAutomaticUpdates } from './automaticUpdates'
 import { desktopChecks } from './desktopCheck'
 import { readTransfer, startupTransfer } from './desktopTransfer'
 import MacDownloads from './MacDownloads.vue'
@@ -88,14 +89,22 @@ async function recoverTransfer() {
 let ready = false
 let offline = navigator.onLine === false
 let reconnected = false
+let waitingForIdle = false
+const canCheck = () => !document.hidden || automaticUpdates.value === true
 const checks = desktopChecks(async (manual) => {
   const started = closeCount
   checking.value = true
   error.value = ''
   try {
+    const unattended = () => automaticUpdates.value && !manual() && !systemVersionOpen.value && mounted && !offline && started === closeCount
+    // A manual request can join the check while the native idle query is pending.
+    if (waitingForIdle && unattended() && !await automaticUpdateReady() && unattended()) {
+      return 'waiting' as const
+    }
+    waitingForIdle = false
     const { invoke } = await import('@tauri-apps/api/core')
     const result = await invoke<DesktopOffer | undefined>('check_system', { key: window.__TBOX_DESKTOP_KEY__, ui: runningVersion })
-    if (!mounted || offline) {
+    if (!mounted || offline || (!manual() && !canCheck())) {
       return false
     }
     offer.value = result
@@ -105,6 +114,17 @@ const checks = desktopChecks(async (manual) => {
       localStorage.setItem(timestampKey, lastChecked.value)
     } catch { /* In-memory timestamp is still visible. */ }
     message.value = result ? '发现可用更新' : '已是最新版本'
+    if (result && unattended()) {
+      const idle = await automaticUpdateReady()
+      if (unattended()) {
+        if (!idle) {
+          waitingForIdle = true
+          return 'waiting' as const
+        }
+        checking.value = false
+        return await update(true)
+      }
+    }
     if (result && started === closeCount && (manual() || dismissed !== result.id)) {
       systemVersionOpen.value = true
     }
@@ -117,9 +137,19 @@ const checks = desktopChecks(async (manual) => {
   } finally {
     checking.value = false
   }
-}, () => mounted && ready && !busy.value && !offline && !document.hidden)
+}, () => mounted && ready && !busy.value && !offline && canCheck())
+function nativeTick() {
+  if (automaticUpdates.value && !systemVersionOpen.value) {
+    void checks.check('timer')
+  }
+}
+watch(automaticUpdates, (enabled) => {
+  if (desktop && ready && enabled) {
+    void checks.check('online')
+  }
+})
 function desktopForeground() {
-  if (document.hidden || offline || !ready || busy.value) {
+  if (!canCheck() || offline || !ready || busy.value) {
     return
   }
   if (reconnected) {
@@ -214,9 +244,9 @@ function close() {
     checks.resume()
   }
 }
-async function update() {
+async function update(automatic = false) {
   if (busy.value || checking.value || !target.value) {
-    return
+    return false
   }
   busy.value = true
   progress.value = undefined
@@ -226,14 +256,21 @@ async function update() {
     if (desktop) {
       const { prepareApplicationsForSystemUpdate } = await import('../app-runtime/bridge')
       await prepareApplicationsForSystemUpdate()
+      if (automatic) {
+        if (!mounted || offline || systemVersionOpen.value || !await automaticUpdateReady()) {
+          busy.value = false
+          return false
+        }
+        systemVersionOpen.value = true
+      }
       const { invoke, Channel } = await import('@tauri-apps/api/core')
       const channel = new Channel<DesktopProgress>()
       nativeProgress.value = undefined
       channel.onmessage = (value) => {
         nativeProgress.value = value
       }
-      await invoke('apply_system', { key: window.__TBOX_DESKTOP_KEY__, id: target.value, progress: channel })
-      return
+      await invoke('apply_system', { key: window.__TBOX_DESKTOP_KEY__, id: target.value, progress: channel, automatic })
+      return true
     }
     await activateRelease(target.value, (value) => {
       progress.value = value
@@ -241,9 +278,14 @@ async function update() {
       switching.value = true
     })
     location.reload()
+    return true
   } catch (cause) {
     busy.value = false
     error.value = desktop && cause instanceof Error ? cause.message : desktop && typeof cause === 'string' ? cause : '新版未能加载，请检查网络后重试。'
+    if (automatic) {
+      systemVersionOpen.value = false
+    }
+    return false
   }
 }
 onMounted(() => {
@@ -256,6 +298,7 @@ onMounted(() => {
     }
   } catch { /* Storage is optional. */ }
   if (desktop) {
+    window.addEventListener('ark:update-tick', nativeTick)
     window.addEventListener('focus', desktopForeground)
     document.addEventListener('visibilitychange', desktopForeground)
     window.addEventListener('online', desktopNetwork)
@@ -267,6 +310,7 @@ onMounted(() => {
           coreVersion.value = core
         }),
         invoke<string>('system_ready', { ...args, version: runningVersion }),
+        loadAutomaticUpdates(),
       ])
       if (!mounted) {
         return
@@ -281,7 +325,7 @@ onMounted(() => {
         target.value = ''
         checks.defer()
         message.value = outcome
-        systemVersionOpen.value = outcome !== '更新完成'
+        systemVersionOpen.value = outcome !== '更新完成' && !(automaticUpdates.value && document.hidden)
       } else if (offline) {
         desktopNetwork()
       } else {
@@ -305,6 +349,7 @@ onBeforeUnmount(() => {
   mounted = false
   checks.dispose()
   clearTimeout(snapshotTimer)
+  window.removeEventListener('ark:update-tick', nativeTick)
   window.removeEventListener('focus', desktopForeground)
   document.removeEventListener('visibilitychange', desktopForeground)
   window.removeEventListener('online', desktopNetwork)
@@ -380,7 +425,7 @@ onBeforeUnmount(() => {
         v-if="target"
         class="button button-primary"
         :disabled="checking"
-        @click="update"
+        @click="update()"
       >{{ desktop ? error ? '重试' : offer?.core ? '更新并重启' : '更新并刷新' : '立即更新' }}</button>
     </template>
   </Modal>

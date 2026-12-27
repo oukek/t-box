@@ -184,3 +184,16 @@ test('test assertions cannot pass on the wrong error, inherited property or miss
   assert.deepEqual(results.map((item) => item.ok), [true, false, false, false, false, false])
   assert.match(results[5].message, /步骤 1 save.*state.page/)
 })
+
+test('island metadata is declarative and independent of the language runtime', () => {
+  const meta = { id: 'test.ark', version: '1.0.0', name: 'Demo', keyword: 'test' }
+  const island = { label: 'Demo', accepts: ['text', 'json'], mini: { text: 'Hi', effect: 'spark' } }
+  for (const [runtime, entry] of [['javascript', 'main.js'], ['wasm', 'main.wasm']]) {
+    const pkg = { ...meta, runtime, entry, island }
+    assert.equal(validateManifest(pkg).island, island)
+    assert.throws(() => validateManifest({ ...pkg, island: { ...island, extra: { name: 'Demo' } } }), /island 包含不支持的字段/)
+    assert.throws(() => validateManifest({ ...pkg, island: { ...island, unknownAction: 'paint' } }), /island 包含不支持的字段/)
+    assert.throws(() => validateManifest({ ...pkg, island: { ...island, accepts: ['rawFile'] } }))
+    assert.throws(() => validateManifest({ ...pkg, island: { ...island, script: 'run' } }))
+  }
+})

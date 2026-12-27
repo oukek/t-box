@@ -4,6 +4,7 @@ import type { PanelSource } from '../src/core/search-panels/sources'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validPanelMenu } from '@t-box/app-contracts'
+import { calculatorPanel } from '../../apps/calculator/shell/src/searchPanel'
 import { conferenceLink } from '../../apps/calendar/shell/src/islandAgenda'
 import { calendarPanel } from '../../apps/calendar/shell/src/searchPanel'
 import { validate } from '../../apps/notes/contracts/src/model'
@@ -43,6 +44,8 @@ function fixture(provider: ShellSearchPanel, api?: ShellPanelApi) {
 
 test('only valid opted-in modules appear and runtime registrations cannot opt into passive requests', () => {
   assert.equal(validPanelMenu({ island: { symbol: 'timer', label: 'A', script: 'foo' } }), false)
+  assert.equal(validPanelMenu({ island: { symbol: 'widget', label: 'A', unknownAction: 'paint' } }), false)
+  assert.equal(validPanelMenu({ island: { symbol: 'widget', label: 'A', unknownAction: 'eval' } }), false)
   assert.equal(validPanelMenu({ island: { symbol: 'unknown', label: 'A' } }), false)
   assert.equal(validPanelMenu({ standalone: 'true' }), false)
   const catalog = islandCatalog([calendarPanel, timePanel, notesSearch.panel, todoSearch.panel, { menu: {} }]
@@ -233,4 +236,47 @@ test('an offline focus panel uses the saved deadline without replaying a write',
   const expired = await render()
   assert.equal(expired.activity, undefined)
   assert.match(JSON.stringify(expired.panel), /00:00/)
+})
+
+test('the standalone calendar inside an island stack keeps independent month navigation and tickets', async () => {
+  const api = { async request() {
+    return { data: { occurrences: [] } }
+  } } as unknown as ShellPanelApi
+  const month = fixture(calendarPanel, api)
+  const first = await month.load('full', 'menu')
+  assert.ok(first.panel.actions.some((item) => item.id === 'create'))
+  const next = await month.update(first.ticket, 'next', 'full', 'menu')
+  assert.notDeepEqual(next.panel.view, first.panel.view)
+  assert.ok(!await month.invoke(next.ticket, 'today', 'full', 'compact'))
+  const agenda = await month.load('compact', 'compact')
+  assert.ok(!agenda.panel.actions.some((item) => item.id === 'next'))
+  month.revoke()
+  assert.ok(!await month.invoke(next.ticket, 'today', 'full', 'menu'))
+  assert.ok(!await fixture(notesSearch.panel).raw('notes', 'panel', undefined, '', 'menu'))
+})
+
+test('island text receivers opt in, prefill drafts without writes and reject unknown mini effects', async () => {
+  const island = { label: 'Example', symbol: 'widget', accepts: ['url', 'text'], mini: { text: 'A', progress: 50, effect: 'pulse' } }
+  assert.equal(validPanelMenu({ island }), true)
+  assert.equal(validPanelMenu({ island: { ...island, accepts: ['clipboard'] } }), false)
+  assert.equal(validPanelMenu({ island: { ...island, mini: { text: 'A', progress: 101 } } }), false)
+  assert.equal(validPanelMenu({ island: { ...island, mini: { text: 'A', effect: 'js' } } }), false)
+  const { load } = fixture(notesSearch.panel)
+  const text = '测试投递'.repeat(60)
+  const { panel } = await load('drop', 'detail', text)
+  assert.ok(JSON.stringify(panel).includes(text))
+})
+
+test('dropped formulas and todos open only the chosen preview without writing', async () => {
+  const math = fixture(calculatorPanel)
+  const output = await math.load('math', 'detail', '=（12+7）*2')
+  assert.match(JSON.stringify(output.panel), /"value":"38"/)
+  assert.equal(math.opened.length, 0)
+  const tasks = fixture(todoSearch.panel, { invoke() {
+    assert.fail('no write during preview')
+  } } as unknown as ShellPanelApi)
+  const task = await tasks.load('task', 'detail', '核对会议室')
+  assert.match(JSON.stringify(task.panel), /"value":"核对会议室"/)
+  assert.equal(task.panel.primary, 'save')
+  assert.equal(tasks.opened.length, 0)
 })

@@ -15,6 +15,18 @@ enum MacUnits {
     guard let number, number.isFinite else { return "—" }
     return "\(Int(min(100, max(0, number)).rounded()))%"
   }
+
+  // Rounding a large disk to whole GB conceals hundreds of MB of change.
+  // Use a stable unit across ticks, including when a volume crosses 1 TB.
+  static func diskSize(_ bytes: Int64, compact: Bool = false) -> String {
+    guard bytes >= 1_000_000_000 else { return size(bytes, compact: compact) }
+    return String(format: compact ? "%.1fG" : "%.2f GB", Double(bytes) / 1_000_000_000)
+  }
+
+  static func diskPercent(_ value: Double?) -> String {
+    guard let value, value.isFinite else { return "—" }
+    return String(format: "%.1f%%", min(100, max(0, value)))
+  }
 }
 
 struct MacCapacity: Equatable {
@@ -22,6 +34,10 @@ struct MacCapacity: Equatable {
   let free: Int64
   var used: Int64 { max(0, total - free) }
   var percent: Double? { total > 0 ? Double(used) / Double(total) * 100 : nil }
+  var freeLabel: String { MacUnits.diskSize(free) }
+  var availability: String {
+    "当前可用 \(free) 字节。移进废纸篓的文件仍占用磁盘，空间以系统实际释放为准。"
+  }
   static func disk(at url: URL = FileManager.default.homeDirectoryForCurrentUser) -> Self? {
     var fs = statfs()
     guard statfs(url.path, &fs) == 0, fs.f_blocks > 0 else { return nil }

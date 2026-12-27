@@ -87,7 +87,7 @@ final class IslandFiles: NSObject, ObservableObject, NSSharingServiceDelegate, @
   func remove(_ ids: Set<UUID>) {
     modify { try $0.remove(ids) }
   }
-  private func modify(_ operation: @escaping (IslandTrayStore) throws -> [IslandTrayStore.File]) {
+  private func modify(selectAdded: Bool = false, _ operation: @escaping (IslandTrayStore) throws -> [IslandTrayStore.File]) {
     guard let store else { return }
     let token = generation
     Self.queue.async { [weak self] in
@@ -96,7 +96,9 @@ final class IslandFiles: NSObject, ObservableObject, NSSharingServiceDelegate, @
         guard let self, self.generation == token else { return }
         do {
           let files = try result.get()
+          let added = Set(files.map(\.id)).subtracting(self.items.map(\.id))
           self.items = files
+          if selectAdded && !added.isEmpty { self.selected = added }
           self.selected = self.selected.intersection(files.map(\.id))
           if !files.contains(where: { $0.id == self.preview }) { self.preview = nil }
           self.expiry?.invalidate()
@@ -114,6 +116,19 @@ final class IslandFiles: NSObject, ObservableObject, NSSharingServiceDelegate, @
     }
   }
 
+  func readImage(_ finish: @escaping (Data) -> Void) {
+    guard !busy, urls.count == 1, let url = urls.first else { return }
+    let token = generation
+    let selection = selected
+    Self.queue.async { [weak self] in
+      let data = try? FileHandle(forReadingFrom: url).read(upToCount: 32 * 1024 * 1024 + 1)
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == token, self.selected == selection else { return }
+        guard let data, data.count <= 32 * 1024 * 1024 else { self.message?("图片不可读或超过 32 MB"); return }
+        finish(data)
+      }
+    }
+  }
   func paste() {
     let board = NSPasteboard.general
     if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
@@ -124,7 +139,7 @@ final class IslandFiles: NSObject, ObservableObject, NSSharingServiceDelegate, @
       NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:])
     }
     guard let data = png, data.count <= IslandTrayStore.limit else { message?("剪贴板中没有可暂存的文件或图片"); return }
-    modify { store in
+    modify(selectAdded: true) { store in
       let parent = store.temporary.appendingPathComponent(UUID().uuidString)
       try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
       defer { try? FileManager.default.removeItem(at: parent) }
@@ -137,7 +152,7 @@ final class IslandFiles: NSObject, ObservableObject, NSSharingServiceDelegate, @
   func receive(_ urls: [URL], at target: IslandDrop) {
     guard !urls.isEmpty, store != nil else { message?("请选择可访问的文件"); return }
     switch target {
-    case .shelf: modify { try $0.insert(urls) }
+    case .shelf: modify(selectAdded: true) { try $0.insert(urls) }
     case .airDrop: airDrop(urls)
     case .application: transfer(urls)
     }

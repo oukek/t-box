@@ -7,6 +7,14 @@ extension MacToolChecks {
   }
 
   @MainActor static func readings() async throws {
+    let first = MacCapacity(total: 2_000_000_000_000, free: 526_070_000_000)
+    let next = MacCapacity(total: first.total, free: first.free + 160_000_000)
+    precondition(first.freeLabel == "526.07 GB" && next.freeLabel == "526.23 GB")
+    precondition(MenuBarReadout(.available, .init(disk: first)) != MenuBarReadout(.available, .init(disk: next)))
+    precondition(MacUnits.diskPercent(nil) == "—" && MacUnits.diskPercent(102) == "100.0%")
+    let diskOnly = MacSampler()
+    precondition(diskOnly.read([.available], processOwners: nil, includeApps: false).disk != nil)
+    precondition(diskOnly.read([], processOwners: nil, includeApps: false).disk == nil)
     let m = memory()
     precondition(MacReclaim.limit(m) <= 2048 << 20 && MacReclaim.limit(m) > 0)
     precondition(MacReclaim.limit(memory(pressure: 2)) == 0 && MacReclaim.limit(memory(free: 30000)) == 0)

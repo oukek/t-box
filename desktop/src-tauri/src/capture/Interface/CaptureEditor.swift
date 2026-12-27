@@ -151,7 +151,11 @@ final class CaptureEditor {
     if doc.selection.isEmpty {
       host = NSHostingView(rootView: CaptureStartBar(intent: intent, live: live, send: send))
     } else {
-      host = CaptureToolbar.host(fitting: safe.width, doc: doc, live: live, send: send)
+      host = CaptureToolbar.host(fitting: safe.width, doc: doc, live: live, send: send) { [weak self] in
+        guard let self, !self.closed, !self.busy, self.accessory == nil,
+          self.canvas.gesture == nil, self.toolbarRevision == revision else { return }
+        self.reader.prime(image: self.doc.image, state: self.doc.state)
+      }
     }
     let size = host.fittingSize
     let chosen = g.viewRect(doc.selection)
@@ -173,8 +177,8 @@ final class CaptureEditor {
     canvas.avoiding = hasModalAccessory ? nil : bar.frame
   }
 
-  func clearAccessory() {
-    reader.cancel()
+  func clearAccessory(keepingRecognition: Bool = false) {
+    if !keepingRecognition { reader.cancel() }
     recognition = nil
     review?.translation.cancel()
     review = nil

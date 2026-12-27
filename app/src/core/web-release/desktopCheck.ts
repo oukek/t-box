@@ -1,5 +1,5 @@
 /** One task serves startup, foreground, network and manual requests in the desktop host. */
-export function desktopChecks(run: (manual: () => boolean) => Promise<boolean>, available: () => boolean, now = Date.now) {
+export function desktopChecks(run: (manual: () => boolean) => Promise<boolean | 'waiting'>, available: () => boolean, now = Date.now) {
   const interval = 30 * 60000
   let next = 0
   let retry = 0
@@ -43,6 +43,11 @@ export function desktopChecks(run: (manual: () => boolean) => Promise<boolean>, 
     clearTimeout(timer)
     manualRequested = manual
     pending = Promise.resolve().then(() => run(() => manualRequested)).catch(() => false).then((ok) => {
+      if (ok === 'waiting') {
+        retry = 0
+        next = now() + 60000
+        return
+      }
       retry = ok ? 0 : Math.min(interval, retry ? retry * 2 : 60000)
       next = now() + (retry || interval)
     }).finally(() => {
@@ -57,6 +62,7 @@ export function desktopChecks(run: (manual: () => boolean) => Promise<boolean>, 
     defer() {
       next = now() + interval
       retry = 0
+      schedule()
     },
     dispose() {
       disposed = true

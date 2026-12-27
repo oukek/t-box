@@ -44,17 +44,30 @@ struct IslandCrown: View {
     else if live.focus != nil { Image(systemName: "timer").foregroundColor(IslandColor.gold) }
     else if let task = live.live.tasks.first(where: \.active) { Image(systemName: task.icon) }
     else if let item = live.pending { Image(systemName: item.icon) }
+    else if let mini = model.mini {
+      Image(systemName: mini.effect == "spark" ? "sparkles" : "circle.fill").id(mini)
+        .transition(.scale).animation(model.motionAllowed ? .easeOut(duration: 0.24) : nil, value: mini)
+    }
   }
   @ViewBuilder private var right: some View {
     if let volume = model.volume { Text(volume.muted ? "静音" : volume.percent.map { "\($0)%" } ?? "开启").font(.caption) }
     else if music.track?.playing == true {
-      Image(systemName: "waveform").foregroundColor(IslandColor.gold)
+      IslandRhythm(active:model.motionAllowed && (model.page == .rest || model.page == .glance))
     } else if let focus = live.focus {
       IslandCountdown(activity: focus).font(.system(size: 10, weight: .medium, design: .rounded)).monospacedDigit()
         .foregroundColor(IslandColor.gold)
     } else if let task = live.live.tasks.first(where: \.active) {
       Text(task.progress.map { "\($0)%" } ?? "…").font(.caption).monospacedDigit()
     } else if live.pending != nil { Circle().fill(IslandColor.mint).frame(width: 6, height: 6) }
+    else if let mini = model.mini {
+      VStack(spacing: 2) {
+        Text(mini.text).font(.caption2)
+        if let progress = mini.progress {
+          Capsule().fill(IslandColor.mint).frame(width: 24 * CGFloat(progress) / 100, height: 2)
+            .frame(width: 24,alignment:.leading).background(IslandColor.tile)
+        }
+      }
+    }
   }
 }
 
@@ -141,31 +154,25 @@ struct IslandRates: View {
 
 @available(macOS 12, *)
 struct IslandMetrics: View {
+  let model: IslandModel
   @ObservedObject var monitor: MacPerformance
-  let open: () -> Void
   var body: some View {
-    Button(action: open) {
-      VStack(spacing: 11) {
-        HStack(spacing: 4) {
-          IslandGauge(label: "CPU", value: monitor.snapshot.cpu, color: IslandColor.blue)
-          Spacer(minLength: 0)
-          IslandGauge(label: "内存", value: monitor.snapshot.memory?.ram.percent, color: IslandColor.mint)
-        }
-        MacTrafficChart(samples: monitor.snapshot.history, fitSamples: true).frame(minHeight: 30, maxHeight: 55)
-        IslandRates(value: monitor.snapshot.traffic)
-        if let disk = monitor.snapshot.disk {
-          Rectangle().fill(IslandColor.line).frame(height: 1)
-          VStack(spacing: 7) {
-            HStack {
-              Text("磁盘可用").foregroundColor(IslandColor.muted)
-              Spacer()
-              Text(MacUnits.size(disk.free) + " / " + MacUnits.size(disk.total)).monospacedDigit()
-            }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
-            MacTrack(percent: disk.percent.map { 100 - $0 }, color: IslandColor.mint)
+    VStack(spacing: 10) {
+      Button { model.activate("monitor") } label: {
+        VStack(spacing: 9) {
+          HStack {
+            IslandGauge(label: "CPU", value: monitor.snapshot.cpu, color: IslandColor.blue)
+            Spacer(minLength: 0)
+            IslandGauge(label: "内存", value: monitor.snapshot.memory?.ram.percent, color: IslandColor.mint)
           }
-        }
-      }.contentShape(Rectangle()).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }.help("查看内存排行、磁盘、温度和风扇")
+          MacTrafficChart(samples: monitor.snapshot.history, fitSamples: true).frame(minHeight: 22, maxHeight: 52)
+          IslandRates(value: monitor.snapshot.traffic)
+          Rectangle().fill(IslandColor.line).frame(height: 1)
+          IslandDiskReadout(value: monitor.snapshot.disk)
+        }.contentShape(Rectangle())
+      }.help("查看内存排行、磁盘、温度和风扇")
+      IslandMaintenance(model: model, monitor: monitor)
+    }.frame(maxHeight: .infinity)
   }
 }
 

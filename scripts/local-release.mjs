@@ -6,7 +6,7 @@ import { adminClient, httpsUrl, publishApp, publishUi, systemTarget, targetEntry
 import { command, waitForWorkflow, workflowReceipt } from './local-release-github.mjs'
 import { executeGraph, nodeDone, releaseGraph } from './local-release-graph.mjs'
 import { assertNewIosBuild, iosBuildHistory } from './local-release-ios.mjs'
-import { appInputsChanged, completedPlan, loadPlan, planKey, releaseState, root, skipPendingIos, statePath, statePlanKey, versionPattern } from './local-release-plan.mjs'
+import { appInputsChanged, assertReleaseSource, completedPlan, loadPlan, planKey, releaseState, root, skipPendingIos, statePath, statePlanKey, versionPattern } from './local-release-plan.mjs'
 
 process.chdir(root)
 const args = process.argv.slice(2)
@@ -75,6 +75,11 @@ async function run() {
     return
   }
   const { plan, steps, targets } = await loadPlan()
+  if (!args.includes('--plan')) {
+    assertReleaseSource(plan)
+  } else if (plan.previewOnly) {
+    console.info('当前目录仅供预览，请从发布清单指定的独立目录执行。')
+  }
   const reduced = skipIos ? skipPendingIos(releaseState(), plan, steps) : null
   if (reduced) {
     console.info('本批跳过未派发的 iOS 构建，不打包、不上传。')

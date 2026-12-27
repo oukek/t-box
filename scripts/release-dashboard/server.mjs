@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createJobReader, readRetryDelays } from '../local-release-github-read.mjs'
 import { github } from '../local-release-github.mjs'
-import { statePath } from '../local-release-plan.mjs'
+import { assertReleaseSource, statePath } from '../local-release-plan.mjs'
 import { createDevelopment } from './development.mjs'
 import { createEnvironment } from './environment.mjs'
 import { createLogReader, logTarget } from './logs.mjs'
@@ -338,6 +338,7 @@ sockets = createSocketServer(server, {
       throw new Error('未知操作')
     }
     const state = await snapshot()
+    assertReleaseSource(state.plan)
     if (input.key !== state.key || state.blocked || state.complete) {
       throw new Error('计划已执行或已变化，请核对当前进度')
     }

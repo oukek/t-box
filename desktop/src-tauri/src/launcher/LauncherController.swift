@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 private final class SearchPanel: NSPanel {
@@ -52,8 +53,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
   private var local: [LauncherItem] = []
   private var recent: [String] = []
   private var scanning = false
-  private var lastScan = Date.distantPast
-  private let metadata = NSMetadataQuery()
+  private var applicationChanges: AnyCancellable?
   private var refreshAfterScan = false
   private static let panelHeight: CGFloat = 552
   private var maximumHeight = LauncherController.panelHeight
@@ -220,27 +220,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     }
     results.open = { [weak self] id in self?.open(id) }
     results.select = { [weak self] id in self?.select(id) }
-    metadata.predicate = NSPredicate(format: "%K == %@", NSMetadataItemContentTypeKey, "com.apple.application-bundle")
-    metadata.searchScopes = LocalApplications.roots
-    metadata.notificationBatchingInterval = 1
-    NotificationCenter.default.addObserver(self, selector: #selector(applicationsChanged),
-      name: .NSMetadataQueryDidUpdate, object: metadata)
-    metadata.start()
     scan()
-  }
-
-  deinit {
-    metadata.stop()
   }
 
   func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
     (client as? NSTextField) === input ? editor : nil
-  }
-
-  @objc private func applicationsChanged() {
-    lastScan = .distantPast
-    if scanning { refreshAfterScan = true }
-    else if panel.isVisible { scan() }
   }
 
   func update(_ rows: [QuickRow], revision: Int = 0) {
@@ -346,27 +330,41 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     maximumHeight = min(Self.panelHeight, frame.height - 48)
     let width = min(792, frame.width - 32), height = maximumHeight
     panel.setFrame(placement.frame(for: NSSize(width: width, height: height), on: frame), display: false)
-    if -lastScan.timeIntervalSinceNow > 30 { scan() }
+    // Show the warm results immediately. Reconcile every time, even if the
+    // machine slept or indexing was disabled while the panel was hidden.
+    applicationChanges = MacApplicationChanges.shared.changes.sink { [weak self] in
+      guard let self, self.panel.isVisible else { return }
+      self.scan()
+    }
+    scan()
     refresh()
     panel.makeKeyAndOrderFront(nil)
     panel.makeFirstResponder(input)
   }
 
   private func scan() {
-    guard !scanning else { return }
+    guard !scanning else { refreshAfterScan = true; return }
     scanning = true
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let items = LocalApplications.scan()
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         self.scanning = false
-        self.local = items
-        self.lastScan = Date()
+        let changed = !self.local.elementsEqual(items, by: { $0.sameApplication(as: $1) })
+        if changed {
+          self.local = items
+          self.results.invalidateIcons()
+        }
         if self.refreshAfterScan {
           self.refreshAfterScan = false
-          self.scan()
+          if self.panel.isVisible { self.scan() }
         }
-        if self.panel.isVisible && self.results.message != Self.launchError { self.refresh() }
+        // Re-indexing must not replay an SDK command or overwrite a draft.
+        guard self.panel.isVisible, self.results.message != Self.launchError,
+              changed || self.results.message == Self.scanningMessage,
+              self.inputs.request == nil, self.results.clipboard == nil,
+              self.results.previewing || (self.application.request == nil && self.plugins.session == nil) else { return }
+        self.refresh()
       }
     }
   }
@@ -376,6 +374,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
   }
 
   func hide() {
+    applicationChanges = nil
     generation += 1
     opening = false
     plugins.cancel()
@@ -475,7 +474,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         if let id = item.previewId, !item.id.hasPrefix("action:"), shown.insert(id).inserted { items.append(item) }
       }
     }
-    results.message = items.isEmpty && composing ? "确认输入后继续" : items.isEmpty && scanning ? "正在查找本机应用…" : ""
+    results.message = items.isEmpty && composing ? "确认输入后继续" : items.isEmpty && scanning ? Self.scanningMessage : ""
     results.replace(items, preserve: selectedByUser)
     if items.count > matched { results.extraStart = matched }
     previewSelection(force: force)
@@ -678,6 +677,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
   }
 
   private static let launchError = "应用已移除或无法打开，请重新搜索"
+  private static let scanningMessage = "正在查找本机应用…"
 
   private func unavailable() {
     results.replace([], preserve: false)

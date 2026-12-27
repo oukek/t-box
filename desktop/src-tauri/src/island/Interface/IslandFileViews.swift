@@ -1,5 +1,6 @@
 import SwiftUI
 import Quartz
+import UniformTypeIdentifiers
 
 @available(macOS 12, *)
 struct IslandDropView: View {
@@ -7,7 +8,7 @@ struct IslandDropView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Label("松开文件以执行操作", systemImage: "folder")
+        Label(model.textDrag ? "松开文字或链接" : "松开文件以执行操作", systemImage: "folder")
         Spacer()
         Text("拖离取消").foregroundColor(IslandColor.muted)
       }.font(.callout).frame(height: 20)
@@ -17,8 +18,8 @@ struct IslandDropView: View {
           let color = item == .shelf ? IslandColor.blue : item == .airDrop ? IslandColor.gold : IslandColor.mint
           VStack(spacing: 8) {
             Image(systemName: item.symbol).font(.system(size: 22, weight: .medium)).foregroundColor(color)
-            Text(item.name).font(.system(size: 14, weight: .semibold))
-            Text(item.hint).foregroundColor(IslandColor.muted).font(.caption)
+            Text(model.textDrag ? ["收集","智能处理","翻译"][item.rawValue] : item.name).font(.system(size: 14, weight: .semibold))
+            Text(model.textDrag ? ["加入当前分组","选择接收模块","确认后提交"][item.rawValue] : item.hint).foregroundColor(IslandColor.muted).font(.caption)
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: 15).fill(active ? color.opacity(0.13) : IslandColor.tile))
             .overlay(RoundedRectangle(cornerRadius: 15).stroke(active ? color : .white.opacity(0.18),
@@ -76,7 +77,33 @@ struct IslandShelf: View {
           }
           Spacer()
           if files.busy { ProgressView().controlSize(.small) }
+          IslandButton("加入分组", compact: true) {
+            if model.workspace.add("", files: files.selected) { model.activate("native.workspace") }
+            else { model.notify("当前分组已满") }
+          }.disabled(!chosen)
           IslandButton("粘贴", "doc.on.clipboard", compact: true) { files.paste() }
+        }
+        if chosen, (2...16).contains(files.urls.count), files.urls.allSatisfy({ UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }) {
+          IslandButton("拼接选中的图片", "rectangle.grid.2x2", color:IslandColor.mint, compact:true) {
+            let urls = files.urls
+            model.move(.rest)
+            model.extensions.combine?(urls)
+          }
+        }
+        if chosen, files.urls.count == 1, let url = files.urls.first,
+          UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+          HStack {
+            ForEach(["提取文字", "编辑图片"], id: \.self) { title in
+              IslandButton(title, color: IslandColor.mint, compact: true) {
+                files.readImage { [weak model = model] data in
+                  guard let model, model.usable, model.page == .detail("tray") else { return }
+                  model.move(.rest)
+                  model.extensions.editImage?(data, title == "提取文字")
+                }
+              }
+            }
+            Spacer()
+          }
         }
         if files.items.isEmpty {
           IslandEmpty(icon: "tray.and.arrow.down", text: "拖文件到刘海，或粘贴文件和图片")
@@ -142,6 +169,7 @@ private struct IslandPreview: NSViewRepresentable {
 
 @available(macOS 12, *)
 struct IslandClipboard: View {
+  let model: IslandModel
   @ObservedObject var history: ClipboardHistory
   @State private var search = ""
   var body: some View {
@@ -149,6 +177,7 @@ struct IslandClipboard: View {
       IslandField(placeholder: "搜索文字或图片，↑ ↓ 选择，回车复制", text: $search, submit: history.copy)
         .onChange(of: search) { value in history.search(value) }
       ClipboardView(history: history)
+      if let text = history.current?.text, text.utf16.count <= 4000 { IslandTextActions(model: model, text: text) }
     }
   }
 }

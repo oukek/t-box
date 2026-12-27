@@ -11,6 +11,7 @@ final class IslandSessions {
     let size: String
     let term: String
     var submittedFields = false
+    var needsRefresh = false
     var pending: Task<Void, Never>?
     @MainActor init(_ provider: IslandProvider, _ size: String, _ term: String) {
       self.provider = provider
@@ -54,7 +55,10 @@ final class IslandSessions {
 
   func refresh(id: String) {
     guard let slot = slots.values.first(where: { $0.id == id }) else { return }
-    refresh(slot)
+    // WebKit can deliver a cached month's invalidation before its initial
+    // presentation. Coalesce it without interrupting the in-flight action.
+    if slot.size == "menu" && slot.session.busy { slot.needsRefresh = true }
+    else { refresh(slot) }
   }
 
   func refresh(_ slot: Slot, supersedeRead: Bool = false) {
@@ -69,7 +73,7 @@ final class IslandSessions {
     guard sources.contains(source) else { return nil }
     if let old = slots[key], old.provider == source, old.size == size, old.term == term { return old.session }
     discard(key)
-    guard slots.count < 10 else { return nil }
+    guard slots.count < 32 else { return nil }
     let slot = Slot(source, size, term)
     slots[key] = slot
     let session = slot.session
@@ -111,11 +115,15 @@ final class IslandSessions {
     }
     session.didReceive = { [weak self, weak slot] activity, action in
       guard let self, let slot, self.slots[key] === slot else { return }
+      if slot.needsRefresh {
+        slot.needsRefresh = false
+        self.refresh(slot)
+      }
       self.onRender?(key, slot, action)
-      if source.role == .schedule || source.role == .focus {
+      if slot.size != "menu" && (source.role == .schedule || source.role == .focus) {
         self.onActivity?(source, activity, action)
       }
-      if action {
+      if action && slot.size != "menu" {
         // The provider invalidates siblings after an explicit edit, not on every passive read.
         for sibling in self.slots.values where sibling !== slot && sibling.provider == source {
           if sibling.size == "compact" || sibling.size == "activity" {

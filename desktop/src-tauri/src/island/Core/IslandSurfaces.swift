@@ -30,6 +30,7 @@ final class IslandSurfaces {
   private var capWidth: CGFloat = 0
   private(set) var badge: Badge?
   private var span: CGFloat = 0
+  private var dashboardSize = CGSize.zero
   var ids: Set<CGWindowID> {
     Set([body, cap, bubble].filter { $0.windowNumber > 0 }.map { CGWindowID($0.windowNumber) })
   }
@@ -47,8 +48,10 @@ final class IslandSurfaces {
     for view in [crown, content, dot] { view.clear() }
   }
   func contains(_ point: CGPoint, margin: CGFloat = 0) -> Bool {
-    [cap, body, bubble].contains {
-      $0.isVisible && !$0.ignoresMouseEvents && $0.frame.insetBy(dx: -margin, dy: -margin).contains(point)
+    [cap, body, bubble].contains { window in
+      guard window.isVisible, !window.ignoresMouseEvents else { return false }
+      let rect = window.frame.insetBy(dx: -margin, dy: -margin)
+      return point.x >= rect.minX && point.x <= rect.maxX && point.y >= rect.minY && point.y <= rect.maxY
     }
   }
 
@@ -75,13 +78,14 @@ final class IslandSurfaces {
   }
 
   func renderCap() {
+    if model.page == .home, dashboardSize != .zero, dashboardSize != model.layout.size { present(from: .home, to: .home) }
     // Keep the hit target under the pointer while the glance opens. Shrinking the
     // wings or removing a badge here would cause a mouse-exit/re-enter loop.
     let passive = model.page == .rest || model.page == .glance
     let show = passive && model.preferences.activities
     let live = model.activities
     let current = (passive && model.volume != nil) || (show && (model.music.track?.playing == true ||
-      live.focus != nil || live.live.tasks.contains(where: \.active) || live.pending != nil))
+      live.focus != nil || live.live.tasks.contains(where: \.active) || live.pending != nil || model.mini != nil))
     let wings: CGFloat = current && span >= 30 ? 30 : 0
     let frame = geometry.hotZone(wings: wings)
     if !cap.isVisible || abs(frame.width - capWidth) > 0.1 {
@@ -114,10 +118,11 @@ final class IslandSurfaces {
   }
 
   func present(from old: IslandPage, to next: IslandPage) {
+    dashboardSize = next == .home ? model.layout.size : .zero
     let reduced = model.preferences.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let duration = IslandTiming.duration(from: old, to: next, reduced: reduced)
     let oldSize = body.isVisible ? content.visibleSize : .zero
-    let target = geometry.panelFrame(next)
+    let target = geometry.panelFrame(next, layout: model.layout)
     let neck = geometry.cutout.size
     if next == .rest {
       body.ignoresMouseEvents = true

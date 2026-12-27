@@ -93,12 +93,13 @@ struct MacApplicationsView: View {
           }.padding(20).frame(width: 455).buttonStyle(LauncherButtonStyle())
         }
         .overlay(alignment: .bottom) { MacNotice(text: issue) }
+        .onReceive(MacApplicationChanges.shared.changes) { refresh = UUID() }
         .task(id: refresh) { await load() }
     }
   }
 
   private func load() async {
-    busy = true
+    busy = apps.isEmpty
     issue = ""
     let scan = Task.detached(priority: .utility) {
       let job = MacScanJob()
@@ -107,8 +108,10 @@ struct MacApplicationsView: View {
     do {
       let result = try await withTaskCancellationHandler(operation: { try await scan.value }, onCancel: { scan.cancel() })
       guard !Task.isCancelled else { return }
+      // Replacing an app at a selected path must not select the new package.
+      let selected = Dictionary(uniqueKeysWithValues: apps.filter { checked.contains($0.id) }.map { ($0.id, $0.mark) })
       (apps, access) = result
-      checked.formIntersection(apps.map(\.id))
+      checked = Set(apps.filter { selected[$0.id] == $0.mark }.map(\.id))
     } catch {
       guard !Task.isCancelled else { return }
       issue = "无法读取应用清单，请检查权限后重试"

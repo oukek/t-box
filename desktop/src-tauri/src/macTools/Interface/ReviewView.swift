@@ -85,13 +85,6 @@ struct MacReviewView: View {
             }.buttonStyle(LauncherButtonStyle())
           }.padding(.top, 18).frame(maxWidth: 480)
         }
-        if tool == .space, let disk = MacCapacity.disk() {
-          MacCard {
-            MacInfoLine("启动磁盘", "已用 \(MacUnits.size(disk.used)) / \(MacUnits.size(disk.total))")
-            MacTrack(percent: disk.percent)
-            MacInfoLine("可用", MacUnits.size(disk.free))
-          }.padding(.top, 16).frame(maxWidth: 480)
-        }
         if [.space, .clean, .privacy].contains(tool) {
           MacCard {
             Label("需要检查受保护的目录？", systemImage: "lock.shield").font(.headline)
@@ -134,7 +127,7 @@ struct MacReviewView: View {
       VStack(alignment: .leading, spacing: 3) {
         Text(verbatim: model.request?.label ?? tool.info.title).fontWeight(.semibold)
           .lineLimit(1).truncationMode(.middle).help(model.request?.label ?? "")
-        Text("已检查 \(report.progress.visits) 项 · \(String(format: "%.1f", model.elapsed)) 秒")
+        Text((tool == .space ? "上次扫描 · " : "") + "已检查 \(report.progress.visits) 项 · \(String(format: "%.1f", model.elapsed)) 秒")
           .font(.caption).foregroundColor(.secondary)
       }
       Spacer()

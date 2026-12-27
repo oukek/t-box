@@ -37,7 +37,7 @@ final class IslandWindow: NSPanel {
       if !marked, event.keyCode == 53 { escape?(); return }
       if !marked, specialKey?(event) == true { return }
     }
-    if event.type == .leftMouseDown || event.type == .rightMouseDown {
+    if event.type == .scrollWheel || event.type == .leftMouseDown || event.type == .rightMouseDown {
       if pressed?(event) == true { return }
     }
     super.sendEvent(event)
@@ -55,6 +55,8 @@ final class IslandTrackingView: NSView {
   var pointer: ((Bool) -> Void)?
   var dragging: ((NSPoint, Bool) -> IslandDrop?)?
   var exited: (() -> Void)?
+  var textMode: ((Bool) -> Void)?
+  var textDropped: ((String, IslandDrop) -> Void)?
   var dropped: (([URL], IslandDrop) -> Void)?
   private(set) var hosted: NSHostingView<AnyView>?
   private let maskLayer = CAShapeLayer()
@@ -64,7 +66,7 @@ final class IslandTrackingView: NSView {
     self.area = area
     super.init(frame: .zero)
     wantsLayer = true
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes([.fileURL,.URL,.string])
     if area == .body {
       layer?.backgroundColor = NSColor(calibratedWhite: 0.044, alpha: 1).cgColor
       layer?.mask = maskLayer
@@ -85,8 +87,9 @@ final class IslandTrackingView: NSView {
 
   private func target(_ info: NSDraggingInfo, entering: Bool) -> IslandDrop? {
     guard info.draggingSourceOperationMask.contains(.copy),
-      info.draggingPasteboard.availableType(from: [.fileURL]) != nil,
+      let kind = info.draggingPasteboard.availableType(from: [.fileURL,.URL,.string]),
       let window else { return nil }
+    textMode?(kind != .fileURL)
     return dragging?(window.convertPoint(toScreen: info.draggingLocation), entering)
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -98,8 +101,14 @@ final class IslandTrackingView: NSView {
   override func draggingExited(_ sender: NSDraggingInfo?) { exited?() }
   override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { target(sender, entering: false) != nil }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    guard let target = target(sender, entering: false),
-      let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+    guard let target = target(sender, entering: false) else { exited?(); return false }
+    let board = sender.draggingPasteboard
+    if board.availableType(from: [.fileURL]) == nil {
+      guard let value = board.string(forType: .URL) ?? board.string(forType: .string), !value.isEmpty else { exited?(); return false }
+      textDropped?(value, target)
+      return true
+    }
+    guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
         options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { exited?(); return false }
     dropped?(urls, target)
     return true

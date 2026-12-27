@@ -40,6 +40,7 @@ struct Plan {
 struct Journal {
     active: Option<SignedUi>,
     last_release: Option<uuid::Uuid>,
+    failed_release: Option<uuid::Uuid>,
     downloading: Option<uuid::Uuid>,
     pending: Option<Plan>,
     attempted: bool,
@@ -217,7 +218,9 @@ impl Updates {
         }
     }
     fn restore(&self, j: &mut Journal) {
-        j.pending = None;
+        if let Some(pending) = j.pending.take() {
+            j.failed_release = Some(pending.id);
+        }
         j.attempted = false;
         if self.load_ui(j.active.as_ref()).is_err() {
             j.active = None;
@@ -246,6 +249,7 @@ pub fn system_ready(
             completed.active = Some(u.signed);
         }
         completed.last_release = Some(p.id);
+        completed.failed_release = None;
         completed.pending = None;
         completed.attempted = false;
         completed.message = "更新完成".into();
@@ -319,11 +323,45 @@ pub async fn check_system(
     Ok(Some(result))
 }
 
+async fn allow_unattended(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (send, reply) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            extern "C" {
+                fn ark_allow_automatic_update() -> bool;
+            }
+            let _ = send.send(unsafe { ark_allow_automatic_update() });
+        })
+        .map_err(|_| "无法检查方舟运行状态")?;
+        if reply.await.unwrap_or(false) {
+            return Ok(());
+        }
+    }
+    Err("方舟正在使用或已关闭自动更新，已暂缓安装。".into())
+}
+
+fn installed_bundle(executable: &std::path::Path) -> Result<PathBuf, String> {
+    let bundle = executable
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|v| v == "app"))
+        .ok_or("请从应用程序目录打开方舟")?;
+    if bundle.starts_with("/Volumes")
+        || bundle
+            .components()
+            .any(|part| part.as_os_str() == "AppTranslocation")
+    {
+        return Err("请先将方舟拖到应用程序目录，再启动更新".into());
+    }
+    Ok(bundle.to_path_buf())
+}
+
 #[tauri::command]
 pub async fn apply_system(
     key: String,
     id: String,
     progress: Channel<Progress>,
+    automatic: Option<bool>,
     app: AppHandle,
     state: State<'_, Arc<Desktop>>,
     updates: State<'_, Updates>,
@@ -336,6 +374,20 @@ pub async fn apply_system(
         .clone()
         .filter(|p| p.id.to_string() == id)
         .ok_or("请重新检查更新")?;
+    let automatic = automatic.unwrap_or(false);
+    if automatic {
+        if updates.journal.lock().unwrap().failed_release == Some(p.id) {
+            return Err("此版本上次安装或启动失败，请手动检查更新。".into());
+        }
+        allow_unattended(&app).await?;
+    }
+    let relaunch = if automatic || p.core.is_some() {
+        Some(installed_bundle(
+            &std::env::current_exe().map_err(|_| "无法定位当前应用")?,
+        )?)
+    } else {
+        None
+    };
     if updates.busy.swap(true, Ordering::AcqRel) {
         return Err("正在更新".into());
     }
@@ -448,6 +500,10 @@ pub async fn apply_system(
         } else {
             None
         };
+        // An app may have been opened or recording started during the download.
+        if automatic {
+            allow_unattended(&app).await?;
+        }
         {
             let mut j = updates.journal.lock().unwrap();
             j.downloading = None;
@@ -456,6 +512,7 @@ pub async fn apply_system(
             j.message.clear();
             updates.save(&j)?;
         }
+        let core_bytes = core.as_ref().map(|(_, bytes)| bytes.len() as u64);
         if let Some((candidate, bytes)) = core {
             send(
                 "core",
@@ -464,27 +521,30 @@ pub async fn apply_system(
                 Some(bytes.len() as u64),
                 ui_downloaded,
             );
-            let executable = std::env::current_exe().map_err(|_| "无法定位当前应用")?;
-            let bundle = executable.ancestors().find(|p| p.extension().is_some_and(|v| v == "app"))
-                .ok_or("请从应用程序目录打开方舟")?.to_path_buf();
-            if bundle.starts_with("/Volumes") || bundle.components().any(|part| part.as_os_str() == "AppTranslocation") {
-                return Err("请先将方舟拖到应用程序目录，再启动更新".into());
-            }
-            let installed_bytes = bytes.len() as u64;
             tauri::async_runtime::spawn_blocking(move || candidate.install(bytes))
                 .await
                 .map_err(|_| "安装任务中断")?
                 .map_err(|_| "核心安装失败")?;
+        }
+        if let Some(bundle) = relaunch {
             // LaunchServices should reuse the installed bundle after this PID releases the Dock tile.
-            std::process::Command::new("/bin/sh")
-                .args(["-c", r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$2""#, "tbox-relaunch"])
-                .arg(std::process::id().to_string()).arg(bundle)
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec /usr/bin/open "$@""#, "tbox-relaunch"])
+                .arg(std::process::id().to_string());
+            if automatic {
+                command.arg("-g");
+            }
+            command.arg(bundle)
                 .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
                 .spawn().map_err(|_| "更新已安装，请重新打开方舟")?;
             // The relaunch helper waits for this PID. Permit only the installer-initiated
             // exit after installation and helper startup both succeeded.
             updates.relaunch_requested.store(true, Ordering::Release);
-            send("core", "安装完成，正在重启方舟", installed_bytes, Some(installed_bytes), ui_downloaded);
+            if let Some(bytes) = core_bytes {
+                send("core", "安装完成，正在重启方舟", bytes, Some(bytes), ui_downloaded);
+            } else {
+                send("ui", "安装完成，正在重启方舟", ui_downloaded, Some(ui_downloaded), 0);
+            }
             app.exit(0);
         } else {
             updates.boot(&app);
@@ -513,7 +573,37 @@ pub async fn apply_system(
 
 #[cfg(test)]
 mod tests {
-    use super::{newer, Updates};
+    use super::{installed_bundle, newer, Journal, Plan, Updates};
+    #[test]
+    fn automatic_restart_requires_installed_bundle_and_remembers_bad_boot() {
+        use std::path::Path;
+        assert!(installed_bundle(Path::new("/Volumes/Ark/T.app/Contents/MacOS/T")).is_err());
+        assert!(
+            installed_bundle(Path::new("/tmp/AppTranslocation/a/T.app/Contents/MacOS/T")).is_err()
+        );
+        assert!(installed_bundle(Path::new("/tmp/T")).is_err());
+        assert_eq!(
+            installed_bundle(Path::new("/Applications/T Ark.app/Contents/MacOS/T")).unwrap(),
+            Path::new("/Applications/T Ark.app")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::new(dir.path().to_path_buf(), Active::default());
+        let id = uuid::Uuid::new_v4();
+        let mut journal = Journal {
+            pending: Some(Plan {
+                id,
+                notes: String::new(),
+                ui: None,
+                core: None,
+            }),
+            ..Default::default()
+        };
+        updates.restore(&mut journal);
+        let reopened = Updates::new(dir.path().to_path_buf(), Active::default());
+        assert_eq!(reopened.journal.lock().unwrap().failed_release, Some(id));
+        assert!(reopened.journal.lock().unwrap().pending.is_none());
+    }
+
     use crate::system_ui::Active;
     use std::sync::atomic::Ordering;
     #[test]

@@ -156,7 +156,7 @@ private struct CapturedTable: View {
 }
 
 @available(macOS 12, *)
-private struct TranslationPanel: View {
+struct TranslationPanel: View {
   @ObservedObject var model: CaptureTranslation
   let copy: (String) -> Void
   let close: () -> Void

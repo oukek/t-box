@@ -4,7 +4,7 @@ import { validPanelMenu } from '@t-box/app-contracts'
 import { createPanelSession } from '../../search-panels/session'
 
 type Source = PanelSource & { panelId: string }
-type Size = NonNullable<SearchPanelRequest['size']>
+type Size = NonNullable<SearchPanelRequest['size']> | 'menu'
 interface Slot { source: Source, size: Size, session: ReturnType<typeof createPanelSession> }
 
 export function islandCatalog(sources: readonly Source[]) {
@@ -70,28 +70,29 @@ export function createIslandPanels(options: {
       const action = JSON.parse(term) as { id: string, fields: unknown, copied?: boolean }
       return existing.session.invoke(id, action.id, action.fields, action.copied === true)
     }
-    if (method !== 'panel' || !['compact', 'detail', 'activity'].includes(size) ||
-      typeof term !== 'string' || term.length > 120) {
+    if (method !== 'panel' || !['compact', 'detail', 'activity', 'menu'].includes(size) ||
+      typeof term !== 'string' || term.length > (size === 'detail' ? 2000 : 120)) {
       return false
     }
     const sources = options.sources()
     const source = sources.find((item) => item.panelId === id)
     if (!source || !islandCatalog([source]).length ||
+      (size === 'menu' && (source.provider?.islandRole !== 'schedule' || !source.provider.menu?.standalone)) ||
       (size === 'activity' && !['schedule', 'focus'].includes(source.provider?.islandRole ?? ''))) {
       return false
     }
     if (existing) {
       return existing.source === source && existing.size === size && existing.session.render(source, term)
     }
-    if (slots.size >= 10) {
+    if (slots.size >= 32) {
       return false
     }
     if (size === 'detail' && source.provider && !retryScopes.has(source)) {
       retryScopes.set(source, {})
     }
     const session = createPanelSession({
-      surface: 'island',
-      size,
+      surface: size === 'menu' ? 'menu' : 'island',
+      size: size === 'menu' ? undefined : size,
       retryScope: size === 'detail' ? retryScopes.get(source) : undefined,
       current: (item) => slots.get(key)?.session === session && item === source && options.sources().includes(source),
       invalidate: () => options.refresh(key),

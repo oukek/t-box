@@ -103,6 +103,16 @@ extension IslandChecks {
     model.move(.rest)
     try await wait(500)
     try await phase("returned")
+    preferences.stacks = [["native.text","native.workspace"],["native.meeting","native.context"],["native.developer","native.translate"]]
+    model.save(preferences)
+    model.move(.home)
+    try await wait(500)
+    try await phase("extensions")
+    model.move(.rest)
+    try await wait(500)
+    try await phase("rest")
+    preferences.stacks = nil
+    model.save(preferences)
     guard let screen = NSScreen.screens.first(where: { $0.frame == geometry.screen }) else { return }
     print("Display max: \(screen.maximumFramesPerSecond), system reduce motion: \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
     for reduce in [false, true] {

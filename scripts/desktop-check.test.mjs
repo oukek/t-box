@@ -70,3 +70,60 @@ test('periodic checks, offline resume and exponential retry use one timer', asyn
     gate.dispose()
   }
 })
+
+test('hidden Mac wakes for enabled updates, waits for idle and reschedules after a restart', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1 })
+  let enabled = false
+  let idle = false
+  let calls = 0
+  let installs = 0
+  const gate = desktopChecks(async (manual) => {
+    calls++
+    if (!idle) {
+      return 'waiting'
+    }
+    if (!manual()) {
+      installs++
+    }
+    return true
+  }, () => enabled)
+  const settle = () => new Promise((resolve) => setImmediate(resolve))
+  try {
+    await gate.check('startup')
+    assert.equal(calls, 0)
+    enabled = true
+    await gate.check('online')
+    assert.equal(calls, 1)
+    idle = true
+    t.mock.timers.tick(60000)
+    await gate.check('timer')
+    assert.equal(installs, 1)
+    gate.defer()
+    t.mock.timers.tick(30 * 60000)
+    await settle()
+    assert.equal(installs, 2)
+    enabled = false
+    t.mock.timers.tick(30 * 60000)
+    await gate.check('timer')
+    assert.equal(installs, 2)
+  } finally {
+    gate.dispose()
+  }
+})
+
+test('successful startup after an upgrade schedules a check without another focus event', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1 })
+  let calls = 0
+  const gate = desktopChecks(async () => {
+    calls++
+    return true
+  }, () => true)
+  try {
+    gate.defer()
+    t.mock.timers.tick(30 * 60000)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(calls, 1)
+  } finally {
+    gate.dispose()
+  }
+})

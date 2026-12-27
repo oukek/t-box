@@ -8,6 +8,8 @@ final class IslandModel: ObservableObject {
   @Published private(set) var preferences = IslandPreferences()
   @Published var columns: [String] = []
   @Published var resolvedColumns: [String] = []
+  @Published var layout = IslandLayout(stacks: [[], [], []])
+  var maximumHeight: CGFloat = 0
   private(set) var editor = IslandLayoutDraft()
   @Published private(set) var applicationActions: [IslandModule] = []
   @Published private(set) var notice = ""
@@ -15,6 +17,12 @@ final class IslandModel: ObservableObject {
   @Published var transaction = false
   @Published var volume: IslandVolume.Reading?
   @Published var detailQuery = ""
+  let extensions = IslandRegistry()
+  let workspace = IslandWorkspace()
+  let mirror = IslandWindowPreview()
+  @Published var textDrag = false
+  @Published var input = ""
+  @Published var meetingStart: Date?
   let activities = IslandActivities()
   let sessions = IslandSessions()
   let files = IslandFiles()
@@ -30,6 +38,7 @@ final class IslandModel: ObservableObject {
   var call: LauncherInputs.Call? {
     didSet { sessions.call = call; files.call = call }
   }
+  var startCleanup: (() -> Void)?
   var choose: ((String) -> Void)?
   var showHost: (() -> Void)?
   var changed: (() -> Void)?
@@ -60,6 +69,7 @@ final class IslandModel: ObservableObject {
   init(monitor: MacPerformance, clipboard: ClipboardHistory) {
     self.monitor = monitor
     self.clipboard = clipboard
+    IslandFeatures.install(extensions)
     sessions.onClose = { [weak self] slot, _ in
       if slot.provider.role == .notes && slot.submittedFields { self?.draftNote = nil }
       if self?.page == .rest { self?.refreshOverview() } else { self?.move(.rest) }
@@ -105,11 +115,17 @@ final class IslandModel: ObservableObject {
     reset()
     owner = next
     preferences = .read(next)
+    workspace.select(next)
     activities.select(next)
     refreshOverview()
   }
 
   func reset() {
+    extensions.stop()
+    workspace.select("")
+    input = ""
+    meetingStart = nil
+    mirror.stop()
     account = UUID()
     cancelLyricsPicker()
     settingsTrip = nil
@@ -141,6 +157,7 @@ final class IslandModel: ObservableObject {
     preferences = .init()
     columns = []
     resolvedColumns = []
+    layout = IslandLayout(stacks: [[], [], []])
     editor = IslandLayoutDraft()
     applicationActions = []
     monitor.listen(demand, nil)
@@ -281,7 +298,8 @@ final class IslandModel: ObservableObject {
       if old == .detail("camera") && next != old { camera.stop() }
       if old == .detail("prompter") && next != old { voice.stop() }
       if old == .alert && next != .alert { activities.dismiss() }
-      if next != .detail("today") { detailQuery = "" }
+      if !next.isDetail { detailQuery = "" }
+      if next != .detail("native.text") && next != .detail("native.translate") { input = "" }
       if next != .alert { tappedAlert = nil }
       dragReturn = nil
       target = nil
@@ -293,6 +311,7 @@ final class IslandModel: ObservableObject {
     toast?.cancel()
     notice = ""
     if next != .glance && next != .rest { volume = nil }
+    if next != .detail("native.mirror") && next != .home && (mirror.active != nil || before == .detail("native.mirror")) { mirror.stop() }
     page = next
     if next == .detail("clipboard") && before != .drop {
       ownsClipboardSearch = true
@@ -370,6 +389,7 @@ final class IslandModel: ObservableObject {
     refreshOverview()
   }
   private func tick() {
+    workspace.prune()
     liveCount += 1
     if page == .home || liveCount % 5 == 0 { refresh(.schedule) }
     if liveCount % 5 == 0 || activities.focus != nil { refresh(.focus) }

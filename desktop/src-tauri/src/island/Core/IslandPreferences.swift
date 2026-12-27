@@ -5,6 +5,7 @@ import Combine
 /// One editing session can outlive its SwiftUI content during a temporary file drag.
 @MainActor
 final class IslandLayoutDraft: ObservableObject {
+  let token = UUID()
   @Published var draft: IslandPreferences
   @Published var slot = 0
   @Published var tab = 0
@@ -19,6 +20,8 @@ struct IslandProvider: Equatable, Identifiable, Decodable {
   let label: String
   let symbol: String
   let role: IslandRole
+  var accepts: [String]?
+  var mini: IslandMini?
   var key: String { "provider." + appId }
   var icon: String {
     switch symbol {
@@ -38,7 +41,7 @@ struct IslandProvider: Equatable, Identifiable, Decodable {
       guard JSONSerialization.isValidJSONObject(row),
         let data = try? JSONSerialization.data(withJSONObject: row), data.count < 2048,
         let item = try? JSONDecoder().decode(Self.self, from: data),
-        !item.id.isEmpty, item.id.count <= 100, !item.label.isEmpty, item.label.count <= 20,
+        item.mini?.valid != false, !item.id.isEmpty, item.id.count <= 100, !item.label.isEmpty, item.label.count <= 20,
         !item.name.isEmpty, item.name.count <= 120,
         item.appId.range(of: #"^[a-zA-Z0-9_.-]{1,80}$"#, options: .regularExpression) != nil,
         used.insert(item.appId).inserted, ids.insert(item.id).inserted else { return nil }
@@ -65,6 +68,12 @@ struct IslandModule: Identifiable, Equatable {
     Self("devices", "设备电量", "battery.75"), Self("camera", "镜像", "video"),
     Self("prompter", "提词器", "text.alignleft"), Self("inbox", "通知中心", "bell"),
   ]
+  static let widgets = [
+    Self("month", "完整月历", "calendar"), Self("clock", "本地时钟", "clock"),
+    Self("rates", "实时网速", "arrow.up.arrow.down"), Self("memory", "内存压力", "memorychip"),
+    Self("disk", "磁盘空间", "internaldrive"), Self("thermal", "温度与风扇", "thermometer"),
+    Self("tools", "常用工具", "wrench.and.screwdriver"),
+  ]
   static let additional = [
     Self("compose", "速记", "square.and.pencil"), Self("focus", "专注计时", "timer"),
     Self("capture", "截图", "viewfinder"), Self("launcher", "快速启动", "magnifyingglass"),
@@ -84,6 +93,10 @@ struct IslandPreferences: Codable, Equatable {
   var reduceMotion = false
   var privateAlerts = false
   var columns = ["now", "today", "monitor"]
+  var scenes: IslandScenes?
+  // v1 stored just one key per column. Missing stacks inherit those choices.
+  var stacks: [[String]]?
+  var layout: IslandLayout { IslandLayout(stacks: stacks ?? columns.map { [$0] }) }
   var shortcuts = ["tray", "clipboard", "compose", "music", "focus"]
   var media = "off"
   var city = ""
@@ -110,8 +123,18 @@ struct IslandPreferences: Codable, Equatable {
       !builtins.contains($0) && !$0.hasPrefix("provider.")
     }) { columns = Self().columns }
     var seen = Set<String>()
+    if let stacks {
+      let valid = builtins.union(IslandModule.widgets.map(\.id))
+      let cleaned = stacks.map { stack in
+        stack.filter { key in
+          (valid.contains(key) || IslandScenes.custom(key) || (key.hasPrefix("provider.") && key.count <= 89)) && seen.insert(key).inserted
+        }
+      }
+      self.stacks = cleaned.count == 3 && !seen.isEmpty ? cleaned : nil
+      seen.removeAll()
+    }
     let extras = builtins.union(IslandModule.additional.map(\.id))
-    shortcuts = Array(shortcuts.filter { (extras.contains($0) || IslandModule.isApplicationAction($0)) && seen.insert($0).inserted }.prefix(6))
+    shortcuts = Array(shortcuts.filter { (extras.contains($0) || IslandScenes.custom($0) || IslandModule.isApplicationAction($0)) && seen.insert($0).inserted }.prefix(6))
     hoverDelay = min(900, max(80, hoverDelay))
     leaveDelay = min(1200, max(100, leaveDelay))
     if !["off", "music", "spotify"].contains(media) { media = "off" }

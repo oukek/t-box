@@ -30,9 +30,15 @@ final class QuickMenuState: ObservableObject {
   var quit: Bool { options["quit"] != false }
   @Published var query = ""
   var choose: ((String) -> Void)?
+  var startCleanup: (() -> Void)?
   let session = ApplicationPanel()
   let performance: MacPerformance
   init(performance: MacPerformance? = nil) { self.performance = performance ?? MacPerformance() }
+
+  func openMonitorTool(_ tool: MacTool) {
+    if tool == .clean, let startCleanup { startCleanup() }
+    else { choose?(tool.id) }
+  }
   private var visible = false
   private var roomForPanel = true
   static func canSplit(_ width: CGFloat) -> Bool { width >= 640 }
@@ -90,6 +96,13 @@ final class QuickMenuState: ObservableObject {
     select(selected)
   }
 
+  func refreshForClockChange() {
+    // Leave the user's search, current tab, edits and in-flight actions intact.
+    guard visible, let selected, selected != MacTool.monitor.id,
+      !session.busy, session.fields.isEmpty else { return }
+    select(selected, force: true)
+  }
+
   func activate(_ row: QuickRow) {
     if let entry = presentation.panels.first(where: { $0.command == row.id }),
        entry.id != selected {
@@ -143,14 +156,17 @@ struct QuickMenu: View {
 
   var body: some View {
     if let id = state.standalone {
-      Group {
-        if id == MacTool.monitor.id {
-          MacPerformancePanel(monitor: state.performance) { state.choose?($0.id) }
-        } else {
-          ApplicationPanelView(session: state.session, previewing: true)
-        }
+      VStack(spacing: 0) {
+        Group {
+          if id == MacTool.monitor.id {
+            MacPerformancePanel(monitor: state.performance, open: state.openMonitorTool)
+          } else {
+            ApplicationPanelView(session: state.session, previewing: true)
+          }
+        }.frame(maxHeight: .infinity)
+        hostActions.padding(.horizontal, 14)
       }.frame(width: min(id == MacTool.monitor.id ? 510 : 424, available.width),
-              height: min(id == MacTool.monitor.id ? 466 : 500, available.height))
+              height: min(510, available.height))
         .buttonStyle(.plain)
     } else {
       combined
@@ -189,7 +205,7 @@ struct QuickMenu: View {
           }.padding(.horizontal, 16).padding(.vertical, 12)
           Divider().padding(.horizontal, 16)
           if state.selected == MacTool.monitor.id {
-            MacPerformancePanel(monitor: state.performance) { state.choose?($0.id) }
+            MacPerformancePanel(monitor: state.performance, open: state.openMonitorTool)
           } else {
             ApplicationPanelView(session: state.session, previewing: true)
           }
@@ -230,18 +246,35 @@ struct QuickMenu: View {
               }
             }
           }
-        }.frame(height: split ? nil : min(320, max(100, available.height - 145), CGFloat(max(1, results.count)) * 42))
+        }.frame(height: split ? nil : min(320, max(0, available.height - 178), CGFloat(max(1, results.count)) * 42))
       }
       if split { Spacer(minLength: 0) }
-      if state.show || state.quit {
+      hostActions
+    }.padding(.horizontal, 16).padding(.top, 16)
+      .padding(.bottom, state.show || state.quit ? 0 : 16)
+  }
+
+  @ViewBuilder private var hostActions: some View {
+    if state.show || state.quit {
+      VStack(spacing: 0) {
         Divider()
-        HStack {
-          if state.show { Button("打开方舟") { state.choose?("show") } }
-          Spacer()
-          if state.quit { Button("退出方舟") { state.choose?("quit") }.foregroundColor(.secondary) }
-        }
-      }
-    }.padding(16)
+        HStack(spacing: 8) {
+          if state.show {
+            Button { state.choose?("show") } label: {
+              Label("打开方舟", systemImage: "macwindow")
+            }.buttonStyle(LauncherButtonStyle(primary: true))
+              .help("显示方舟主窗口").accessibilityIdentifier("ark.menu.show")
+          }
+          Spacer(minLength: 0)
+          if state.quit {
+            Button { state.choose?("quit") } label: {
+              Label("退出方舟", systemImage: "power")
+            }.buttonStyle(LauncherButtonStyle())
+              .help("完全退出方舟，停止菜单栏和全局快捷键").accessibilityIdentifier("ark.menu.quit")
+          }
+        }.padding(.vertical, 10)
+      }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+    }
   }
 }
 

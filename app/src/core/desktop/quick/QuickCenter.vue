@@ -3,6 +3,7 @@ import type { AppWindow } from '../windows/windowWorkspace'
 import { Modal } from '@t-box/ui-kit'
 import FormControl from '@t-box/ui-kit/FormControl.vue'
 import { computed, ref, watch } from 'vue'
+import { automaticUpdates, savingUpdatePreference, setAutomaticUpdates } from '../../web-release/automaticUpdates'
 import DocumentPanelSettings from './DocumentPanelSettings.vue'
 import MenuBarSettings from './MenuBarSettings.vue'
 import { chord, formatKey, menuLabels, menuOptions, visibleEntry } from './model'
@@ -14,6 +15,11 @@ import { useWindowChrome } from './useWindowChrome'
 const props = defineProps<{ topbar?: HTMLElement | null, windows: AppWindow[], launch: (id: string) => void }>()
 useWindowChrome(() => props.topbar)
 const { prefs, pins, documents, setSize, menuCatalog, hasMenuPanels, hasIsland, islandSettings, ordered, settings, tab, notice, failures, startup, checking, loginItem, captureSettings, openMacTools, keyboardSettings, bind } = useQuickCenter(() => props.windows, props.launch)
+async function changeAutomaticUpdates(enabled: boolean) {
+  if (!savingUpdatePreference.value && !await setAutomaticUpdates(enabled)) {
+    notice.value = '无法保存自动更新设置，请稍后重试。'
+  }
+}
 const sizing = ref('')
 const documentRow = computed(() => documents.value.find((row) => row.id === sizing.value))
 const tabs = computed(() => (['通用', '菜单栏', '弹窗内容', '全局快捷键'] as const).filter((name) => name !== '菜单栏' || hasMenuPanels.value))
@@ -175,6 +181,17 @@ function move(id: string, step: number) {
             <button class="button" @click="sizing = row.id">窗口大小</button>
           </div>
         </div>
+        <template v-if="automaticUpdates !== undefined">
+          <label>
+            <FormControl
+              type="checkbox"
+              :disabled="savingUpdatePreference"
+              :model-value="automaticUpdates"
+              @update:model-value="changeAutomaticUpdates(!!$event)"
+            /> 自动更新并重启方舟
+          </label>
+          <p>主窗口关闭或最小化后，或切到其他应用 5 分钟后，方舟会在空闲时安装更新并在后台重启。此设置对这台 Mac 的当前系统用户生效。</p>
+        </template>
         <label><FormControl v-model="prefs.enabled" type="checkbox" /> 在 macOS 菜单栏显示方舟</label>
         <label><FormControl v-model="prefs.dockVisible" type="checkbox" /> 在 macOS 的 Dock 中显示方舟</label>
         <p>默认从菜单栏或全局快捷键唤起。也可以在“应用程序”中再次打开方舟。</p>

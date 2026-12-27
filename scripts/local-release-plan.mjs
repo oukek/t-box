@@ -11,7 +11,14 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 export const statePath = resolve(root, command('git', ['-C', root, 'rev-parse', '--git-path', 'tbox-local-release.json']))
 export const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
 export function planKey(plan) {
-  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.deployAdmin ? ['deployAdmin'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : []), ...(plan.ios ? [{ ios: plan.ios }] : [])])).digest('hex')
+  // Keep existing receipts valid, but invalidate a confirmation when switching to a preview.
+  return createHash('sha256').update(JSON.stringify([plan.branch, plan.ui, plan.deployApi, plan.notes, Object.entries(plan.applications), ...(Array.isArray(plan.appsAfterApi) ? ['appsAfterApi', plan.appsAfterApi] : plan.appsAfterApi ? ['appsAfterApi'] : []), ...(plan.deployAdmin ? ['deployAdmin'] : []), ...(plan.uiAfterApi ? [true] : []), ...(plan.macosCore ? [{ macosCore: plan.macosCore }] : []), ...(plan.ios ? [{ ios: plan.ios }] : []), ...(plan.previewOnly ? ['previewOnly'] : [])])).digest('hex')
+}
+
+export function assertReleaseSource(plan) {
+  if (plan.previewOnly) {
+    throw new Error('当前目录仅供预览，请从发布清单指定的独立目录执行。')
+  }
 }
 
 export function releaseState() {
@@ -83,6 +90,9 @@ export function manifestVersions(source, id) {
 
 export async function loadPlan() {
   const plan = JSON.parse(readFileSync(resolve(root, 'release-plan.json'), 'utf8'))
+  if (plan.previewOnly !== undefined && typeof plan.previewOnly !== 'boolean') {
+    throw new Error('release-plan.json 的 previewOnly 必须是布尔值')
+  }
   const apps = await discoverApplications(root)
   if (typeof plan.branch !== 'string' || !plan.branch || typeof plan.deployApi !== 'boolean' || (plan.deployAdmin !== undefined && typeof plan.deployAdmin !== 'boolean') || typeof plan.notes !== 'string' || !plan.notes.trim() || plan.notes.length > 1000 || !plan.applications || Array.isArray(plan.applications) || typeof plan.applications !== 'object') {
     throw new Error('请检查 release-plan.json 的分支、应用、部署开关和更新说明')

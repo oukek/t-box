@@ -83,13 +83,23 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     }
   }
 
-  @objc private func pauseNotices(_ note: Notification) {
+  @objc nonisolated private func pauseNotices(_ note: Notification) {
+    if Thread.isMainThread { MainActor.assumeIsolated { pause() } }
+    else { DispatchQueue.main.async { [weak self] in self?.pause() } }
+  }
+
+  private func pause() {
     notification.close()
     protection.stop()
     trash.stop()
   }
 
-  @objc private func resumeNotices(_ note: Notification) {
+  @objc nonisolated private func resumeNotices(_ note: Notification) {
+    if Thread.isMainThread { MainActor.assumeIsolated { resume() } }
+    else { DispatchQueue.main.async { [weak self] in self?.resume() } }
+  }
+
+  private func resume() {
     guard preferences != nil else { return }
     protection.recheck()
     trash.recheck()
@@ -161,6 +171,13 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
     NSApp.activate(ignoringOtherApps: true)
   }
 
+  /// Keep a pending review intact. The scan never selects or removes files.
+  func scanCleanupIfIdle() {
+    guard preferences != nil, page == .clean, window?.isVisible == true, window?.attachedSheet == nil,
+      !permissionSheet, review.sheet == nil, !review.working, review.request == nil, !review.areas.isEmpty else { return }
+    review.start(.cleanup(review.areas))
+  }
+
   private func createWindow() -> NSWindow {
     let bounds = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1024, height: 768)
     let size = CGSize(width: min(934, bounds.width), height: min(692, bounds.height))
@@ -180,7 +197,7 @@ final class MacToolsHub: NSObject, ObservableObject, NSWindowDelegate {
   }
 
   private func observe() {
-    performance.listen(readings, page == .space ? nil : MacPerformance.Demand.forTool(page))
+    performance.listen(readings, MacPerformance.Demand.forTool(page))
   }
 
   func windowWillMiniaturize(_ note: Notification) {

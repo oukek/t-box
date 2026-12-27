@@ -5,10 +5,6 @@ import UniformTypeIdentifiers
 struct IslandCustomization: View {
   @ObservedObject var model: IslandModel
   @ObservedObject var editor: IslandLayoutDraft
-  @State private var token = UUID()
-  @State private var highlighted: Int?
-  private let positions = ["左侧", "中间", "右侧"]
-  private let transfer = "com.ark.island.column"
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 9) {
@@ -16,9 +12,11 @@ struct IslandCustomization: View {
         Spacer()
         IslandButton("取消", compact: true) { model.back() }
         IslandButton("完成", color: IslandColor.mint) { model.save(editor.draft) }
+          .disabled(editor.draft.layout.stacks.allSatisfy { $0.isEmpty })
       }
       HStack {
-        ForEach(Array(["板块", "快捷操作", "行为与隐私"].enumerated()), id: \.offset) { i, name in
+        let names = ["模块布局", "快捷操作", "行为与隐私", "场景与手势"]
+        ForEach(Array(names.enumerated()), id: \.offset) { i, name in
           IslandButton(name, color: editor.tab == i ? IslandColor.mint : nil, compact: true) { editor.tab = i }
         }
         Spacer()
@@ -26,61 +24,45 @@ struct IslandCustomization: View {
       }
       if editor.tab == 0 { layout }
       else if editor.tab == 1 { actions }
+      else if editor.tab == 3 { IslandSceneEditor(model: model, editor: editor) }
       else { behavior }
       Spacer(minLength: 0)
     }.padding(.horizontal, 23).padding(.top, 26).padding(.bottom, 17)
   }
 
   private var layout: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(spacing: 10) {
-        ForEach(positions.indices, id: \.self) { i in
-          let key = editor.draft.columns[i]
-          let module = model.module(key)
-          let active = (highlighted ?? editor.slot) == i
-          Button { editor.slot = i } label: {
-            VStack(spacing: 8) {
-              Text(positions[i]).font(.caption).foregroundColor(IslandColor.muted)
-              Label(module.id == key ? module.title : "暂不可用", systemImage: module.icon)
-                .font(.system(size: 14, weight: .medium)).lineLimit(1)
-                .foregroundColor(active ? IslandColor.mint : .white)
-            }.frame(maxWidth: .infinity).frame(height: 72).background(IslandColor.tile).cornerRadius(13)
-              .overlay(RoundedRectangle(cornerRadius: 13).stroke(active ? IslandColor.mint : IslandColor.line))
-          }.onDrag { drag(i) }
-            .onDrop(of: [transfer], isTargeted: Binding(get: { highlighted == i }, set: { highlighted = $0 ? i : nil })) {
-              drop($0, at: i)
-            }
+    VStack(alignment: .leading, spacing: 9) {
+      HStack {
+        Text("拖动模块到任意一栏，或点选栏标题后点击模块添加。拖动预览可调整顺序。")
+          .font(.caption).foregroundColor(IslandColor.muted)
+        Spacer()
+        IslandButton("恢复默认布局", compact: true) {
+          editor.draft.stacks = IslandPreferences().layout.stacks
+          model.refreshOverview()
         }
       }
-      HStack {
-        Text("更换" + positions[editor.slot] + "板块")
-        Spacer()
-        Text("拖动上方板块，或点选已有板块互换").foregroundColor(IslandColor.muted)
-      }.font(.callout)
-      grid(model.catalog, shortcuts: false)
+      ScrollView {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 6)], spacing: 6) {
+          ForEach(model.catalog) { item in
+            let used = model.columns.contains(item.id)
+            Button { model.arrange(item.id, column: editor.slot) } label: {
+              HStack(spacing: 6) {
+                Image(systemName: item.icon).frame(width: 16)
+                Text(item.title).lineLimit(1)
+                Spacer(minLength: 1)
+                if used { Image(systemName: "checkmark").font(.caption) }
+              }.font(.system(size: 12)).padding(.horizontal, 8).frame(height: 28)
+                .foregroundColor(used ? IslandColor.mint : .white)
+                .background(used ? IslandColor.mint.opacity(0.11) : IslandColor.tile).cornerRadius(7)
+            }.onDrag { editor.drag(item.id) }
+              .help(item.title + " · 高度 " + String(Int(IslandLayout.height(item.id))) + " pt")
+          }
+        }
+      }.frame(height: 130)
+      IslandBoard(model: model, editing: true)
     }
   }
 
-  private func drag(_ index: Int) -> NSItemProvider {
-    let provider = NSItemProvider()
-    let data = Data((token.uuidString + "." + String(index)).utf8)
-    provider.registerDataRepresentation(forTypeIdentifier: transfer, visibility: .ownProcess) { done in done(data, nil); return nil }
-    return provider
-  }
-  private func drop(_ values: [NSItemProvider], at target: Int) -> Bool {
-    guard let value = values.first else { return false }
-    _ = value.loadDataRepresentation(forTypeIdentifier: transfer) { data, _ in
-      guard let data, let text = String(data: data, encoding: .utf8) else { return }
-      DispatchQueue.main.async {
-        guard model.page == .edit, model.editor === editor,
-          let from = positions.indices.first(where: { text == token.uuidString + "." + String($0) }) else { return }
-        editor.draft.columns.swapAt(from, target)
-        editor.slot = target
-        if from != target { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
-      }
-    }
-    return true
-  }
   private var actions: some View {
     VStack(alignment: .leading, spacing: 13) {
       HStack {
@@ -88,34 +70,30 @@ struct IslandCustomization: View {
         Spacer()
         Text("\(editor.draft.shortcuts.count) / 6").monospacedDigit()
       }
-      grid(model.shortcutCatalog, shortcuts: true)
+      grid(model.shortcutCatalog)
     }
   }
 
-  private func grid(_ choices: [IslandModule], shortcuts: Bool) -> some View {
+  private func grid(_ choices: [IslandModule]) -> some View {
     ScrollView {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
         ForEach(choices) { choice in
-          let index = (shortcuts ? editor.draft.shortcuts : editor.draft.columns).firstIndex(of: choice.id)
-          let selected = shortcuts ? index != nil : index == editor.slot
+          let index = editor.draft.shortcuts.firstIndex(of: choice.id)
+          let selected = index != nil
           Button {
-            if shortcuts {
-              if let index { editor.draft.shortcuts.remove(at: index) }
-              else if editor.draft.shortcuts.count < 6 { editor.draft.shortcuts.append(choice.id) }
-            } else { editor.draft.assign(choice.id, at: editor.slot) }
+            if let index { editor.draft.shortcuts.remove(at: index) }
+            else if editor.draft.shortcuts.count < 6 { editor.draft.shortcuts.append(choice.id) }
           } label: {
             HStack(spacing: 7) {
               Image(systemName: choice.icon).frame(width: 16)
               Text(choice.title).lineLimit(1).truncationMode(.tail)
               Spacer(minLength: 0)
               if let index {
-                if shortcuts { Text(String(index + 1)).font(.caption.monospacedDigit()) }
-                else if selected { Image(systemName: "checkmark").font(.caption) }
-                else { Text("互换").font(.caption).foregroundColor(IslandColor.muted) }
+                Text(String(index + 1)).font(.caption.monospacedDigit())
               }
             }.padding(.horizontal, 9).frame(height: 34).foregroundColor(selected ? IslandColor.mint : .white.opacity(0.88))
               .background(selected ? IslandColor.mint.opacity(0.11) : IslandColor.tile).cornerRadius(8).contentShape(Rectangle())
-          }.disabled(shortcuts && index == nil && editor.draft.shortcuts.count >= 6)
+          }.disabled(index == nil && editor.draft.shortcuts.count >= 6)
         }
       }
     }

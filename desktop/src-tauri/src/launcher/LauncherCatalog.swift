@@ -62,6 +62,11 @@ struct LauncherItem: Identifiable {
     text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current).lowercased()
   }
 
+  func sameApplication(as other: Self) -> Bool {
+    guard case .application(let url, _) = target, case .application(let next, _) = other.target else { return false }
+    return id == other.id && url == next && title == other.title && terms == other.terms
+  }
+
   private func score(_ query: String) -> Int {
     var best = 0
     for (i, name) in terms.enumerated() {
@@ -124,13 +129,32 @@ enum LocalApplications {
   static func identifier(at url: URL) -> String? {
     guard url.isFileURL, allowed(url.standardizedFileURL) else { return nil }
     let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-    guard allowed(resolved), let bundle = Bundle(url: resolved), let id = bundle.bundleIdentifier,
-      let kind = bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String,
+    // Bundle(url:) caches both the identifier and the executable of a
+    // replaced app. Check the current manifest again, including at launch.
+    guard allowed(resolved), let info = CFBundleCopyInfoDictionaryForURL(resolved as CFURL) as? [String: Any],
+      let id = info["CFBundleIdentifier"] as? String, !id.isEmpty,
+      let kind = info["CFBundlePackageType"] as? String,
       kind == "APPL" || (kind == "FNDR" && resolved.path == finder.path && id == "com.apple.finder"),
-      bundle.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool != true,
-      let binary = bundle.executableURL, FileManager.default.isExecutableFile(atPath: binary.path)
+      info["LSBackgroundOnly"] as? Bool != true,
+      hasExecutable(in: resolved, named: info["CFBundleExecutable"] as? String)
     else { return nil }
     return id
+  }
+
+  private static func hasExecutable(in app: URL, named name: String?) -> Bool {
+    let fm = FileManager.default
+    if let name {
+      guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else { return false }
+      let binary = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        .appendingPathComponent(name, isDirectory: false)
+      var directory: ObjCBool = false
+      if fm.fileExists(atPath: binary.path, isDirectory: &directory) {
+        return !directory.boolValue && fm.isExecutableFile(atPath: binary.path)
+      }
+    }
+    // Keep support for older, non-standard bundle layouts.
+    guard let binary = Bundle(url: app)?.executableURL, name == nil || binary.lastPathComponent == name else { return false }
+    return fm.isExecutableFile(atPath: binary.path)
   }
 
   // The host bundle may only advertise English. Ask the target bundle for

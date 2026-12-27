@@ -27,7 +27,11 @@ struct MacToolsRoot: View {
           }
           if hub.page == .monitor {
             Button("硬件信息") { hub.navigate(.hardware) }
-            Button("智能清理") { hub.navigate(.clean) }
+            Button("清理垃圾") {
+              if hub.navigate(.clean) { hub.scanCleanupIfIdle() }
+            }.help("扫描所选范围，确认后才会移到废纸篓")
+          } else if hub.page == .space {
+            MacDiskStatus(monitor: hub.performance)
           }
         }.padding(.horizontal, 21).frame(height: 52).buttonStyle(LauncherButtonStyle())
         Divider()
