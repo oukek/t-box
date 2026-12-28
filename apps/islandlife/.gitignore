@@ -1,0 +1,15 @@
+# Cocos Creator 本机状态与导出缓存，保留 assets、.meta 和 settings
+/creator/library/
+/creator/temp/
+/creator/local/
+/creator/profiles/
+/creator/build/
+# 机台可使用不同引擎，只排除工程根的临时目录
+/arcade/*/library/
+/arcade/*/temp/
+/arcade/*/local/
+/arcade/*/profiles/
+/arcade/*/build/
+# Blender 自动备份，保留 .blend 源文件
+*.blend[0-9]*
+*.blend@
