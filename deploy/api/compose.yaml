@@ -11,6 +11,7 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
+      TASK_WORKER_MODE: embedded
       HOST: 127.0.0.1
       PORT: ${API_PORT:-6868}
     volumes:

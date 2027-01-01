@@ -1,7 +1,7 @@
 import { createRuntime } from './bootstrap/runtime.js'
 
 // Dedicated recovery process: no HTTP listener, no synthetic client, same execution engine.
-const { app } = await createRuntime(true)
+const { app } = await createRuntime(true, true)
 let closing = false
 async function shutdown() {
   if (closing) {

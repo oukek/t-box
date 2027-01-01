@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
+// Include the legacy worker so upgrades stop and remove its persisted PM2 definition.
 const names = ['t-box-api', 't-box-worker', 't-box-artifacts']
 
 export async function startRelease({
@@ -58,7 +59,7 @@ export async function startRelease({
     (info.artifactOrigin && info.artifactOrigin !== settings.APP_ARTIFACT_ORIGIN)) {
     throw new Error('Effective artifact settings differ from the OSS deployment verified by Actions')
   }
-  const activeNames = delivery === 'oss' ? names.slice(0, 2) : names
+  const activeNames = delivery === 'oss' ? ['t-box-api'] : ['t-box-api', 't-box-artifacts']
   const port = settings.PORT || '6868'
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
     throw new Error('Invalid API PORT')
@@ -134,7 +135,7 @@ export async function startRelease({
       command('pm2', ['delete', entry.name])
     }
     command('pm2', ['start', join(release, 'control/ecosystem.config.cjs')])
-    const scripts = [join(api, 'dist/server.js'), join(api, 'dist/worker.js'), join(release, 'scripts/serve-application-artifacts.mjs')]
+    const scripts = [join(api, 'dist/server.js'), join(release, 'scripts/serve-application-artifacts.mjs')]
     let stable = 0
     let previousGeneration = ''
     let lastHealthCheck = 'PM2 status has not been checked'
@@ -185,7 +186,7 @@ export async function startRelease({
         previousGeneration = ''
       }
       if (attempt === attempts - 1) {
-        throw new Error(`New release failed API/PM2 health checks: ${lastHealthCheck}. Inspect ${shared}/logs/api-error.log, api-out.log and worker-error.log`)
+        throw new Error(`New release failed API/PM2 health checks: ${lastHealthCheck}. Inspect ${shared}/logs/api-error.log and api-out.log`)
       }
       await pause(1000)
     }

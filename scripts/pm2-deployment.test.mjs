@@ -114,8 +114,6 @@ function startupFixture(t, { initializationFails = false, preflightFails = false
     writeFileSync(join(f.server, 'shared/api.env'), 'APP_ARTIFACT_ORIGIN=https://apps.example.invalid\nAPP_ARTIFACT_DELIVERY=oss\n')
   }
   const commands = []
-  const release = realpathSync(f.uploaded)
-  const scripts = [join(release, 'api/dist/server.js'), join(release, 'api/dist/worker.js'), join(release, 'scripts/serve-application-artifacts.mjs')]
   let list = ['t-box-api', 't-box-worker', 't-box-artifacts', 'other-service'].map((name, index) => ({ name, pid: index + 1, pm2_env: { status: 'online', pm_exec_path: '/old/' + name, pm_uptime: 1 } }))
   let healthRequests = 0
   let importInput
@@ -157,8 +155,16 @@ function startupFixture(t, { initializationFails = false, preflightFails = false
     if (args[0] === 'start') {
       assert.equal(options.env.NODE_ENV, 'production')
       assert.equal(options.env.PM2_NODE, process.execPath)
-      const names = options.env.APP_ARTIFACT_DELIVERY === 'oss' ? ['t-box-api', 't-box-worker'] : ['t-box-api', 't-box-worker', 't-box-artifacts']
-      list.push(...names.map((name, index) => ({ name, pid: index + 10, pm2_env: { status: 'online', pm_exec_path: wrongScript ? '/old/script.js' : scripts[index], pm_uptime: 100 } })))
+      // Execute the actual shipped config, including conflicting inherited legacy settings.
+      const configured = spawnSync(process.execPath, ['-e', 'console.log(JSON.stringify(require(process.argv[1]).apps))', args[1]], {
+        env: { ...options.env, TASK_WORKER_MODE: 'external' },
+        encoding: 'utf8',
+      })
+      assert.equal(configured.status, 0, configured.stderr)
+      const apps = JSON.parse(configured.stdout)
+      assert.equal(apps.find((app) => app.name === 't-box-api').env.TASK_WORKER_MODE, 'embedded')
+      assert.ok(!apps.some((app) => app.name === 't-box-worker'))
+      list.push(...apps.map((app, index) => ({ name: app.name, pid: index + 10, pm2_env: { status: 'online', pm_exec_path: wrongScript ? '/old/script.js' : app.script, pm_uptime: 100 } })))
     }
     return ''
   }
@@ -248,11 +254,12 @@ test('missing server OSS credentials fail before stopping existing PM2 services'
   assert.equal(f.processes().find((entry) => entry.name === 't-box-api').pm2_env.status, 'online')
 })
 
-test('OSS delivery starts only API and worker and removes an old local artifact process', async (t) => {
+test('OSS delivery starts an embedded-worker API and removes legacy worker and artifact processes', async (t) => {
   const f = startupFixture(t, { oss: true })
   await f.start()
-  assert.deepEqual(f.processes().map((entry) => entry.name).sort(), ['other-service', 't-box-api', 't-box-worker'])
+  assert.deepEqual(f.processes().map((entry) => entry.name).sort(), ['other-service', 't-box-api'])
   assert.ok(f.commands.some((args) => args.join(' ') === 'pm2 delete t-box-artifacts'))
+  assert.ok(f.commands.some((args) => args.join(' ') === 'pm2 delete t-box-worker'))
   assert.ok(f.commands.some((args) => args.join(' ') === 'pm2 save'))
 })
 
@@ -263,7 +270,7 @@ test('Actions release metadata starts OSS services without duplicated applicatio
   writeFileSync(path, JSON.stringify({ ...info, artifactOrigin: 'https://apps.example.invalid', artifactDelivery: 'oss', artifactImportOrigin: 'https://tboxos-app.oss-cn-hangzhou.aliyuncs.com', artifactImportPrefix: 'builds' }))
   writeFileSync(join(f.server, 'shared/api.env'), 'MYSQL_PASSWORD=\'fixture-secret\'\n')
   await f.start()
-  assert.deepEqual(f.processes().map((entry) => entry.name).sort(), ['other-service', 't-box-api', 't-box-worker'])
+  assert.deepEqual(f.processes().map((entry) => entry.name).sort(), ['other-service', 't-box-api'])
   assert.ok(readFileSync(join(f.server, 'shared/api.env'), 'utf8').includes('fixture-secret'))
   assert.ok(!readFileSync(join(f.server, 'shared/api.env'), 'utf8').includes('APP_ARTIFACT'))
 })
@@ -433,6 +440,8 @@ test('manual preparation creates persistent links idempotently without resetting
   assert.equal(realpathSync(join(f.uploaded, 'api/.storage')), realpathSync(join(f.server, 'shared/storage')))
   const config = require(join(f.uploaded, 'control/ecosystem.config.cjs'))
   assert.ok(config.apps.every((app) => app.exec_mode === 'fork' && app.instances === 1 && app.watch === false))
+  assert.deepEqual(config.apps.map((app) => app.name), ['t-box-api', 't-box-artifacts'])
+  assert.equal(config.apps[0].env.TASK_WORKER_MODE, 'embedded')
   assert.equal(config.apps[0].cwd, join(realpathSync(f.uploaded), 'api'))
 })
 

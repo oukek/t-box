@@ -115,7 +115,7 @@ Redis 可选：不使用就保持 `REDIS_ADDR=`；使用时安装 Redis，填 `R
 4. 为 `api.tboxos.cn` 创建 Nginx HTTPS 站点，确认 `server_name api.tboxos.cn`，安装覆盖该域名的受信任证书。不能使用只覆盖服务器 IP 的宝塔面板证书。将 [Nginx 示例](../deploy/api/nginx-api.conf.example) 的 `/api/` 配置放进 `server {}`，代理到 `127.0.0.1:6868`，保留 `/api/` 路径和 WebSocket。API 和登录响应不设置公共缓存；不要将部署目录或 `shared` 目录设为网站公开根目录。
 5. 安全组和防火墙放行 `22`、`80`、`443`。MySQL、Redis、API 仅在本机监听。
 
-PM2 Actions 方案不需要手填 `CORS_ORIGINS`、`ADMIN_ORIGINS`、`TRUSTED_PROXIES`、`TASK_WORKER_MODE` 或 `APP_ARTIFACT_DELIVERY`：后台默认只允许发布包内的 `https://admin.tboxos.cn` 来源，普通 API 跨域、本机代理、独立 worker 和 OSS 交付由程序处理。生产环境拒绝 `ADMIN_ORIGINS=*`；旧配置若保留此项，应删除或改为准确的后台 HTTPS 来源。
+PM2 Actions 方案不需要手填 `CORS_ORIGINS`、`ADMIN_ORIGINS`、`TRUSTED_PROXIES`、`TASK_WORKER_MODE` 或 `APP_ARTIFACT_DELIVERY`：后台默认只允许发布包内的 `https://admin.tboxos.cn` 来源，普通 API 跨域、本机代理、API 内置 worker 和 OSS 交付由程序处理。生产环境拒绝 `ADMIN_ORIGINS=*`；旧配置若保留此项，应删除或改为准确的后台 HTTPS 来源。
 
 ## 4. 运行 Actions
 
@@ -146,7 +146,7 @@ cat /www/wwwroot/tbox/shared/secrets/bootstrap-admin.txt
 
 最后检查：
 
-- `https://api.tboxos.cn/api/v1/health` 返回健康状态，`pm2 status` 中 `t-box-api`、`t-box-worker` 均为 online。
+- `https://api.tboxos.cn/api/v1/health` 返回健康状态，`pm2 status` 中 `t-box-api` 为 online，且没有残留的 `t-box-worker` 进程。
 - 主站正常登录，后台登录成功，六个初始子应用可按系统应用 / 市场安装流程打开。
 - 上传一张图片、添加一笔带附件的记账，刷新后还能查看；OSS 的 `tboxos/uploads/resources/` 出现对应文件。
 - 宝宝日记添加图片附件，确认文件进入同一桶的 `uploads/resources/application-files/`，直接公开访问对象被拒绝，通过已登录应用仍可读取。

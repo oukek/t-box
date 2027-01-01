@@ -1,14 +1,37 @@
+import type { Tiktoken } from 'js-tiktoken/lite'
 import type { ProviderInput } from '../chat/provider.js'
 import { createHash } from 'node:crypto'
-import { Tiktoken } from 'js-tiktoken/lite'
-import ranks from 'js-tiktoken/ranks/cl100k_base'
+import { createRequire } from 'node:module'
 
 type ModelInput = Pick<ProviderInput, 'history' | 'tools' | 'instructions'>
+const require = createRequire(import.meta.url)
 let tokenizer: Tiktoken | undefined
+let idleTimer: ReturnType<typeof setTimeout> | undefined
 const tokenCounts = new Map<string, number>()
 
+function activeTokenizer(): Tiktoken {
+  if (!tokenizer) {
+    // Token estimation is synchronous. Load the vocabulary only on first use,
+    // so idle API/worker processes and admission-only checks do not pay for it.
+    const { Tiktoken } = require('js-tiktoken/lite') as typeof import('js-tiktoken/lite')
+    const ranks = require('js-tiktoken/ranks/cl100k_base') as typeof import('js-tiktoken/ranks/cl100k_base').default
+    tokenizer = new Tiktoken(ranks)
+  }
+  if (idleTimer) {
+    idleTimer.refresh()
+  } else {
+    idleTimer = setTimeout(() => {
+      tokenizer = undefined
+      tokenCounts.clear()
+      idleTimer = undefined
+    }, 5 * 60_000)
+    idleTimer.unref()
+  }
+  return tokenizer
+}
+
 function textTokens(text: string): number {
-  tokenizer ??= new Tiktoken(ranks)
+  const encoder = activeTokenizer()
   let count = 0
   // Bound BPE work on very long words/repeated characters. Splits may slightly
   // overcount boundary merges, but never truncate input or block on quadratic work.
@@ -23,7 +46,7 @@ function textTokens(text: string): number {
     const key = createHash('sha256').update(part).digest('hex')
     let size = tokenCounts.get(key)
     if (size === undefined) {
-      size = tokenizer.encode(part, [], []).length
+      size = encoder.encode(part, [], []).length
       if (tokenCounts.size >= 2048) {
         tokenCounts.delete(tokenCounts.keys().next().value!)
       }

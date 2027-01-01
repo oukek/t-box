@@ -47,9 +47,15 @@ export class ChatService {
   }
 
   private readonly jobs = new Set<Promise<void>>()
+  private readonly sessionSweep: ReturnType<typeof setInterval>
   private readonly backgroundSessions = new MemorySessionRepository()
   constructor(private readonly options: ChatServiceOptions) {
     this.sessions = options.sessions ?? new MemorySessionRepository()
+    this.sessionSweep = setInterval(() => {
+      this.sessions.sweep?.()
+      this.backgroundSessions.sweep()
+    }, 60_000)
+    this.sessionSweep.unref()
   }
 
   private startRun(input: AgentRunInput, sessions = this.sessions) {
@@ -919,6 +925,7 @@ export class ChatService {
   }
 
   async close() {
+    clearInterval(this.sessionSweep)
     for (const session of [
       ...this.sessions.all(),
       ...this.backgroundSessions.all(),

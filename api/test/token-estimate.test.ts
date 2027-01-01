@@ -1,5 +1,6 @@
 import type { ProviderInput } from '../src/chat/provider.js'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import test from 'node:test'
 import { prepareContext } from '../src/agent/context.js'
 import { estimateAdmissionTokens, estimateInputTokens } from '../src/agent/token-estimate.js'
@@ -12,6 +13,16 @@ const input = (text: string): ProviderInput => ({
   signal: new AbortController().signal,
   onDelta() {},
 })
+test('idle startup and admission estimates do not load the tokenizer vocabulary', () => {
+  const require = createRequire(import.meta.url)
+  const vocabulary = require.resolve('js-tiktoken/ranks/cl100k_base')
+  assert.equal(require.cache[vocabulary], undefined)
+  estimateAdmissionTokens(input('普通请求'))
+  assert.equal(require.cache[vocabulary], undefined)
+  estimateInputTokens(input('普通请求'))
+  assert.ok(require.cache[vocabulary])
+})
+
 test('context counts text tokens instead of UTF-8 bytes; billing admission remains conservative', async () => {
   const request = input('用户希望查询明天的日程安排。'.repeat(600))
   assert.ok(estimateAdmissionTokens(request) > 32768 * 0.75)

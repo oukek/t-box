@@ -32,12 +32,12 @@ pnpm test:operations
 node -e "require('node:fs').writeFileSync('/root/t-box-backup.key',require('node:crypto').randomBytes(32).toString('hex'),{flag:'wx',mode:0o600})"
 ```
 
-先临时禁止业务写入和 CI 应用提交，停止 API 与恢复 worker，确认没有其他写进程；再执行备份。`--quiesced` 是操作员确认已经停止写入，脚本不会代为停止服务。文件和数据库同时备份不能只依赖 mysqldump 的事务快照。
+先临时禁止业务写入和 CI 应用提交，停止 API（内置恢复 worker 同时停止），确认没有其他写进程；旧部署若仍有独立 worker，也必须停止；再执行备份。`--quiesced` 是操作员确认已经停止写入，脚本不会代为停止服务。文件和数据库同时备份不能只依赖 mysqldump 的事务快照。
 
 ```sh
-pm2 stop t-box-api t-box-worker
+pm2 stop t-box-api
 node "$release/control/operations-backup.mjs" create "$release" oss://tboxos/uploads/resources/backups/t-box-20261017.tbox /root/t-box-backup.key --quiesced
-pm2 start t-box-worker t-box-api
+pm2 start t-box-api
 ```
 
 OSS 对象不覆盖同名备份，每次使用唯一名称；上传附带 Content-MD5 供 OSS 校验。上传完成或失败均清理临时归档，失败不声称备份成功。命令行和清单不包含数据库密码；mysqldump 使用权限 600 的临时配置文件。创建完成后工具会自行解密验证一次。所有临时明文文件位于权限 700 的目录，正常退出/失败时清理；硬关机、SIGKILL 后须清理系统临时目录中的残留。建议使用加密磁盘，并定期做隔离恢复演练。
@@ -61,7 +61,7 @@ stage 在认证通过之后才解包，拒绝符号链接和路径穿越，拒�
 1. 在隔离 MySQL 创建新的演练库；以私有 MySQL defaults 文件导入暂存目录的 database.sql。不要导入到现有业务库。
 2. 将暂存 shared 复制到演练部署根目录；保留原 provider.key，修改演练 api.env 的数据库、Redis DB、支付回调和域名，禁止接触真实支付与真实模型。
 3. 解压备份对应 release-info 版本的运行包，执行 prepare-release，核对启动路径和 Node 架构。
-4. 启动后验证健康、登录、受保护资源授权、文件读取、应用版本、钱包总账与任务凭据。确认恢复任务不会使用真实支付/模型配置意外发起请求，可先设置 TASK_WORKER_MODE=disabled 且不启动独立 worker。
+4. 启动后验证健康、登录、受保护资源授权、文件读取、应用版本、钱包总账与任务凭据。确认恢复任务不会使用真实支付/模型配置意外发起请求，可用专门的隔离启动配置将进程环境设为 TASK_WORKER_MODE=disabled，且不启动独立 worker；默认 PM2 / Docker 配置固定启用 embedded，只改 api.env 无效。
 5. 记录备份时间、恢复耗时、核对项目与失败原因。只有验证通过后才能安排正式维护窗口。
 
 生产恢复仍由操作员明确选择目标并执行。自动导入 SQL/替换密钥容易造成不可逆的数据错配，因此工具将验证和暂存做成可重复步骤。

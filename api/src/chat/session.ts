@@ -93,6 +93,7 @@ export interface SessionRepository {
   touch(session: ChatSession): void
   all(): Iterable<ChatSession>
   clear(): void
+  sweep?(): void
   remove?(id: string): void
 }
 
@@ -104,7 +105,7 @@ export class MemorySessionRepository implements SessionRepository {
     private readonly now = Date.now,
   ) {}
 
-  private sweep() {
+  sweep() {
     for (const [id, session] of this.sessions) {
       if (
         !session.active &&

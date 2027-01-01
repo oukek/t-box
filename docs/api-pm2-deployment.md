@@ -1,10 +1,10 @@
 # 手动触发、自动上传与 PM2 启动
 
-当前采用 OSS 主前端、后台和子应用静态站点，首次操作以 [OSS + PM2 部署手册](first-deployment.md) 为准。Actions 自动选择 OSS 模式，仅运行 API 和恢复 worker；下面提到的第三个本地产物服务适用于兼容的 `local` 模式。
+当前采用 OSS 主前端、后台和子应用静态站点，首次操作以 [OSS + PM2 部署手册](first-deployment.md) 为准。Actions 自动选择 OSS 模式，仅运行一个 API 进程，由它同时执行后台恢复任务；下面提到的额外本地产物服务适用于兼容的 `local` 模式。
 
 所有工作流只支持 workflow_dispatch，不再因代码推送、tag、PR 或定时任务自动运行。后端部署（PM2）与代码规范检查分别手动触发。代码规范检查仅运行 `pnpm lint`；发布不依赖该检查，也不执行回归测试。
 
-本流程：在 GitHub 手动点击 Run workflow → Linux 构建 → 校验独立生产目录 → 打包 → SSH/SCP 上传 → 服务器校验并解压到新的版本目录 → 准备持久路径 → 只读数据库兼容性预检 → 停止旧 API 与 worker → 数据库初始化 → 确保管理员存在 → 自动同步应用提交凭证 → 启动 API 和 worker → 健康检查 → 保存 PM2 和更新 current。`start_services` 默认勾选；取消勾选时只上传，不改变正在运行的服务。初始化会保留已有管理员，无需在工作流中另选初始化开关。
+本流程：在 GitHub 手动点击 Run workflow → Linux 构建 → 校验独立生产目录 → 打包 → SSH/SCP 上传 → 服务器校验并解压到新的版本目录 → 准备持久路径 → 只读数据库兼容性预检 → 停止旧 API 与 worker → 数据库初始化 → 确保管理员存在 → 自动同步应用提交凭证 → 启动内置 worker 的 API → 健康检查 → 保存 PM2 和更新 current。`start_services` 默认勾选；取消勾选时只上传，不改变正在运行的服务。初始化会保留已有管理员，无需在工作流中另选初始化开关。
 
 生产配置和已有数据必须事先准备好。首次初始化直接创建完整结构，同一基线重复部署不改动配置或数据；旧开发库不能自动接管，详见 [数据库初始化](database-initialization.md)。发布前按 [运行与恢复](operations-and-recovery.md) 做好备份。预检失败保留正在运行的旧服务；停服后的初始化或启动失败会停止受管理的进程并使 Actions 失败，不自动回滚数据库。
 
@@ -57,7 +57,7 @@ sha-<40位SHA>-run-<编号>-attempt-<次数>
 
 所有 `apps/*/build.config.json` 声明的独立 Web 应用作为初始化种子额外构建，当前包括宝宝日记、计算器、日历、单位换算、记账和时间，输出 bootstrap-artifacts 并在 SSH 上传前通过官方 ali-oss SDK 发布至 OSS。发布包记录此来源和分发模式，服务器配置不一致时会在停止旧服务前拒绝启动。已有应用绑定和已发布版本不会被种子覆盖。主前端和后台使用 各自工作流独立部署。
 
-业务文件使用 `tboxos/uploads/resources/`，运行中的 API / worker 需要服务器 `shared/api.env` 内的 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`；`OSS_REGION` 和业务 Bucket 从 Actions 发布包读取。GitHub 上传凭据不会自动进入服务器。账号授权及 Bucket 跨域设置按 [首次部署](first-deployment.md) 操作。PM2 在停止旧服务前校验业务文件配置完整性。
+业务文件使用 `tboxos/uploads/resources/`，运行中的 API 需要服务器 `shared/api.env` 内的 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`；`OSS_REGION` 和业务 Bucket 从 Actions 发布包读取。GitHub 上传凭据不会自动进入服务器。账号授权及 Bucket 跨域设置按 [首次部署](first-deployment.md) 操作。PM2 在停止旧服务前校验业务文件配置完整性。
 
 上传时核对本地 SHA-256、远端 SHA-256 和 Linux 架构。原有同名版本目录会拒绝覆盖。ARM 服务器需先改为同架构的 Linux 构建 runner，不能把当前 x64 产物直接用于 ARM。本机 macOS 打包仅适合检查流程，不能直接作为 Linux 发布包上传。
 
@@ -104,11 +104,11 @@ cp "$release/control/api.env.example" shared/api.env
 chmod 600 shared/api.env
 ```
 
-编辑 shared/api.env，填写服务器 MySQL、业务文件 OSS AccessKey 和可选 Redis。Actions 包自动携带应用域名、OSS 模式、构建包桶地址与目录；普通 API 跨域默认开放，后台来源自动读取发布包的 admin 域名，默认信任本机 Nginx，PM2 自动设置独立恢复 worker。高级覆盖项见 [API 环境配置](api-environment.md)。源码部署没有 Actions 元信息时仍需提供独立应用域名。建议宝塔预建数据库和专用用户。不要在升级时重复 cp 覆盖已有 api.env。
+编辑 shared/api.env，填写服务器 MySQL、业务文件 OSS AccessKey 和可选 Redis。Actions 包自动携带应用域名、OSS 模式、构建包桶地址与目录；普通 API 跨域默认开放，后台来源自动读取发布包的 admin 域名，默认信任本机 Nginx，PM2 自动启用 API 内置恢复 worker。高级覆盖项见 [API 环境配置](api-environment.md)。源码部署没有 Actions 元信息时仍需提供独立应用域名。建议宝塔预建数据库和专用用户。不要在升级时重复 cp 覆盖已有 api.env。
 
 **迁移已有环境时**，先恢复数据库与原 provider.key 到 shared/secrets，保持密钥与数据库配套。旧本地资源按 [迁移说明](api-environment.md) 上传并校验 OSS 后删除。不要继续挂载本地静态产物目录；确认历史版本在 OSS 齐全后再清理旧副本。
 
-配置完成后，通过统一脚本准备运行配置、执行初始化并启动 API / worker 两个单实例进程：
+配置完成后，通过统一脚本准备运行配置、执行初始化并启动一个包含后台恢复任务的 API 进程：
 
 ```sh
 node "$release/control/start-release.mjs" --init-admin
@@ -116,17 +116,21 @@ pm2 status
 pm2 logs t-box-api --lines 100
 ```
 
-`--init-admin` 只在首次安装时使用。脚本先检查运行配置、OSS 和初始应用摘要，建立 api/.env、api/.secrets 链接及必要日志目录，不创建本地业务文件或静态产物目录。之后停止旧 worker 和 API，运行 `api/dist/init-db.js`（停服前已先运行 `--check` 只读预检），按选项运行管理员初始化，再用新版本的绝对路径启动 API / worker，并移除旧本地产物服务。
+单进程模式下，HTTP、后台恢复和记忆提取共用同一套运行时、数据库连接池与业务服务；API 重启时后台任务也会一起暂停并恢复。后台任务较重时可能影响请求延迟，当前配置适合低并发部署。
+
+从旧双进程版本升级时，请使用 `control/start-release.mjs`（Actions 自动调用）：它会先停止旧 worker，初始化后删除旧 PM2 定义，只启动 API 并执行 `pm2 save`。不要仅对 ecosystem 执行 `pm2 start`，否则旧 worker 可能残留。内置 worker 的日志统一查看 `api-out.log` / `api-error.log`。
+
+`--init-admin` 只在首次安装时使用。脚本先检查运行配置、OSS 和初始应用摘要，建立 api/.env、api/.secrets 链接及必要日志目录，不创建本地业务文件或静态产物目录。之后停止旧 worker 和 API，运行 `api/dist/init-db.js`（停服前已先运行 `--check` 只读预检），按选项运行管理员初始化，再用新版本的绝对路径启动内置 worker 的 API，并移除旧独立 worker 和旧本地产物服务。
 
 初始管理员凭据保存在 shared/secrets/bootstrap-admin.txt；已有管理员不会重置。首次登录修改密码后删除该文件。
 
 Actions 还会从 runner 检查公开 HTTPS 健康端点、后台来源预检和拒绝其他来源。公网校验失败时工作流失败，但不会回滚已经健康运行的 PM2；先检查 DNS、证书、Nginx 和来源配置。
 
-启动成功要求 API 健康端点的 MySQL 正常、状态为 `ok` 或 `degraded`，并且 API / worker 两个进程连续三次检查均 online、PID 稳定、运行路径属于新版本。Redis 不可用时告警后继续。仅 HTTP 200 或 PM2 显示短暂 online 不算成功。默认最多检查 60 次，每次 HTTP 请求最多 3 秒、检查间隔 1 秒。通过后更新 `current`，保留原链接为 `previous`，并运行 `pm2 save`。使用 root `.pm2-deploy.lock` 防止并发发布；异常中断留下锁时，先核对其中 owner.json 的进程与部署状态，再清理确认失效的锁。
+启动成功要求 API 健康端点的 MySQL 正常、状态为 `ok` 或 `degraded`，并且 API 进程连续三次检查均 online、PID 稳定、运行路径属于新版本。Redis 不可用时告警后继续。仅 HTTP 200 或 PM2 显示短暂 online 不算成功。默认最多检查 60 次，每次 HTTP 请求最多 3 秒、检查间隔 1 秒。通过后更新 `current`，保留原链接为 `previous`，并运行 `pm2 save`。使用 root `.pm2-deploy.lock` 防止并发发布；异常中断留下锁时，先核对其中 owner.json 的进程与部署状态，再清理确认失效的锁。
 
 ecosystem 使用绝对版本路径、fork 模式、单实例、关闭 watch，退出等待为 90 秒。不要直接开启 cluster 多实例：当前会话订阅、账本通知和部分限流仍需处理跨实例状态。
 
-不再启动本地应用产物服务，也不需要 ARTIFACT_PORT。API 默认监听 `127.0.0.1:6868`，HOST/PORT 可在 shared/api.env 覆盖。已有部署切换端口时，将 `shared/api.env` 的 `PORT` 设置为 `6868`，同时将 Nginx 的 `proxy_pass` 改为 `http://127.0.0.1:6868`，重启 API / worker 并重新加载 Nginx。外网继续通过 API 域名的 HTTPS 入口访问。`prepare-release.mjs` 仍可单独执行，它只准备运行配置与必要目录，不启动服务或初始化数据库。
+不再启动本地应用产物服务，也不需要 ARTIFACT_PORT。API 默认监听 `127.0.0.1:6868`，HOST/PORT 可在 shared/api.env 覆盖。已有部署切换端口时，将 `shared/api.env` 的 `PORT` 设置为 `6868`，同时将 Nginx 的 `proxy_pass` 改为 `http://127.0.0.1:6868`，重启 API 并重新加载 Nginx。外网继续通过 API 域名的 HTTPS 入口访问。`prepare-release.mjs` 仍可单独执行，它只准备运行配置与必要目录，不启动服务或初始化数据库。
 
 配置开机恢复时，以实际运行账户执行 pm2 startup，再按照其提示执行 systemd 安装命令，之后 pm2 save。升级 Node 后需重新检查 startup 的 Node 路径。
 
@@ -178,7 +182,7 @@ node deploy/pm2/deploy-source.mjs
 
 ## 检查
 
-若启动后出现 `New release failed API/PM2 health checks`，启动脚本会停止本项目的 API 与 worker，且不更新 `current`。PM2 刚显示 `online` 只说明进程已拉起，仍需通过本机健康接口与连续稳定检查。失败信息会显示最后一次检查的地址、连接错误码、HTTP / MySQL / Redis 状态，或 PM2 进程状态与版本路径是否匹配。
+若启动后出现 `New release failed API/PM2 health checks`，启动脚本会停止本项目的受管进程，且不更新 `current`。PM2 刚显示 `online` 只说明进程已拉起，仍需通过本机健康接口与连续稳定检查。失败信息会显示最后一次检查的地址、连接错误码、HTTP / MySQL / Redis 状态，或 PM2 进程状态与版本路径是否匹配。
 
 MySQL 是必需依赖；连接失败会使部署失败。Redis 是可选缓存，连接失败时健康接口返回 HTTP 200、`status: degraded`、`mysql: up`、`redis: down`，本机和公网就绪检查均告警后继续，不停止服务。不使用 Redis 时将 `shared/api.env` 中的 `REDIS_ADDR` 留空；使用时检查实际地址、端口、密码和 Redis 运行状态。
 
@@ -187,7 +191,7 @@ MySQL 是必需依赖；连接失败会使部署失败。Redis 是可选缓存�
 ```sh
 tail -n 60 /www/wwwroot/tbox/shared/logs/api-error.log
 tail -n 40 /www/wwwroot/tbox/shared/logs/api-out.log
-tail -n 40 /www/wwwroot/tbox/shared/logs/worker-error.log
+tail -n 40 /www/wwwroot/tbox/shared/logs/api-out.log
 ```
 
 脚本回归：node --test scripts/pm2-deployment.test.mjs。SSH/SCP 为测试替身，文件传输、SHA-256、解压和手动路径初始化使用真实本地临时文件；不会连接你的服务器。打包脚本还会对单独拷贝的产物导入所有生产模块，确认 workspace 依赖不指向源码仓库。
@@ -202,4 +206,4 @@ tail -n 40 /www/wwwroot/tbox/shared/logs/worker-error.log
 
 数据库历史 migrations 已合并为首次初始化基线；新库与旧开发库的处理边界见 [数据库初始化](database-initialization.md)。
 
-当前额度体系采用新基线 `2026-10-23.2`，按未上线新应用处理，不提供旧余额或旧表结构转换。配置新数据库后执行 `node dist/init-db.js --check` / `node dist/init-db.js`，初始化管理员，再启动 API/worker；旧数据库保持原样。部署预检不会接管或清空旧库。上线前在后台确认并发布公开费率，配置资源包和支付商户。详见 [计费与支付](billing-and-payments.md) 和 [初始化说明](database-initialization.md)。
+当前额度体系采用新基线 `2026-10-23.2`，按未上线新应用处理，不提供旧余额或旧表结构转换。配置新数据库后执行 `node dist/init-db.js --check` / `node dist/init-db.js`，初始化管理员，再启动内置 worker 的 API；旧数据库保持原样。部署预检不会接管或清空旧库。上线前在后台确认并发布公开费率，配置资源包和支付商户。详见 [计费与支付](billing-and-payments.md) 和 [初始化说明](database-initialization.md)。

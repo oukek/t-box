@@ -2,7 +2,7 @@
 
 本地配置 MySQL 和可选 Redis，文件默认落本地。生产另外填写业务文件 OSS 的 AccessKey ID / Secret，使用 `deploy/pm2/api.env.example`。地域和 Bucket 由 Actions 发布包自动提供；下面保留全部可选覆盖项。
 
-API 先读取进程环境，再读取 `api/.env`；进程环境优先。PM2 的 `api/.env` 链接到服务器 `shared/api.env`。应用配置按“环境变量 → 已校验发布包的 release-info.json → 本地默认值”读取。修改配置后重启对应 API / worker。
+API 先读取进程环境，再读取 `api/.env`；进程环境优先。PM2 的 `api/.env` 链接到服务器 `shared/api.env`。应用配置按“环境变量 → 已校验发布包的 release-info.json → 本地默认值”读取。修改配置后重启 API。
 
 | 变量 | 默认值或自动来源 | 何时需要手填 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ API 先读取进程环境，再读取 `api/.env`；进程环境优先。PM2 的 
 | `CORS_ORIGINS` | `*`，普通 HTTP 与 WebSocket 入口来源均放开 | 如需限制来源，填写完整来源并用逗号分隔；微信二维码连接需包含 `https://tboxos.cn` |
 | `ADMIN_ORIGINS` | PM2 发布包的 `adminOrigin`；无元信息的生产环境默认空列表；本地开发默认 `*` | Docker / 源码部署填写完整后台 HTTPS 来源；生产不允许 `*` |
 | `TRUSTED_PROXIES` | `127.0.0.1,::1` | Nginx 未从回环地址连接时，填写实际 IP / CIDR；留空禁用代理头信任 |
-| `TASK_WORKER_MODE` | 本地 `embedded`；PM2 自动注入 `external` 并运行独立 worker | 手动拆分 worker 或恢复演练时 |
+| `TASK_WORKER_MODE` | 本地 `embedded`；PM2 / Docker 自动注入 `embedded`，后台任务在 API 内执行 | 手动拆分 worker 或恢复演练时 |
 | `APP_ARTIFACT_DELIVERY` | 生产固定使用 `oss`，生产显式设为 `local` 会拒绝启动；本地开发默认 `local` | 仅开发调试切换交付方式时 |
 | `APP_ARTIFACT_ORIGIN` | Actions 包内的应用域名；本地 `http://localhost:6176` | 源码或可选 Docker 手工部署时，需要独立 HTTPS 应用域名 |
 | `APP_IMPORT_OSS_ORIGIN` | Actions 按实际地域和固定 `tboxos-app` 写入标准公网桶地址 | 非 Actions 部署需要独立应用导入时；显式留空可禁用导入 |
@@ -37,6 +37,8 @@ API 先读取进程环境，再读取 `api/.env`；进程环境优先。PM2 的 
 `SameSite=Strict` 不隔离同主域的子应用，所以生产后台来源始终应限定到管理站点，不应包含主站或子应用站点。
 
 PM2 Actions 自动打包应用公开配置，不包含数据库密码或 OSS AccessKey。GitHub 普通变量只需 `DEPLOY_DOMAIN`、`OSS_REGION`，其余由 `deploy/settings.mjs` 生成。初始应用资源依旧先上传、逐文件校验，再启动后端；应用构建导入仍限制到包内指定的 OSS 桶、版本目录和 SHA-256，不允许任意网址下载。若已有环境显式设置的应用地址/模式与发布包不一致，部署在停止旧服务之前拒绝继续。改变主域名、地域或脚本中的公共设置后，先重新发布后端包，再提交子应用版本。
+
+默认 PM2 / Docker 配置固定注入 `embedded`，覆盖旧 `api.env` 中的 `external`。隔离恢复演练若需关闭恢复器，应使用专门的启动配置将进程环境设为 `disabled`；只改 `api.env` 不会覆盖部署配置。
 
 `TASK_WORKER_MODE=disabled` 仅关闭 API 内置恢复器，不会停止独立 worker。源码部署缺少 Actions 元信息时，需要手填应用地址及所需的导入配置。可选 Docker 的 `API_IMAGE`、`API_PORT`、`ARTIFACT_PORT` 是部署工具参数，使用其独立模板。
 

@@ -4,7 +4,6 @@ import { createVault, loadEncryptionKey } from '../admin/crypto.js'
 import { DatabaseChatProvider } from '../admin/runtime.js'
 import { ConfigurationService } from '../admin/service.js'
 import { AdminStore } from '../admin/store.js'
-import { createApp } from '../app.js'
 import { getConfig } from '../config.js'
 import { ConfigurationCache } from '../configuration/cache.js'
 import { createDatabase } from '../database.js'
@@ -14,7 +13,7 @@ import { PaymentConfiguration } from '../payments/configuration.js'
 import { WechatGateway } from '../payments/wechat.js'
 import { PlatformService } from '../platform/service.js'
 
-export async function createRuntime(worker: boolean) {
+export async function createRuntime(worker: boolean, headless = false) {
   const config = getConfig()
   const database = await createDatabase(config)
   const vault = createVault(loadEncryptionKey())
@@ -45,6 +44,9 @@ export async function createRuntime(worker: boolean) {
     new MemoryCache(database.redis, `t-box:${config.mysql.database}`),
     wechatAccount,
   )
+  const createApp = headless
+    ? (await import('./worker-app.js')).createWorkerApp
+    : (await import('../app.js')).createApp
   const app = createApp({
     taskWorker: worker,
     disableRequestLogging: process.env.NODE_ENV !== 'production',
